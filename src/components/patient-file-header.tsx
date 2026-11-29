@@ -12,6 +12,7 @@ type Crumb = { id: string; name: string };
  */
 export function PatientFileHeader({
   folderCrumb,
+  recordLabel,
   name,
   photoSrc,
   person,
@@ -25,6 +26,8 @@ export function PatientFileHeader({
   onAddAlert,
 }: {
   folderCrumb: Crumb | null;
+  /** The open record: "Cash" or the case number. */
+  recordLabel: string;
   name: string;
   photoSrc?: string;
   person: PatientPersonDraft;
@@ -52,26 +55,20 @@ export function PatientFileHeader({
         <img alt="" className="case-header-photo rounded-xl object-cover" src={photoSrc} />
       ) : null}
       <div className="case-header-name min-w-0">
-        <p className="text-sm text-[var(--text-muted)]">
+        <p className="text-sm text-[var(--text-muted)]" data-testid="case-breadcrumb">
+          <Link href="/patients" className="underline">
+            Patient List
+          </Link>
+          {" / "}
           {folderCrumb ? (
-            <>
-              <Link href="/patients" className="underline">
-                Patients
-              </Link>
-              {" / "}
-              <Link href={`/patients/${folderCrumb.id}`} className="underline">
-                {folderCrumb.name}
-              </Link>
-              {" / Case"}
-            </>
+            <Link href={`/patients/${folderCrumb.id}`} className="underline">
+              {folderCrumb.name}
+            </Link>
           ) : (
-            <>
-              <Link href="/patients" className="underline">
-                Patients
-              </Link>{" "}
-              / Patient File
-            </>
+            <span>{name}</span>
           )}
+          {" / "}
+          {recordLabel}
         </p>
         <h2 className="text-2xl font-semibold text-[var(--text-main)]">
           {name}

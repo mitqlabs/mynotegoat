@@ -29,9 +29,11 @@ test("PI patient saves with name + phone only; DOI stays blank (not today)", () 
   assert.ok(patients.some((x) => x.id === p.id));
 });
 
-test("cash patient still gets today as its anchor date", () => {
+test("new cash case does not invent a date of injury or attorney", () => {
   const c = createPatientRecord({ lastName: "Cashley", firstName: "Rae", phone: "818-555-0100", dateOfLoss: "", isCashPatient: true })!;
-  assert.match(c.dateOfLoss, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(c.dateOfLoss, "");
+  assert.equal(c.attorney, "");
+  assert.equal(c.isCashPatient, true);
 });
 
 test("blank DOI: case # blank, no junk in labels", () => {

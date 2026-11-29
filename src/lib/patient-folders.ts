@@ -622,6 +622,43 @@ export function countImagingStudies(referrals: unknown): number {
   return total;
 }
 
+/**
+ * One line for a cash case on the patient page.
+ * Example: "8 of 12 used · 4 remaining · 10/28/26 · $640 paid".
+ * Visit counts appear only when a package has visits. The paid amount is always shown.
+ */
+export function cashCaseSummary(input: {
+  visitsUsed: number;
+  visitsTotal: number;
+  lastVisit: string;
+  paid: number;
+}): string {
+  const parts: string[] = [];
+  const total = Math.max(0, Math.round(input.visitsTotal));
+  const used = Math.max(0, Math.round(input.visitsUsed));
+  if (total > 0) {
+    parts.push(`${used} of ${total} used`);
+    parts.push(`${Math.max(0, total - used)} remaining`);
+  }
+  const last = input.lastVisit.trim();
+  if (last) parts.push(last);
+  parts.push(`${formatFolderMoney(Number.isFinite(input.paid) ? input.paid : 0)} paid`);
+  return parts.join(" · ");
+}
+
+/** Patient Files "Show" list: All, then Cash, then each PI case number. */
+export function fileShowChoices(
+  cases: readonly { id: string; label: string; kind?: "pi" | "cash" }[],
+): { id: string; label: string }[] {
+  const cash = cases.filter((row) => row.kind === "cash");
+  const pi = cases.filter((row) => row.kind !== "cash");
+  return [
+    { id: "all", label: "All" },
+    ...cash.map((row, index) => ({ id: row.id, label: cash.length > 1 ? `Cash ${index + 1}` : "Cash" })),
+    ...pi.map((row) => ({ id: row.id, label: row.label })),
+  ];
+}
+
 export function formatFolderMoney(value: number): string {
   const rounded = roundMoney(value);
   const hasCents = Math.abs(rounded - Math.round(rounded)) > 0.001;

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { AttorneyFirmSelect } from "@/components/attorney-firm-select";
+import { CaseKindChoice } from "@/components/case-kind-choice";
 import { ScrollLock } from "@/components/scroll-lock";
 import { TimeInput12h } from "@/components/time-input-12h";
 import { UsDateInput } from "@/components/us-date-input";
@@ -16,7 +17,7 @@ export type CaseAttorneyOption = { id: string; name: string; phone: string };
 
 export type CasePatientChoice = { id: string; name: string; dob: string };
 
-const emptyDraft: CasePopupDraft = { attorney: "", attorneyPhone: "", dateOfLoss: "", evalDate: "", evalTime: "" };
+const emptyDraft: CasePopupDraft = { attorney: "", attorneyPhone: "", dateOfLoss: "", evalDate: "", evalTime: "", kind: "" };
 
 /**
  * New Patient "+ Case". Attorney, date of injury, and the first exam are
@@ -41,6 +42,7 @@ export function NewPatientCasePopup({
   attachedId = "",
   onAttach,
   onNewPatient,
+  askKind = false,
 }: {
   initial?: CasePopupDraft;
   attorneys: CaseAttorneyOption[];
@@ -57,11 +59,16 @@ export function NewPatientCasePopup({
   attachedId?: string;
   onAttach?: (id: string) => void;
   onNewPatient?: () => void;
+  /** Add Case asks PI or Cash before the case fields. The New Patient + Case popup leaves this off. */
+  askKind?: boolean;
 }) {
   const [draft, setDraft] = useState<CasePopupDraft>(initial ?? emptyDraft);
   const [bookAnyway, setBookAnyway] = useState(false);
   const [finder, setFinder] = useState("");
   const [needPatient, setNeedPatient] = useState("");
+  const [needKind, setNeedKind] = useState("");
+  const showPiFields = !askKind || draft.kind === "pi";
+  const showVisit = !askKind || draft.kind === "pi" || draft.kind === "cash";
   const matches = useMemo(() => {
     const q = finder.trim();
     if (!q) return [];
@@ -88,14 +95,18 @@ export function NewPatientCasePopup({
             setNeedPatient("Choose a patient.");
             return;
           }
+          if (askKind && draft.kind !== "pi" && draft.kind !== "cash") {
+            setNeedKind("Choose PI case or Cash case.");
+            return;
+          }
           onSave(draft, bookAnyway);
         }}
         role="dialog"
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--line-soft)] px-5 py-4">
           <div>
-            <h3 className="text-xl font-semibold" id="case-popup-title">{showPatientPicker ? "Add Case" : "+ Case"}</h3>
-            <p className="text-sm text-[var(--text-muted)]">All of these can be left blank.</p>
+            <h3 className="text-xl font-semibold" id="case-popup-title">{showPatientPicker || askKind ? "Add Case" : "+ Case"}</h3>
+            {!askKind && <p className="text-sm text-[var(--text-muted)]">All of these can be left blank.</p>}
           </div>
           <button aria-label="Close" className="btn btn-secondary btn-sm" onClick={onClose} type="button">
             Close
@@ -120,7 +131,7 @@ export function NewPatientCasePopup({
               <label className="grid gap-1">
                 <span className="text-sm font-semibold text-[var(--text-muted)]">Patient</span>
                 <input
-                  className="w-full rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
                   onChange={(event) => {
                     setFinder(event.target.value);
                     setNeedPatient("");
@@ -131,7 +142,7 @@ export function NewPatientCasePopup({
                 />
               </label>
               {matches.length > 0 && !attached && (
-                <ul className="max-h-56 overflow-auto rounded-xl border border-[var(--line-soft)] bg-white shadow-lg">
+                <ul className="max-h-56 overflow-auto rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] shadow-lg">
                   {matches.map((person) => (
                     <li key={person.id}>
                       <button
@@ -153,6 +164,26 @@ export function NewPatientCasePopup({
               {needPatient && <p className="text-sm font-semibold text-[#b43b34]">{needPatient}</p>}
             </div>
           )}
+          {askKind && (
+            <div className="grid gap-2 sm:col-span-2" data-testid="case-kind-chooser">
+              <span className="text-sm font-semibold text-[var(--text-muted)]">What kind of case?</span>
+              <CaseKindChoice
+                onChange={(kind) => {
+                  setNeedKind("");
+                  setDraft((current) => ({
+                    ...current,
+                    kind,
+                    ...(kind === "cash" ? { attorney: "", attorneyPhone: "", dateOfLoss: "" } : {}),
+                  }));
+                }}
+                testId="case-kind"
+                value={draft.kind === "pi" || draft.kind === "cash" ? draft.kind : ""}
+              />
+              {needKind && <p className="text-sm font-semibold text-[#b43b34]">{needKind}</p>}
+            </div>
+          )}
+          {showPiFields && (
+          <>
           <label className="grid min-w-0 gap-1 sm:col-span-2">
             <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney</span>
             <AttorneyFirmSelect
@@ -182,7 +213,7 @@ export function NewPatientCasePopup({
           <label className="grid min-w-0 gap-1">
             <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Phone</span>
             <input
-              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
               data-testid="case-attorney-phone"
               inputMode="numeric"
               maxLength={12}
@@ -194,7 +225,7 @@ export function NewPatientCasePopup({
           <label className="grid min-w-0 gap-1" data-testid="case-doi">
             <span className="text-sm font-semibold text-[var(--text-muted)]">Date of Injury</span>
             <UsDateInput
-              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
               onChange={(formatted) => setDraft((current) => ({ ...current, dateOfLoss: formatted }))}
               placeholder="MM/DD/YYYY"
               value={draft.dateOfLoss}
@@ -203,17 +234,21 @@ export function NewPatientCasePopup({
           <label className="grid min-w-0 gap-1 sm:col-span-2">
             <span className="text-sm font-semibold text-[var(--text-muted)]">Case #</span>
             <input
-              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-[rgba(242,247,252,0.65)] px-3 py-2 font-semibold tracking-[0.04em]"
+              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 font-semibold tracking-[0.04em] text-[var(--text-main)]"
               data-testid="case-number"
               placeholder="Fills from the date of injury"
               readOnly
               value={onCaseNumber(draft.dateOfLoss)}
             />
           </label>
+          </>
+          )}
+          {showVisit && (
+          <>
           <label className="grid min-w-0 gap-1" data-testid="case-exam-date">
             <span className="text-sm font-semibold text-[var(--text-muted)]">Initial Exam <span className="font-normal">(optional)</span></span>
             <UsDateInput
-              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+              className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
               onChange={(formatted) => changeWhen({ evalDate: formatted })}
               placeholder="MM/DD/YYYY"
               value={draft.evalDate}
@@ -225,17 +260,19 @@ export function NewPatientCasePopup({
               allowEmpty
               ariaLabel="Initial exam time"
               dateIso={draft.evalDate.replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, "$3-$1-$2")}
-              inputClassName="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+              inputClassName="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
               onChange={(value) => changeWhen({ evalTime: value })}
               placeholder=""
               smart
               value={draft.evalTime}
             />
           </label>
+          </>
+          )}
         </div>
 
         <div className="grid gap-2 px-5 pb-4">
-          {!showPatientPicker && (
+          {!showPatientPicker && !askKind && (
           <p className="text-xs text-[var(--text-muted)]">
             {purpose === "intake"
               ? "Save writes this onto the chart. An exam date and time book a New Patient visit and set the Initial Exam date. They leave New Patient Intake only when an attorney is set (Self counts) and that exam is booked or an Initial Exam date is saved. Attorney alone keeps them here."
@@ -289,7 +326,7 @@ function SlotConflict({
           <span className="text-sm text-[var(--text-muted)]">{conflict.reason === "outside" ? "Open times:" : "Open nearby:"}</span>
           {conflict.suggestions.map((time) => (
             <button
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-2.5 py-1 text-sm font-semibold text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
+              className="rounded-lg border border-[var(--line-soft)] bg-[var(--field-bg)] px-2.5 py-1 text-sm font-semibold text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
               data-testid="new-patient-slot-chip"
               key={time}
               onClick={() => onPick(time)}

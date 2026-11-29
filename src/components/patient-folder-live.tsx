@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
-import { reviewCasePopup, scheduleCaseLabel, type CasePopupConflict, type CasePopupDraft } from "@/lib/new-patient-intake";
+import { reviewCasePopup, scheduleCaseLabel, type CasePopupConflict } from "@/lib/new-patient-intake";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
@@ -23,7 +23,10 @@ import { caseNumberOf } from "@/lib/follow-up-queue";
 import { PATIENTS_STORAGE_KEY, createPatientRecord, patients, updatePatientRecordById, type PatientRecord } from "@/lib/mock-data";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
+import { loadCashPayments, sumCashPayments } from "@/lib/cash-payments";
+import { loadPatientPackages, STORAGE_KEY_PATIENT_PACKAGES } from "@/lib/patient-packages";
 import {
+  cashCaseSummary,
   formatDobDisplay,
   groupPatientCases,
   resolveCaseMoney,
@@ -113,11 +116,15 @@ function useFolderTick(): number {
     const stopPatients = onLocalChange(PATIENTS_STORAGE_KEY, bump);
     const stopNotes = onLocalChange(CASE_NOTE_ENTRIES_KEY, bump);
     const stopEarlier = onLocalChange(STORAGE_KEY_CASE_NOTES, bump);
+    const stopPackages = onLocalChange(STORAGE_KEY_PATIENT_PACKAGES, bump);
+    const stopCash = onLocalChange("casemate.cash-payments.v1", bump);
     return () => {
       stopCloud();
       stopPatients();
       stopNotes();
       stopEarlier();
+      stopPackages();
+      stopCash();
     };
   }, []);
   return tick;
@@ -142,6 +149,8 @@ export function PatientFolderListPage({ onNewPatient }: { onNewPatient: () => vo
           const match = caseStatuses.find((status) => status.name.trim().toLowerCase() === key);
           if (match) counts[match.name] += 1;
         }
+        const hasCash = members.some((member) => member.isCashPatient === true);
+        const hasPi = members.some((member) => member.isCashPatient !== true);
         return {
           id: folder.id,
           name: folder.person.fullName,
@@ -150,6 +159,8 @@ export function PatientFolderListPage({ onNewPatient }: { onNewPatient: () => vo
           photo: cloud.people[folder.id]?.photoDataUrl || undefined,
           counts,
           total: members.length,
+          hasPi,
+          hasCash,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -242,8 +253,21 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   const tick = useFolderTick();
   const folder = useMemo(() => {
     void tick;
-    return folderDetail(folderId, getRecord);
-  }, [folderId, getRecord, tick]);
+    const detail = folderDetail(folderId, getRecord);
+    if (!detail) return null;
+    return {
+      ...detail,
+      cases: detail.cases.map((row) => {
+        const patient = patients.find((item) => item.id === row.id);
+        const cash = patient?.isCashPatient === true;
+        return {
+          ...row,
+          kind: cash ? ("cash" as const) : ("pi" as const),
+          summary: cash ? cashLine(row.id, scheduleAppointments) : undefined,
+        };
+      }),
+    };
+  }, [folderId, getRecord, scheduleAppointments, tick]);
   const todoItems = useMemo(() => {
     if (!folder) return [];
     const caseIds = new Set(folder.cases.map((row) => row.id));
@@ -408,6 +432,7 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
             setCaseConflict(reviewed.conflict ?? null);
             return;
           }
+          const cash = draft.kind === "cash";
           const created = createPatientRecord({
             firstName: names.firstName || folder.name,
             lastName: names.lastName || folder.name,
@@ -417,9 +442,10 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
             address: folder.address,
             sex: folder.sex === "Male" || folder.sex === "Female" || folder.sex === "Other" ? folder.sex : undefined,
             maritalStatus: folder.maritalStatus === "Single" || folder.maritalStatus === "Married" || folder.maritalStatus === "Divorced" || folder.maritalStatus === "Widowed" ? folder.maritalStatus : undefined,
-            attorney: draft.attorney || "Self",
-            dateOfLoss: draft.dateOfLoss,
+            attorney: cash ? "" : draft.attorney || "Self",
+            dateOfLoss: cash ? "" : draft.dateOfLoss,
             initialExam: reviewed.initialExamIso,
+            isCashPatient: cash,
           });
           if (!created) {
             setCaseMessage("Could not add that case.");
@@ -454,11 +480,37 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
           setAddingCase(false);
           window.location.assign(`/patients/${created.id}`);
         }}
+        askKind
         purpose="intake"
       />
     )}
     </>
   );
+}
+
+function cashLine(
+  patientId: string,
+  appointments: readonly { patientId: string; date: string; status: string }[],
+): string {
+  const packages = (loadPatientPackages()[patientId] ?? []).filter((item) => item.status !== "refunded");
+  const visitsUsed = packages.reduce((sum, item) => sum + item.visitsUsed, 0);
+  const visitsTotal = packages.reduce((sum, item) => sum + (item.snapshot.totalVisits || 0), 0);
+  const packagePaid = packages.reduce(
+    (sum, item) => sum + item.payments.reduce((paid, payment) => paid + payment.amount, 0),
+    0,
+  );
+  const cashPaid = sumCashPayments(loadCashPayments()[patientId]);
+  const last = appointments
+    .filter((item) => item.patientId === patientId && item.status !== "Canceled" && item.status !== "No Show" && item.date)
+    .map((item) => item.date)
+    .sort()
+    .at(-1);
+  return cashCaseSummary({
+    visitsUsed,
+    visitsTotal,
+    lastVisit: last ? formatDobDisplay(last) : "",
+    paid: packagePaid + cashPaid,
+  });
 }
 
 function caseNumberPreview(dateOfLoss: string, lastName: string, firstName: string) {

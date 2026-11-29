@@ -93,7 +93,7 @@ export function PatientIdentityFields({
       <label className="grid gap-1">
         <span className="text-sm font-semibold text-[var(--text-muted)]">Patient Last Name</span>
         <input
-          className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+          className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
           onChange={(event) => set({ lastName: event.target.value })}
           value={value.lastName}
         />
@@ -101,7 +101,7 @@ export function PatientIdentityFields({
       <label className="grid gap-1">
         <span className="text-sm font-semibold text-[var(--text-muted)]">Patient First Name</span>
         <input
-          className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+          className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
           onChange={(event) => set({ firstName: event.target.value })}
           value={value.firstName}
         />
@@ -109,7 +109,7 @@ export function PatientIdentityFields({
       <label className="grid gap-1">
         <span className="text-sm font-semibold text-[var(--text-muted)]">Patient DOB</span>
         <input
-          className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+          className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
           inputMode="numeric"
           maxLength={10}
           onChange={(event) => set({ dob: formatUsDateInput(event.target.value) })}
@@ -121,7 +121,7 @@ export function PatientIdentityFields({
         <span className="text-sm font-semibold text-[var(--text-muted)]">Patient Phone</span>
         <div className="flex flex-wrap items-center gap-2">
           <input
-            className="min-w-[9.5rem] flex-1 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+            className="min-w-[9.5rem] flex-1 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
             inputMode="numeric"
             maxLength={12}
             onChange={(event) => set({ phone: formatUsPhoneInput(event.target.value) })}
@@ -132,7 +132,7 @@ export function PatientIdentityFields({
               <SmsSendMenu
                 align="right"
                 ariaLabel="Text this patient"
-                className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-white text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
+                className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
                 context={{
                   patient: {
                     firstName: value.firstName,
@@ -150,7 +150,7 @@ export function PatientIdentityFields({
             )}
             <button
               aria-label="Add to Contacts"
-              className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-white text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
+              className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
               onClick={() => {
                 if (onAddToContacts) {
                   onAddToContacts();
@@ -196,7 +196,7 @@ export function PatientIdentityFields({
       <label className="grid gap-1">
         <span className="text-sm font-semibold text-[var(--text-muted)]">Sex</span>
         <select
-          className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+          className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
           onChange={(event) => set({ sex: event.target.value as PatientSexValue })}
           value={value.sex}
         >
@@ -209,7 +209,7 @@ export function PatientIdentityFields({
       <label className="grid gap-1">
         <span className="text-sm font-semibold text-[var(--text-muted)]">Marital Status</span>
         <select
-          className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+          className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
           onChange={(event) => set({ maritalStatus: event.target.value as MaritalStatus | "" })}
           value={value.maritalStatus}
         >
@@ -225,7 +225,7 @@ export function PatientIdentityFields({
       <label className={`grid gap-1 ${emailClassName ?? ""}`}>
         <span className="text-sm font-semibold text-[var(--text-muted)]">Patient Email</span>
         <input
-          className="min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+          className="min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
           onChange={(event) => set({ email: event.target.value })}
           type="email"
           value={value.email}
@@ -239,16 +239,18 @@ export function PatientAddressFields({
   address,
   onChange,
   className,
+  pairStreet,
 }: {
   address: string;
   onChange: (next: string) => void;
   className?: string;
+  pairStreet?: boolean;
 }) {
   return (
     <div className={className}>
       <span className="text-sm font-semibold text-[var(--text-muted)]">Patient Address</span>
       <div className="mt-1">
-        <AddressFieldGroup onChange={onChange} value={address} />
+        <AddressFieldGroup onChange={onChange} pairStreet={pairStreet} value={address} />
       </div>
     </div>
   );
@@ -440,6 +442,7 @@ export function PatientPersonFields({
         address={value.address}
         className="sm:col-span-2"
         onChange={(address) => onChange({ ...value, address })}
+        pairStreet
       />
     </div>
   );

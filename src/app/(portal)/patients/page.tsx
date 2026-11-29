@@ -6,6 +6,7 @@ import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
 import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { mdyToIso, reviewCasePopup, scheduleCaseLabel, takeNewPatientPrefill, type CasePopupConflict, type CasePopupDraft } from "@/lib/new-patient-intake";
+import { CaseKindChoice } from "@/components/case-kind-choice";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
 import { isSelfRepresentedAttorney, SELF_ATTORNEY_VALUE } from "@/lib/attorney-picker";
 import { isoToUsDate } from "@/components/us-date-input";
@@ -643,14 +644,11 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     return pending ?? defaultLienOption;
   }, [lienOptions, defaultLienOption]);
   const [view, setView] = useState<PatientView>("list");
-  // Top-level patient section. "pi" shows the List/Detail/Case Flow/To Do
-  // sub-tabs over non-cash patients; "nonpi" shows a list of cash/self-pay
-  // patients; "birthdays" shows everyone.
-  const [section, setSection] = useState<"pi" | "nonpi" | "birthdays">("pi");
-  // Effective view for the render gates: Non-PI is always a list, Birthdays
-  // is its own view, PI uses the selected sub-tab.
+  // Patient List type filter. Case List stays PI and never includes cash cases.
+  const [section, setSection] = useState<"all" | "pi" | "cash" | "birthdays">(mode === "cases" ? "pi" : "all");
+  // Cash is a list. Birthdays is its own view. All and PI use the selected sub-tab.
   const activeView: PatientView =
-    section === "birthdays" ? "birthdays" : section === "nonpi" ? "list" : view;
+    section === "birthdays" ? "birthdays" : section === "cash" ? "list" : view;
 
   // To Do state
   const [taskQuickTitle, setTaskQuickTitle] = useState("");
@@ -914,7 +912,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const firstVisit = reviewed.visit;
 
     const attorneyName = newPatientDraft.isCashPatient
-      ? "Self"
+      ? ""
       : cleanAttorneyLabel(newPatientDraft.attorney || "Self");
     const attorneyPhone = newPatientDraft.isCashPatient
       ? ""
@@ -1167,10 +1165,11 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const filtered = patients.filter((patient) => {
       // Skip soft-deleted patients
       if (patient.deleted) return false;
-      // Section split: PI shows non-cash patients; Non-PI shows cash /
-      // self-pay patients. (Birthdays uses the raw list, not this one.)
+      // Case List is the PI list: cash cases stay off it. Patient List
+      // filters All / PI / Cash. Birthdays uses the raw list, not this one.
+      if (mode === "cases" && patient.isCashPatient) return false;
       if (section === "pi" && patient.isCashPatient) return false;
-      if (section === "nonpi" && !patient.isCashPatient) return false;
+      if (section === "cash" && !patient.isCashPatient) return false;
 
       // Patient List and Case List share matchesPatientListQuery (name + attorney).
       // Words followed by a space are whole words ("armen " ≠ Armenuhi).
@@ -1313,7 +1312,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
 
     return sorted;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- officeOverrides re-runs the filter after an office-cell save (the patient list is module-level)
-  }, [attorney, searchDraft, status, complianceEnabled, complianceFilter, complianceOf, complianceOptions, reviewFilter, reviewOf, year, fromMon, toMon, sortColumn, sortAsc, section, multiLocation, selectedLocationId, locations, initialExamIndex, officeOverrides, listVersion]);
+  }, [attorney, searchDraft, status, complianceEnabled, complianceFilter, complianceOf, complianceOptions, reviewFilter, reviewOf, year, fromMon, toMon, sortColumn, sortAsc, section, mode, multiLocation, selectedLocationId, locations, initialExamIndex, officeOverrides, listVersion]);
 
   const intakePatients = useMemo(
     () => filteredPatients.filter((patient) => isInNewPatientIntake(patient, initialExamIndex)),
@@ -1522,7 +1521,8 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       setCaseConflict(reviewed.conflict ?? null);
       return;
     }
-    if (!rememberAttorney(draft.attorney, draft.attorneyPhone)) {
+    const cash = draft.kind === "cash";
+    if (!cash && !rememberAttorney(draft.attorney, draft.attorneyPhone)) {
       setCaseMessage("Could not save that attorney.");
       return;
     }
@@ -1536,10 +1536,10 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       phone: base.phone,
       email: base.email,
       address: base.address,
-      attorney: cleanAttorneyLabel(draft.attorney || base.attorney || "Self") || "Self",
-      dateOfLoss: draft.dateOfLoss,
+      attorney: cash ? "" : cleanAttorneyLabel(draft.attorney || "Self") || "Self",
+      dateOfLoss: cash ? "" : draft.dateOfLoss,
       initialExam: reviewed.initialExamIso,
-      isCashPatient: base.isCashPatient,
+      isCashPatient: cash,
       locationId,
     });
     if (!created) {
@@ -1796,7 +1796,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     })();
     const loc = multiLocation && selectedLocationId ? locations.find((l) => l.id === selectedLocationId) : null;
     return [
-      section === "nonpi" ? "Non-PI" : "Personal Injury",
+      mode === "cases" ? "PI" : section === "cash" ? "Cash" : section === "all" ? "All" : "PI",
       // While searching, the year is not applied (same as the list).
       q ? `Search: “${q}” · all years` : year !== "ALL" ? `Initial Exam: ${monthSpan ? `${monthSpan} ` : ""}${year}` : "All years",
       loc ? `Location: ${locationLabel(loc)}` : multiLocation && selectedLocationId === NO_OFFICE_FILTER ? `Location: ${NO_OFFICE_LABEL}` : "",
@@ -2224,26 +2224,30 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         )}
 
         <div className={`${mode === "cases" ? "" : "mt-4"} space-y-2`}>
-          {/* Top row: patient type */}
+          {/* Top row: patient type. The Case List is PI only. */}
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              className={`rounded-xl px-4 py-2 text-sm font-semibold ${
-                section === "pi" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
-              }`}
-              onClick={() => setSection("pi")}
-              type="button"
-            >
-              Personal Injury
-            </button>
-            <button
-              className={`rounded-xl px-4 py-2 text-sm font-semibold ${
-                section === "nonpi" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
-              }`}
-              onClick={() => setSection("nonpi")}
-              type="button"
-            >
-              Non-PI
-            </button>
+            {mode !== "cases" && (
+              <div className="flex flex-wrap gap-2" data-testid="patient-list-type-filter">
+                {(
+                  [
+                    ["all", "All"],
+                    ["pi", "PI"],
+                    ["cash", "Cash"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    className={`rounded-xl px-4 py-2 text-sm font-semibold ${
+                      section === id ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
+                    }`}
+                    key={id}
+                    onClick={() => setSection(id)}
+                    type="button"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold ${
                 section === "birthdays" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
@@ -2261,7 +2265,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
             )}
           </div>
           {/* PI sub-tabs (only in the Personal Injury section) */}
-          {section === "pi" && (
+          {(section === "pi" || section === "all") && (
             <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line-soft)] pt-2">
               <button
                 className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
@@ -3450,18 +3454,14 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                       </select>
                     </label>
                   )}
-                  <label className="flex items-start gap-2 text-sm" title="Cash / self-pay: no attorney, injury date or case-number workflow">
-                    <input
-                      checked={newPatientDraft.isCashPatient}
-                      className="mt-0.5 h-4 w-4"
-                      onChange={(event) => setNewPatientDraft((current) => ({ ...current, isCashPatient: event.target.checked }))}
-                      type="checkbox"
+                  <div className="grid gap-1">
+                    <span className="text-sm font-semibold text-[var(--text-muted)]">Case type</span>
+                    <CaseKindChoice
+                      onChange={(kind) => setNewPatientDraft((current) => ({ ...current, isCashPatient: kind === "cash" }))}
+                      testId="new-patient-kind"
+                      value={newPatientDraft.isCashPatient ? "cash" : "pi"}
                     />
-                    <span>
-                      <span className="block font-semibold">Non-PI (cash) patient</span>
-                      <span className="block text-xs text-[var(--text-muted)]">No attorney or case info</span>
-                    </span>
-                  </label>
+                  </div>
                 </div>
               </section>
 
@@ -3543,6 +3543,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
           }}
           onSave={casePopup.source === "add" ? saveAddedCase : saveCasePopup}
           purpose={casePopup.source === "intake" ? "intake" : "new"}
+          askKind={casePopup.source === "add"}
           showPatientPicker={casePopup.source === "add"}
           people={addCasePeople}
           attachedId={addCasePatientId}

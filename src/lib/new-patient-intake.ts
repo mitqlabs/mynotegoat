@@ -432,6 +432,8 @@ export interface CasePopupDraft {
   dateOfLoss: string;
   evalDate: string;
   evalTime: string;
+  /** Set by Add Case. Empty until the person picks. Omitted on the New Patient + Case popup. */
+  kind?: "" | "pi" | "cash";
 }
 
 export type CasePopupConflict = {

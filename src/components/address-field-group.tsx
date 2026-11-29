@@ -20,6 +20,8 @@ type Props = {
   embedded?: boolean;
   /** Tighter label gap and input padding for the case header. */
   tight?: boolean;
+  /** Address 1 and Address 2 share one row. Used on the patient page. */
+  pairStreet?: boolean;
 };
 
 /**
@@ -37,6 +39,7 @@ export function AddressFieldGroup({
   compact,
   embedded,
   tight,
+  pairStreet,
 }: Props) {
   const [parts, setParts] = useState<AddressParts>(() => parseAddressString(value));
   // Track the LAST string we emitted so we can ignore the echo when the
@@ -66,13 +69,19 @@ export function AddressFieldGroup({
       : "text-sm font-semibold text-[var(--text-muted)]";
   const inputCls = compact
     ? "rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
-    : tight
+    : tight || pairStreet
       ? "min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-1.5 text-[var(--text-main)]"
       : "rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2";
   const stackGap = tight ? "gap-0.5" : "gap-1";
-  const rootCls = embedded
+  const rootCls = pairStreet
+    ? `grid w-full min-w-0 grid-cols-6 gap-2 ${className ?? ""}`
+    : embedded
     ? `flex min-w-0 flex-[1_1_36rem] flex-wrap gap-x-2 gap-y-1.5 ${className ?? ""}`
     : `flex w-full min-w-0 flex-wrap gap-2 ${className ?? ""}`;
+  const streetCls = pairStreet ? "col-span-3" : "";
+  const cityCls = pairStreet ? "col-span-3" : "";
+  const stateCls = pairStreet ? "col-span-1" : "";
+  const zipCls = pairStreet ? "col-span-2" : "";
 
   return (
     // `min-w-0` on the outer wrapper lets the flex container shrink
@@ -81,7 +90,7 @@ export function AddressFieldGroup({
     // <input> so they don't enforce intrinsic widths from the
     // placeholder text.
     <div className={rootCls}>
-      <label className={`grid min-w-0 flex-[2_1_180px] ${stackGap}`}>
+      <label className={`grid min-w-0 flex-[2_1_180px] ${streetCls} ${stackGap}`}>
         <span className={labelCls}>Address 1</span>
         <input
           className={`${inputCls} min-w-0`}
@@ -92,7 +101,7 @@ export function AddressFieldGroup({
           value={parts.address1}
         />
       </label>
-      <label className={`grid min-w-0 flex-[1_1_130px] ${stackGap}`}>
+      <label className={`grid min-w-0 flex-[1_1_130px] ${streetCls} ${stackGap}`}>
         <span className={labelCls}>Address 2</span>
         <input
           className={`${inputCls} min-w-0`}
@@ -103,7 +112,7 @@ export function AddressFieldGroup({
           value={parts.address2}
         />
       </label>
-      <label className={`grid min-w-0 flex-[1_1_130px] ${stackGap}`}>
+      <label className={`grid min-w-0 flex-[1_1_130px] ${cityCls} ${stackGap}`}>
         <span className={labelCls}>City</span>
         <input
           className={`${inputCls} min-w-0`}
@@ -114,7 +123,7 @@ export function AddressFieldGroup({
           value={parts.city}
         />
       </label>
-      <label className={`grid w-[60px] shrink-0 ${stackGap}`}>
+      <label className={`grid shrink-0 ${pairStreet ? "" : "w-[60px]"} ${stateCls} ${stackGap}`}>
         <span className={labelCls}>State</span>
         <input
           className={`${inputCls} min-w-0 uppercase`}
@@ -129,7 +138,7 @@ export function AddressFieldGroup({
           value={parts.state}
         />
       </label>
-      <label className={`grid w-[96px] shrink-0 ${stackGap}`}>
+      <label className={`grid shrink-0 ${pairStreet ? "" : "w-[96px]"} ${zipCls} ${stackGap}`}>
         <span className={labelCls}>ZIP</span>
         <input
           className={`${inputCls} min-w-0`}
