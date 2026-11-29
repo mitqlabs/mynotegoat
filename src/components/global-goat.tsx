@@ -1190,7 +1190,7 @@ export function GlobalGoatPopup({
       name && `- Name: ${name}`,
       d.phone && `- Phone: ${d.phone}`,
       d.attorney && `- Attorney: ${d.attorney}`,
-      d.nonPi && "- Non-PI (cash)",
+      d.nonPi && "- Cash",
       d.dateOfInjury && `- Date of Injury: ${d.dateOfInjury}`,
       d.apptDate && `- New Patient Evaluation: ${dayLabel(d.apptDate)}${d.apptTime ? ` at ${to12hLabel(d.apptTime)}` : ""}`,
       d.note && `- Note: ${d.note}`,

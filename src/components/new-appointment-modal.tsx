@@ -1,5 +1,6 @@
 "use client";
 
+import { CaseKindChoice } from "@/components/case-kind-choice";
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { NumberInput } from "@/components/number-input";
 import { TimeInput12h } from "@/components/time-input-12h";
@@ -1047,7 +1048,7 @@ export function NewAppointmentModal({
       firstName,
       lastName,
       dob: dobIso || undefined,
-      attorney: isCash ? "Self" : (quickNewPatientDraft.attorney.trim() || undefined),
+      attorney: isCash ? "" : (quickNewPatientDraft.attorney.trim() || undefined),
       phone: quickNewPatientDraft.phone.trim() || undefined,
       dateOfLoss: isCash ? "" : dolIso,
       notes: quickNewPatientDraft.notes.trim() || undefined,
@@ -1477,25 +1478,18 @@ export function NewAppointmentModal({
                   Complete the rest of the chart later
                 </span>
               </div>
-              <label className="mt-2 flex items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-xs">
-                <input
-                  checked={quickNewPatientDraft.isCashPatient}
-                  className="h-4 w-4"
-                  onChange={(event) =>
+              <div className="mt-2">
+                <CaseKindChoice
+                  onChange={(kind) =>
                     setQuickNewPatientDraft((current) => ({
                       ...current,
-                      isCashPatient: event.target.checked,
+                      isCashPatient: kind === "cash",
                     }))
                   }
-                  type="checkbox"
+                  testId="quick-new-patient-kind"
+                  value={quickNewPatientDraft.isCashPatient ? "cash" : "pi"}
                 />
-                <span>
-                  <span className="block font-semibold">Cash Patient</span>
-                  <span className="block text-[var(--text-muted)]">
-                    No attorney / no injury date / no case number.
-                  </span>
-                </span>
-              </label>
+              </div>
               <div className="mt-3 grid gap-3 md:grid-cols-6">
                 <label className="grid gap-1">
                   <span className="text-xs font-semibold text-[var(--text-muted)]">Last Name *</span>

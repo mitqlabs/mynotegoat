@@ -53,6 +53,7 @@ export default function CaseHeaderPreviewPage() {
             alerts={alerts}
             folderCrumb={{ id: "pf-mock", name }}
             name={name}
+            recordLabel="102826SMJO"
             onAddAlert={(text) => setAlerts((current) => [...current, text])}
             onAlertDraftChange={setAlertDraft}
             onPersonChange={setPerson}

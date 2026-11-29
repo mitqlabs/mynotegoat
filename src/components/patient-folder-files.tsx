@@ -17,6 +17,7 @@ import {
   type FileRecord,
 } from "@/lib/file-manager";
 import { downloadFile, formatFileSize, getSignedUrl, uploadFileToStorage } from "@/lib/file-storage";
+import { fileShowChoices } from "@/lib/patient-folders";
 
 const DocumentScannerModal = dynamic(
   () => import("@/components/document-scanner-modal").then((mod) => ({ default: mod.DocumentScannerModal })),
@@ -26,6 +27,7 @@ const DocumentScannerModal = dynamic(
 type CaseGroup = {
   id: string;
   label: string;
+  kind?: "pi" | "cash";
   /** ISO day. The newest one is the default and receives uploads while All is selected. */
   sortAt?: string;
 };
@@ -75,7 +77,7 @@ function childFolders(state: FileManagerState, parentId: string): { id: string; 
  */
 export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
   const [state, setState] = useState<FileManagerState>({ folders: [], files: [] });
-  const [filter, setFilter] = useState(() => latestCaseId(cases));
+  const [filter, setFilter] = useState("all");
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -91,13 +93,16 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
     if (filter !== "all" && !cases.some((item) => item.id === filter)) setFilter(latestCaseId(cases));
   }, [cases, filter]);
   const uploadCaseId = filter === "all" ? latestCaseId(cases) : filter;
-  const latestLabel = cases.find((item) => item.id === latestCaseId(cases))?.label ?? "";
+  const showOptions = fileShowChoices(cases);
+  const selectedLabel = showOptions.find((item) => item.id === filter)?.label ?? "";
 
   const groups = useMemo(() => {
+    const labels = new Map(fileShowChoices(cases).map((item) => [item.id, item.label]));
     return cases.map((item) => {
       const root = systemFolder(state, item.id);
       return {
         ...item,
+        label: labels.get(item.id) ?? item.label,
         rootFiles: root ? getFilesInFolder(state, root.id) : [],
         folders: root ? childFolders(state, root.id) : [],
       };
@@ -195,12 +200,12 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
       <label className="mt-2 grid gap-1">
         <span className="text-xs font-semibold text-[var(--text-muted)]">Show</span>
         <select
-          className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+          className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-sm text-[var(--text-main)]"
+          data-testid="patient-files-show"
           onChange={(event) => setFilter(event.target.value)}
           value={filter}
         >
-          <option value="all">All</option>
-          {cases.map((item) => (
+          {showOptions.map((item) => (
             <option key={item.id} value={item.id}>
               {item.label}
             </option>
@@ -219,8 +224,8 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
         {dragOver
           ? "Drop files here to upload"
           : filter === "all"
-            ? `Drag and drop files here. They go into the latest case${latestLabel ? ` (${latestLabel})` : ""}.`
-            : "Drag and drop files here. They go into the case selected above."}
+            ? "Drop files to upload into the latest record."
+            : `Drop files to upload into ${selectedLabel || "the selected record"}.`}
       </p>
       {message && <p className="mt-1 text-xs font-semibold text-[#b43b34]">{message}</p>}
       <div className="mt-2 max-h-64 overflow-y-auto text-sm">
@@ -274,13 +279,13 @@ function FileList({
             <span className="text-xs text-[var(--text-muted)]">{formatFileSize(file.sizeBytes)}</span>
           </span>
           <span className="inline-flex shrink-0 gap-1">
-            <button className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50" onClick={() => onOpen(file)} title="Preview" type="button">
+            <button className="rounded-lg p-1.5 text-[var(--brand-ink)] hover:bg-[var(--bg-soft)]" onClick={() => onOpen(file)} title="Preview" type="button">
               <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                 <circle cx="11" cy="11" r="8" />
                 <path d="m21 21-4.35-4.35" strokeLinecap="round" />
               </svg>
             </button>
-            <button className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50" onClick={() => onDownload(file)} title="Download" type="button">
+            <button className="rounded-lg p-1.5 text-[var(--brand-ink)] hover:bg-[var(--bg-soft)]" onClick={() => onDownload(file)} title="Download" type="button">
               <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                 <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" strokeLinecap="round" strokeLinejoin="round" />
               </svg>

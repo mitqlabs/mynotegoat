@@ -4846,7 +4846,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       sex: patientSex || undefined,
       maritalStatus: maritalStatus || undefined,
       dateOfLoss: toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss,
-      attorney: isCashPatient ? "Self" : (attorney.trim() || "Self"),
+      attorney: isCashPatient ? attorney.trim() : (attorney.trim() || "Self"),
       phone: formatUsPhoneInput(patientPhone) || "-",
       email: patientEmail.trim(),
       address: patientAddress.trim(),
@@ -5260,6 +5260,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           alerts={patientAlerts}
           folderCrumb={folderCrumb}
           name={[lastName, firstName].map((part) => part.trim()).filter(Boolean).join(", ") || patient.fullName}
+          recordLabel={isCashPatient ? "Cash" : caseNumber || "Case"}
           onAddAlert={(text) => setPatientAlerts((current) => [...current, text])}
           onAddToContacts={addPatientToContacts}
           onAlertDraftChange={setAlertDraft}
@@ -5318,8 +5319,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             {isCashPatient && (
-              <span className="tone-ok inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold uppercase tracking-wider">
-                Non-PI Patient
+              <span className="inline-flex items-center rounded-full bg-[#157bbf] px-2.5 py-1 text-xs font-semibold uppercase tracking-wider text-white">
+                Cash
               </span>
             )}
             {!isCashPatient && (
@@ -5556,7 +5557,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
         {/* Every field has a fixed width on sm+ (full width on phones) so the
             row wraps tidily. Prior Care is capped; Location is sized to fit the
-            longest office name (see locationFieldWidth). */}
+            longest office name (see locationFieldWidth). A cash case with
+            none of these fields skips the row. */}
+        {(!isCashPatient || complianceAccess(complianceEnabled, !patientReadOnly).showField || (officeSettings.locations?.length ?? 0) > 1) && (
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--line-soft)] p-4">
           {/* Left: LOP + Prior Care. Right: Case Status / Review / Location,
               right-aligned on the same line; each group wraps as a unit. */}
@@ -5681,6 +5684,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           )}
           </div>
         </div>
+        )}
 
         {/* Cash Payments + Treatment Packages side by side (cash-patient
             only). Packages snapshot the template so later edits don't
@@ -7016,11 +7020,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             onClick={() => toggleSectionPanel("reExam")}
             type="button"
           >
-            <span>Case Flow / To-Do</span>
+            <span>{isCashPatient ? "To-Do" : "Case Flow / To-Do"}</span>
             <span className="text-xl">{sectionPanelsOpen.reExam ? "−" : "+"}</span>
           </button>
           {sectionPanelsOpen.reExam && (
             <div className="mt-3 grid gap-3">
+              {!isCashPatient && (
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                   Case Flow
@@ -7048,6 +7053,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </ul>
                 )}
               </div>
+              )}
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                   To-Do

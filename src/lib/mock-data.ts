@@ -715,12 +715,10 @@ export function createPatientRecord(draft: CreatePatientDraft): PatientRecord | 
 
   const fullName = `${lastName}, ${firstName}`;
   const isCashPatient = draft.isCashPatient === true;
-  // Cash patients don't track a date-of-injury. Synthesize the created
-  // date so downstream code that expects a non-empty dateOfLoss (case
-  // number builder, follow-up queue, etc.) still behaves consistently.
-  // A PI patient can be added before the case details are known (just name +
-  // phone from a text): the Date Of Injury stays blank until it's filled in.
-  const dateOfLoss = toIsoDate(draft.dateOfLoss) || (isCashPatient ? getTodayIsoDate() : "");
+  // A new cash case does not get an invented date of injury. Existing cash
+  // rows keep whatever date they already have. A PI patient can be added
+  // before the case details are known: the Date Of Injury stays blank.
+  const dateOfLoss = toIsoDate(draft.dateOfLoss) || "";
   const dob = toIsoDate(draft.dob);
   const matrix: Partial<Record<PatientMatrixField, string>> = {};
   const phone = cleanString(draft.phone) || "-";
@@ -763,7 +761,7 @@ export function createPatientRecord(draft: CreatePatientDraft): PatientRecord | 
     phone,
     email: cleanString(draft.email),
     address: cleanString(draft.address),
-    attorney: cleanString(draft.attorney) || "Self",
+    attorney: isCashPatient ? cleanString(draft.attorney) : cleanString(draft.attorney) || "Self",
     caseStatus: draft.caseStatus ?? "Active",
     dateOfLoss,
     lastUpdate: getTodayIsoDate(),
