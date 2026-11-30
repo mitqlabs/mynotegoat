@@ -10,7 +10,7 @@ import { CollapsibleSection } from "@/components/collapsible-section";
 import { appConfirm } from "@/components/app-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
-import { oneShortcutLines, readSetupPlatform, stopCatcherLines, type SetupPlatform } from "@/lib/iphone-setup";
+import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, oneShortcutLines, readSetupPlatform, stopCatcherLines, type SetupPlatform } from "@/lib/iphone-setup";
 import type { SmsTemplate } from "@/lib/sms-template-core";
 import type { SmsReminderSettings, TextRule, TextWhenKind } from "@/lib/sms-reminders";
 import { clockWords, legacyRules, newRuleId, ruleWhen, shortcutName, shortcutStatusText, withRules, type ShortcutRun } from "@/lib/text-rules";
@@ -140,8 +140,8 @@ export function CreateShortcutSection({
     if (!built) return;
     setNote("");
     const here = readSetupPlatform(navigator.userAgent, navigator.maxTouchPoints);
-    if (here === "other") {
-      setNote("Open this page on the office Device.");
+    if (!canImportAppleShortcut(navigator.userAgent, navigator.maxTouchPoints)) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
       return;
     }
     const client = getSupabaseBrowserClient();
@@ -195,6 +195,10 @@ export function CreateShortcutSection({
     if (payload.fileUrl) setFileUrl(payload.fileUrl);
     if (!response.ok || !payload.importUrl) {
       setNote(payload.error || "Couldn't open the shortcut. Try again.");
+      return;
+    }
+    if (!canImportAppleShortcut(navigator.userAgent, navigator.maxTouchPoints)) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
       return;
     }
     window.location.href = payload.importUrl;

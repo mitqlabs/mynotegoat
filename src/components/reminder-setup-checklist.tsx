@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { lastRunRejectedText } from "@/lib/device-token";
 import { fmtDate, fmtDay } from "@/lib/reminder-format";
 import { catchUpClockLabels, generateDeviceToken, hashDeviceToken, STOP_TEST_PATIENT_ID, UNMATCHED_PREFIX } from "@/lib/reminder-automation";
-import { deviceSetupSteps, readSetupPlatform, stopCatcherLines, setupTestReport, type SetupPlatform, type SetupReport, type SetupStep } from "@/lib/iphone-setup";
+import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, deviceSetupSteps, readSetupPlatform, stopCatcherLines, setupTestReport, type SetupPlatform, type SetupReport, type SetupStep } from "@/lib/iphone-setup";
 import type { SmsReminderSettings } from "@/lib/sms-reminders";
 import { SetupCard } from "@/components/setup-card";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
@@ -21,6 +21,11 @@ const TEST_URL = "shortcuts://run-shortcut?name=NoteGoat&input=STOP%20TEST";
 function thisPlatform(): SetupPlatform {
   if (typeof navigator === "undefined") return "other";
   return readSetupPlatform(navigator.userAgent, navigator.maxTouchPoints);
+}
+
+function appleHere(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return canImportAppleShortcut(navigator.userAgent, navigator.maxTouchPoints);
 }
 
 function StepWords({ text }: { text: string }) {
@@ -178,8 +183,8 @@ export function ReminderSetupChecklist({
     if ((await import("@/lib/demo-client")).blockDemoSend("device")) return;
     setNote("");
     const here = thisPlatform();
-    if (here === "other") {
-      setNote("Open this page on the office iPhone or Mac, then use Add to this Device.");
+    if (!appleHere()) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
       return;
     }
     const client = getSupabaseBrowserClient();
@@ -229,13 +234,17 @@ export function ReminderSetupChecklist({
       setNote(body.error || "Couldn't open the shortcut. Try again.");
       return;
     }
+    if (!appleHere()) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
+      return;
+    }
     window.location.href = body.importUrl;
   };
 
   const runTest = async () => {
     setNote("");
-    if (thisPlatform() === "other") {
-      setNote("Open this page on the office iPhone or Mac and use Test.");
+    if (!appleHere()) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
       loadRef.current();
       return;
     }

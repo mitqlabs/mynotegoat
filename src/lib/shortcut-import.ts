@@ -16,6 +16,34 @@ export const SIGNED_SHORTCUT_FILE = "public/shortcuts/NoteGoat.shortcut";
 export const UNSIGNED_SHORTCUT_ERROR =
   "Apple will not import this shortcut. It is not signed. Sign it on a Mac signed into iCloud, or share an iCloud link.";
 
+/**
+ * Host that returns the signed shortcut with 200.
+ * mynotegoat.com (no www) answers 307, and http answers 308. Shortcuts does not
+ * follow that redirect, so production links use this host.
+ * A preview or a local server keeps its own origin.
+ */
+export const CANONICAL_SHORTCUT_ORIGIN = "https://www.mynotegoat.com";
+
+const LOCAL_SHORTCUT_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+export function shortcutFileOrigin(
+  origin: string,
+  vercelEnv: string | null | undefined = process.env.VERCEL_ENV ?? null,
+): string {
+  let url: URL;
+  try {
+    url = new URL(origin.trim());
+  } catch {
+    return origin.trim().replace(/\/$/, "");
+  }
+  const host = url.hostname.toLowerCase();
+  if (LOCAL_SHORTCUT_HOSTS.has(host) || host.endsWith(".local")) return url.origin;
+  if (vercelEnv === "production" || host === "mynotegoat.com" || host === "www.mynotegoat.com") {
+    return CANONICAL_SHORTCUT_ORIGIN;
+  }
+  return url.origin;
+}
+
 const AEA1 = [0x41, 0x45, 0x41, 0x31];
 
 /** Signed shortcut files from `shortcuts sign` start with AEA1. A plain plist does not. */
@@ -50,8 +78,10 @@ export function buildShortcutLinks(input: {
   signed: boolean;
   icloudUrl?: string;
   ruleId?: string;
+  /** Tests pass this. The server uses VERCEL_ENV when it is omitted. */
+  vercelEnv?: string | null;
 }): { importUrl?: string; fileUrl: string; error?: string } {
-  const origin = input.origin.replace(/\/$/, "");
+  const origin = shortcutFileOrigin(input.origin, input.vercelEnv);
   const filename = shortcutDownloadName(input.name);
   const params = new URLSearchParams({ t: input.ticket });
   if (input.ruleId) {
@@ -77,8 +107,12 @@ export function readSignedNoteGoatShortcut(): Buffer | null {
  * Import link for the one generic NoteGoat shortcut.
  * iCloud link wins. Otherwise the public signed file at /shortcuts/NoteGoat.shortcut.
  */
-export function genericShortcutLinks(origin: string, icloudUrl?: string): { importUrl?: string; fileUrl: string; error?: string } {
-  const base = origin.replace(/\/$/, "");
+export function genericShortcutLinks(
+  origin: string,
+  icloudUrl?: string,
+  vercelEnv?: string | null,
+): { importUrl?: string; fileUrl: string; error?: string } {
+  const base = shortcutFileOrigin(origin, vercelEnv);
   const fileUrl = `${base}/shortcuts/NoteGoat.shortcut`;
   const icloud = icloudShortcutUrl(icloudUrl);
   if (icloud) return { importUrl: icloud, fileUrl };
@@ -109,9 +143,10 @@ export function shortcutForTicket(input: {
 }): { ok: true; body: Buffer; filename: string } | { ok: false; error: string; status: number } {
   const token = openDeviceToken(input.ticket, input.secret, input.now);
   if (!token) return { ok: false, error: "This link has expired. Use Add to this Device again.", status: 404 };
+  const origin = shortcutFileOrigin(input.origin);
   try {
     if (input.ruleId) {
-      const xml = buildNamedShortcut({ token, name: input.name, ruleId: input.ruleId, origin: input.origin });
+      const xml = buildNamedShortcut({ token, name: input.name, ruleId: input.ruleId, origin });
       return { ok: true, body: Buffer.from(xml, "utf8"), filename: shortcutDownloadName(input.name) };
     }
     const signed = readSignedNoteGoatShortcut();

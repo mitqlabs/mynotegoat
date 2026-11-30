@@ -5,11 +5,13 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  CANONICAL_SHORTCUT_ORIGIN,
   UNSIGNED_SHORTCUT_ERROR,
   buildShortcutLinks,
   genericShortcutLinks,
   icloudShortcutUrl,
   isSignedShortcut,
+  shortcutFileOrigin,
 } from "../../src/lib/shortcut-import";
 
 const template = readFileSync("src/lib/shortcuts/NoteGoat.template.shortcut");
@@ -70,6 +72,63 @@ assert.equal(
 assert.equal(generic.error, undefined);
 const genericIcloud = genericShortcutLinks("https://www.mynotegoat.com", "https://www.icloud.com/shortcuts/0123abcdEF");
 assert.equal(genericIcloud.importUrl, "https://www.icloud.com/shortcuts/0123abcdEF");
+
+function fileFromImport(importUrl: string): string {
+  const encoded = importUrl.slice("shortcuts://import-shortcut?url=".length).split("&name=")[0];
+  return decodeURIComponent(encoded);
+}
+
+assert.equal(shortcutFileOrigin("https://mynotegoat.com"), CANONICAL_SHORTCUT_ORIGIN);
+assert.equal(shortcutFileOrigin("https://mynotegoat.com/"), CANONICAL_SHORTCUT_ORIGIN);
+assert.equal(shortcutFileOrigin("http://mynotegoat.com"), CANONICAL_SHORTCUT_ORIGIN);
+assert.equal(shortcutFileOrigin("http://www.mynotegoat.com/"), CANONICAL_SHORTCUT_ORIGIN);
+assert.equal(shortcutFileOrigin("https://www.mynotegoat.com/"), CANONICAL_SHORTCUT_ORIGIN);
+assert.equal(shortcutFileOrigin("http://localhost:3000/", "production"), "http://localhost:3000");
+assert.equal(shortcutFileOrigin("http://127.0.0.1:3000", "production"), "http://127.0.0.1:3000");
+assert.equal(shortcutFileOrigin("http://[::1]:3000", "production"), "http://[::1]:3000");
+
+const previewHost = "https://mynotegoat-git-shortcut-import-link-mitqlabs.vercel.app";
+assert.equal(shortcutFileOrigin(previewHost, "preview"), previewHost);
+assert.equal(shortcutFileOrigin(previewHost, "production"), CANONICAL_SHORTCUT_ORIGIN);
+
+const apexGeneric = genericShortcutLinks("https://mynotegoat.com/", undefined, "preview");
+assert.equal(apexGeneric.fileUrl, `${CANONICAL_SHORTCUT_ORIGIN}/shortcuts/NoteGoat.shortcut`);
+assert.equal(fileFromImport(apexGeneric.importUrl!), apexGeneric.fileUrl);
+assert.equal(new URL(apexGeneric.fileUrl).hostname, "www.mynotegoat.com");
+const previewGeneric = genericShortcutLinks(previewHost, undefined, "preview");
+assert.equal(previewGeneric.fileUrl, `${previewHost}/shortcuts/NoteGoat.shortcut`);
+assert.equal(fileFromImport(previewGeneric.importUrl!), previewGeneric.fileUrl);
+
+const apexNamed = buildShortcutLinks({
+  origin: "http://mynotegoat.com/",
+  ticket: "abc/def",
+  name: "NoteGoat – Birthdays 9 AM",
+  signed: true,
+  ruleId: "birthday",
+  vercelEnv: "preview",
+});
+assert.equal(new URL(apexNamed.fileUrl).hostname, "www.mynotegoat.com");
+assert.equal(apexNamed.fileUrl.startsWith(`${CANONICAL_SHORTCUT_ORIGIN}/api/reminders/shortcut/`), true);
+assert.ok(apexNamed.fileUrl.includes("rule=birthday"));
+assert.equal(fileFromImport(apexNamed.importUrl!), apexNamed.fileUrl);
+const previewNamed = buildShortcutLinks({
+  origin: previewHost,
+  ticket: "ticket",
+  name: "NoteGoat",
+  signed: true,
+  ruleId: "visits",
+  vercelEnv: "preview",
+});
+assert.equal(new URL(previewNamed.fileUrl).origin, previewHost);
+const localNamed = buildShortcutLinks({
+  origin: "http://localhost:3000/",
+  ticket: "ticket",
+  name: "NoteGoat",
+  signed: true,
+  ruleId: "visits",
+  vercelEnv: "production",
+});
+assert.equal(localNamed.fileUrl.startsWith("http://localhost:3000/api/reminders/shortcut/NoteGoat.shortcut?"), true);
 
 const route = readFileSync("src/app/api/reminders/shortcut/route.ts", "utf8");
 assert.match(route, /genericShortcutLinks/);

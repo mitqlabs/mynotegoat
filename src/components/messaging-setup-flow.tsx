@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
-import { pickedIphoneAllowed, readSetupPlatform, stopCatcherLines } from "@/lib/iphone-setup";
+import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, pickedIphoneAllowed, readSetupPlatform, stopCatcherLines } from "@/lib/iphone-setup";
 import {
   automationFallbackLines,
   automationGuideLines,
@@ -285,7 +285,16 @@ export function MessagingSetupFlow({
     setNote(platform === "mac" ? "Open this page on the Mac." : "Open this page on the iPhone.");
   };
 
+  const appleHere = () => {
+    if (typeof navigator === "undefined") return false;
+    return canImportAppleShortcut(navigator.userAgent, navigator.maxTouchPoints ?? 0);
+  };
+
   const openShortcut = (url: string, download = "") => {
+    if (!appleHere()) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
+      return;
+    }
     setShortcutUrl(url);
     if (download) setFileUrl(download);
     try {
@@ -306,6 +315,10 @@ export function MessagingSetupFlow({
     if (forced) return;
     setNote("");
     setIphoneBypass(false);
+    if (!appleHere()) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
+      return;
+    }
     if (!hereMatches(forceIphone)) {
       wrongDevice();
       return;
@@ -362,6 +375,10 @@ export function MessagingSetupFlow({
     if (forced) return;
     setNote("");
     setIphoneBypass(false);
+    if (!appleHere()) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
+      return;
+    }
     if (!hereMatches(forceIphone)) {
       wrongDevice();
       return;
@@ -443,6 +460,10 @@ export function MessagingSetupFlow({
     if (forced) return;
     setNote("");
     setIphoneBypass(false);
+    if (!appleHere()) {
+      setNote(APPLE_SHORTCUT_DEVICE_NOTE);
+      return;
+    }
     if (!hereMatches(forceIphone)) {
       wrongDevice();
       return;
@@ -455,6 +476,7 @@ export function MessagingSetupFlow({
   };
 
   const active = platform === "iphone" || platform === "mac" ? devices.some((device) => !device.revoked_at && device.kind === platform) : false;
+  const shortcutsOnThisDevice = appleHere();
   const savedMessages = messages.filter((message) => !message.deleted);
 
   let body = null;
@@ -531,7 +553,7 @@ export function MessagingSetupFlow({
             </button>
           </div>
         ) : null}
-        {platform === "iphone" && shortcutUrl ? (
+        {platform === "iphone" && shortcutUrl && shortcutsOnThisDevice ? (
           <a className={`${primary} block text-center`} data-testid="open-in-shortcuts" href={shortcutUrl}>
             Open in Shortcuts
           </a>
@@ -658,7 +680,7 @@ export function MessagingSetupFlow({
             </li>
             <Lines lines={shortcutFollowLines(platform)} start={2} />
           </ol>
-          {platform === "iphone" && shortcutUrl ? (
+          {platform === "iphone" && shortcutUrl && shortcutsOnThisDevice ? (
             <a className={`${primary} block text-center`} data-testid="open-in-shortcuts" href={shortcutUrl}>
               Open in Shortcuts
             </a>

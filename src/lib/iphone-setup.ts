@@ -23,6 +23,16 @@ export function readSetupPlatform(ua: string, touchPoints = 0): SetupPlatform {
   return "other";
 }
 
+/** Apple Shortcuts exists on iPhone, iPad, and Mac. */
+export function canImportAppleShortcut(ua: string, touchPoints = 0): boolean {
+  const platform = readSetupPlatform(ua, touchPoints);
+  return platform === "iphone" || platform === "mac";
+}
+
+/** Shown when Add is tapped on a Device that cannot open Shortcuts. */
+export const APPLE_SHORTCUT_DEVICE_NOTE =
+  "Do this on the office iPhone or iPad, or on a Mac. Safari works best.";
+
 /**
  * The office already picked iPhone.
  * Allow an iOS browser in any form, and any touch Device.
