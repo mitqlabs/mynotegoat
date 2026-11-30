@@ -6,6 +6,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ageBandLabel,
+  dobInputToIso,
+  noDobPatients,
+  sexNotSetPatients,
+  withSavedDemographics,
   sectionsOpenedByLocationHash,
   sexLabel,
   summarizeAge,
@@ -107,5 +111,27 @@ const page = readFileSync(new URL("../../src/app/(portal)/dashboard/page.tsx", i
 assert.match(page, /PatientDemographicsSection/);
 assert.match(page, /ATTORNEY_PERFORMANCE_SECTION/);
 assert.match(page, />Attorney Performance</);
+
+// Not set / No DOB lists (clickable rows on Statistics, like No address under Location).
+const fixPeople = [
+  { id: "b", fullName: "Brown, Ann", sex: "", dob: "" },
+  { id: "a", fullName: "Adams, Joe", sex: "Other", dob: "1990-01-01" },
+  { id: "c", fullName: "Cole, Sam", sex: "Male", dob: "not-a-date" },
+  { id: "d", fullName: "Diaz, Eva", sex: "", dob: "", deleted: true },
+];
+assert.deepEqual(sexNotSetPatients(fixPeople).map((p) => p.id), ["a", "b"]);
+assert.deepEqual(noDobPatients(fixPeople, AS_OF).map((p) => p.id), ["b", "c"]);
+assert.equal(dobInputToIso("01/26/1990", AS_OF), "1990-01-26");
+assert.equal(dobInputToIso("02/31/1990", AS_OF), "");
+assert.equal(dobInputToIso("01/26/2030", AS_OF), "");
+assert.equal(dobInputToIso("01/26/1850", AS_OF), "");
+assert.equal(dobInputToIso("0126199", AS_OF), "");
+const afterSave = withSavedDemographics(fixPeople, { b: { sex: "Female", dob: "1980-05-05" }, c: { dob: "2001-02-03" } });
+assert.equal(summarizeSex(afterSave).rows.find((r) => r.key === "Not set")?.count, 1);
+assert.equal(summarizeAge(afterSave, AS_OF).rows.find((r) => r.key === "No DOB")?.count, 0);
+assert.equal(withSavedDemographics(fixPeople, {}), fixPeople);
+assert.match(section, /updatePatientRecordById\(id, \{ sex,/);
+assert.match(section, /updatePatientRecordById\(id, \{ dob,/);
+assert.doesNotMatch(section, /localStorage/);
 
 console.log("patient-demographics tests passed");

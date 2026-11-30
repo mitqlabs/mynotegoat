@@ -1,16 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PatientsByLocationCard } from "@/components/patients-by-location-card";
 import { useRememberedOpen } from "@/components/remembered-open";
+import { UsDateInput } from "@/components/us-date-input";
+import { updatePatientRecordById } from "@/lib/mock-data";
 import {
   DEMOGRAPHIC_SECTIONS,
+  NO_DOB_LABEL,
+  dobInputToIso,
+  noDobPatients,
   sectionsOpenedByLocationHash,
+  sexNotSetPatients,
   summarizeAge,
   summarizeSex,
+  withSavedDemographics,
   type DemographicRow,
 } from "@/lib/patient-demographics";
 import type { LocationPatient } from "@/lib/patient-locations";
+import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 
 export type DemographicSource = LocationPatient & { sex?: string | null; dob?: string | null };
 
@@ -48,7 +57,19 @@ function SectionToggle({
   );
 }
 
-function DemographicBars({ rows, heading }: { rows: DemographicRow[]; heading: string }) {
+function DemographicBars({
+  rows,
+  heading,
+  fixKey,
+  renderFix,
+}: {
+  rows: DemographicRow[];
+  heading: string;
+  /** The Not set / No DOB row. Clicking it lists those patients, like No address under Location. */
+  fixKey?: string;
+  renderFix?: () => ReactNode;
+}) {
+  const [fixOpen, setFixOpen] = useState(false);
   const max = Math.max(1, ...rows.map((row) => row.count));
   const total = rows.reduce((sum, row) => sum + row.count, 0);
   return (
@@ -66,10 +87,18 @@ function DemographicBars({ rows, heading }: { rows: DemographicRow[]; heading: s
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => {
+          {rows.flatMap((row) => {
             const muted = row.key === "Not set" || row.key === "No DOB";
-            return (
-              <tr className="border-b border-[#eef3f8]" key={row.key}>
+            const fixable = !!renderFix && row.key === fixKey && row.count > 0;
+            const open = fixable && fixOpen;
+            return [
+              <tr
+                className={`border-b border-[#eef3f8] ${fixable ? "cursor-pointer hover:bg-[#f5fafd]" : ""}`}
+                data-testid={fixable ? `demographics-fix-${heading.toLowerCase()}` : undefined}
+                key={row.key}
+                onClick={fixable ? () => setFixOpen((v) => !v) : undefined}
+                title={fixable ? "List these patients" : undefined}
+              >
                 <td className={`w-[230px] px-1.5 py-2.5 font-semibold ${muted ? "italic text-[#57758b]" : ""}`}>{row.label}</td>
                 <td className="px-1.5 py-2.5">
                   <div className="h-3 rounded-md bg-[#eef6fb]">
@@ -81,12 +110,114 @@ function DemographicBars({ rows, heading }: { rows: DemographicRow[]; heading: s
                 </td>
                 <td className="w-[60px] px-1.5 py-2.5 text-right font-bold tabular-nums">{row.count}</td>
                 <td className="w-14 px-1.5 py-2.5 text-right tabular-nums text-[#57758b]">{row.percent}%</td>
-              </tr>
-            );
+              </tr>,
+              open ? (
+                <tr key={`${row.key}-list`}>
+                  <td className="px-1.5 pb-3 pt-1" colSpan={4}>
+                    {renderFix()}
+                  </td>
+                </tr>
+              ) : null,
+            ];
           })}
         </tbody>
       </table>
     </div>
+  );
+}
+
+type SavedDemographics = Record<string, { sex?: string; dob?: string }>;
+
+function PatientLink({ patient }: { patient: DemographicSource }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <Link className="text-[var(--brand-primary)] hover:underline" href={`/patients/${patient.id}`}>
+        {patient.fullName}
+      </Link>
+      <span className="ml-1 text-xs text-[#9ab0c1]">{patient.caseStatus}</span>
+    </span>
+  );
+}
+
+/** Not set under Male/Female: one Male / Female pick per patient, saved when tapped. */
+function SexFixList({
+  people,
+  canEdit,
+  onSave,
+}: {
+  people: DemographicSource[];
+  canEdit: boolean;
+  onSave: (id: string, sex: "Male" | "Female") => void;
+}) {
+  return (
+    <ul className="grid gap-1.5 text-sm" data-testid="sex-not-set-list">
+      {people.map((p) => (
+        <li className="flex flex-wrap items-center gap-2" key={p.id}>
+          <PatientLink patient={p} />
+          {canEdit && (
+            <span className="flex gap-1.5">
+              {(["Male", "Female"] as const).map((value) => (
+                <button className="btn btn-secondary btn-sm" key={value} onClick={() => onSave(p.id, value)} type="button">
+                  {value}
+                </button>
+              ))}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** No DOB under Age: a date of birth box per patient, saved with its Save button. */
+function DobFixList({
+  people,
+  canEdit,
+  onSave,
+}: {
+  people: DemographicSource[];
+  canEdit: boolean;
+  onSave: (id: string, dobIso: string) => void;
+}) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  return (
+    <ul className="grid gap-1.5 text-sm" data-testid="no-dob-list">
+      {people.map((p) => {
+        const draft = drafts[p.id] ?? "";
+        const iso = dobInputToIso(draft);
+        const save = () => {
+          if (!iso) return;
+          onSave(p.id, iso);
+          setDrafts((d) => {
+            const next = { ...d };
+            delete next[p.id];
+            return next;
+          });
+        };
+        return (
+          <li className="flex flex-wrap items-center gap-2" key={p.id}>
+            <PatientLink patient={p} />
+            {canEdit && (
+              <span className="flex items-center gap-1.5">
+                <span className="w-40">
+                  <UsDateInput
+                    className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-1.5"
+                    onChange={(value) => setDrafts((d) => ({ ...d, [p.id]: value }))}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") save();
+                    }}
+                    value={draft}
+                  />
+                </span>
+                <button className="btn btn-primary btn-sm" disabled={!iso} onClick={save} type="button">
+                  Save
+                </button>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -135,8 +266,25 @@ export function PatientDemographicsSection({ patients, statuses }: { patients: D
     };
   }, [scrollNonce]);
 
-  const sexSummary = summarizeSex(patients);
-  const ageSummary = summarizeAge(patients);
+  const { canEdit } = useWorkspaceAccess();
+  const canEditPatients = canEdit("patients");
+  // What was just picked here, layered on top so the totals move right away.
+  const [saved, setSaved] = useState<SavedDemographics>({});
+  const shown = useMemo(() => withSavedDemographics(patients, saved), [patients, saved]);
+  const sexSummary = summarizeSex(shown);
+  const ageSummary = summarizeAge(shown);
+
+  // Same save as the patient file: updatePatientRecordById → patient list + cloud.
+  const saveSex = (id: string, sex: "Male" | "Female") => {
+    if (!canEditPatients) return;
+    if (!updatePatientRecordById(id, { sex, lastUpdate: new Date().toISOString().slice(0, 10) })) return;
+    setSaved((prev) => ({ ...prev, [id]: { ...prev[id], sex } }));
+  };
+  const saveDob = (id: string, dob: string) => {
+    if (!canEditPatients) return;
+    if (!updatePatientRecordById(id, { dob, lastUpdate: new Date().toISOString().slice(0, 10) })) return;
+    setSaved((prev) => ({ ...prev, [id]: { ...prev[id], dob } }));
+  };
 
   return (
     <section data-testid="patient-demographics">
@@ -158,7 +306,12 @@ export function PatientDemographicsSection({ patients, statuses }: { patients: D
               <SectionToggle className="text-base font-semibold" onToggle={sex.toggle} open={sex.open} title="Male/Female" />
               {sex.open && (
                 <div className="mt-3">
-                  <DemographicBars heading="Sex" rows={sexSummary.rows} />
+                  <DemographicBars
+                    fixKey="Not set"
+                    heading="Sex"
+                    renderFix={() => <SexFixList canEdit={canEditPatients} onSave={saveSex} people={sexNotSetPatients(shown)} />}
+                    rows={sexSummary.rows}
+                  />
                 </div>
               )}
             </div>
@@ -166,7 +319,12 @@ export function PatientDemographicsSection({ patients, statuses }: { patients: D
               <SectionToggle className="text-base font-semibold" onToggle={age.toggle} open={age.open} title="Age" />
               {age.open && (
                 <div className="mt-3">
-                  <DemographicBars heading="Age" rows={ageSummary.rows} />
+                  <DemographicBars
+                    fixKey={NO_DOB_LABEL}
+                    heading="Age"
+                    renderFix={() => <DobFixList canEdit={canEditPatients} onSave={saveDob} people={noDobPatients(shown)} />}
+                    rows={ageSummary.rows}
+                  />
                 </div>
               )}
             </div>

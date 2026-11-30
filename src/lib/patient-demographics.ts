@@ -92,6 +92,41 @@ export function summarizeAge(patients: DemographicPatient[], asOf?: string | Dat
   return { total: list.length, rows: rowsFromCounts(labels, counts, list.length) };
 }
 
+/** Live patients whose sex counts as Not set, A-Z by name. */
+export function sexNotSetPatients<T extends DemographicPatient & { fullName: string }>(patients: T[]): T[] {
+  return counted(patients)
+    .filter((patient) => sexLabel(patient.sex) === "Not set")
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+/** Live patients in the No DOB row, A-Z by name. */
+export function noDobPatients<T extends DemographicPatient & { fullName: string }>(patients: T[], asOf?: string | Date | null): T[] {
+  return counted(patients)
+    .filter((patient) => ageBandLabel(patient.dob, asOf) === NO_DOB_LABEL)
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+/**
+ * A typed MM/DD/YYYY date of birth as YYYY-MM-DD, or "" when it is not a real,
+ * non-future date (the same check that keeps a patient out of No DOB).
+ */
+export function dobInputToIso(us: string, asOf?: string | Date | null): string {
+  const match = us.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return "";
+  if (Number(match[3]) < 1900) return "";
+  const iso = `${match[3]}-${match[1]}-${match[2]}`;
+  return ageBandLabel(iso, asOf) === NO_DOB_LABEL ? "" : iso;
+}
+
+/** Shown values in the list layer over the loaded patients until the list reloads. */
+export function withSavedDemographics<T extends { id: string; sex?: string | null; dob?: string | null }>(
+  patients: T[],
+  saved: Record<string, { sex?: string; dob?: string }>,
+): T[] {
+  if (Object.keys(saved).length === 0) return patients;
+  return patients.map((patient) => (saved[patient.id] ? { ...patient, ...saved[patient.id] } : patient));
+}
+
 /** G.O.A.T. links here. Opening it reveals these Statistics sections. */
 export const PATIENTS_BY_LOCATION_HASH = "#patients-by-location";
 
