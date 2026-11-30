@@ -12,6 +12,7 @@ import {
   NO_DOB_LABEL,
   dobInputToIso,
   noDobPatients,
+  rowsWithFixesToShow,
   sectionsOpenedByLocationHash,
   sexLabel,
   sexNotSetPatients,
@@ -101,7 +102,8 @@ function DemographicBars({
   renderFix?: () => ReactNode;
 }) {
   const [fixOpen, setFixOpen] = useState(false);
-  const max = Math.max(1, ...rows.map((row) => row.count));
+  const visible = rowsWithFixesToShow(rows);
+  const max = Math.max(1, ...visible.map((row) => row.count));
   const total = rows.reduce((sum, row) => sum + row.count, 0);
   return (
     <div>
@@ -118,10 +120,10 @@ function DemographicBars({
           </tr>
         </thead>
         <tbody>
-          {rows.flatMap((row) => {
+          {visible.flatMap((row) => {
             const muted = row.key === "Not set" || row.key === "No DOB";
-            // Stays clickable while open, so the list doesn't vanish when the last one is fixed.
-            const fixable = !!renderFix && row.key === fixKey && (row.count > 0 || fixOpen);
+            // Hidden when the count is 0, so the list only appears when there is someone to fix.
+            const fixable = !!renderFix && row.key === fixKey && row.count > 0;
             const open = fixable && fixOpen;
             return [
               <tr
