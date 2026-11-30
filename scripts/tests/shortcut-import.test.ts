@@ -41,14 +41,12 @@ const signed = buildShortcutLinks({
   signed: true,
   ruleId: "visits",
 });
-assert.ok(signed.importUrl);
-const encoded = signed.importUrl!.slice("shortcuts://import-shortcut?url=".length).split("&name=")[0];
-assert.equal(decodeURIComponent(encoded), signed.fileUrl);
-assert.equal(signed.importUrl!.includes("https://"), false);
+assert.equal(signed.importUrl, signed.fileUrl);
+assert.equal(signed.importUrl!.startsWith("https://www.mynotegoat.com/"), true);
+assert.equal(signed.importUrl!.includes("shortcuts://"), false);
 assert.ok(signed.fileUrl.includes("/NoteGoat.shortcut?"));
 assert.ok(signed.fileUrl.includes("rule=visits"));
 assert.ok(signed.fileUrl.includes("t=abc%2Fdef"));
-assert.ok(signed.importUrl!.endsWith("&name=NoteGoat"));
 
 const link = "https://www.icloud.com/shortcuts/0123abcdEF";
 assert.equal(icloudShortcutUrl(link), link);
@@ -69,18 +67,11 @@ assert.equal(isSignedShortcut(unsignedFile), false);
 assert.ok(unsignedFile.includes("Paste the NoteGoat device code."));
 const generic = genericShortcutLinks("https://www.mynotegoat.com/");
 assert.equal(generic.fileUrl, `https://www.mynotegoat.com${SIGNED_SHORTCUT_PUBLIC_PATH}`);
-assert.equal(
-  generic.importUrl,
-  `shortcuts://import-shortcut?url=${encodeURIComponent(generic.fileUrl)}&name=NoteGoat`,
-);
+assert.equal(generic.importUrl, generic.fileUrl);
+assert.equal(generic.importUrl!.includes("shortcuts://"), false);
 assert.equal(generic.error, undefined);
 const genericIcloud = genericShortcutLinks("https://www.mynotegoat.com", "https://www.icloud.com/shortcuts/0123abcdEF");
 assert.equal(genericIcloud.importUrl, "https://www.icloud.com/shortcuts/0123abcdEF");
-
-function fileFromImport(importUrl: string): string {
-  const encoded = importUrl.slice("shortcuts://import-shortcut?url=".length).split("&name=")[0];
-  return decodeURIComponent(encoded);
-}
 
 assert.equal(shortcutFileOrigin("https://mynotegoat.com"), CANONICAL_SHORTCUT_ORIGIN);
 assert.equal(shortcutFileOrigin("https://mynotegoat.com/"), CANONICAL_SHORTCUT_ORIGIN);
@@ -97,11 +88,11 @@ assert.equal(shortcutFileOrigin(previewHost, "production"), CANONICAL_SHORTCUT_O
 
 const apexGeneric = genericShortcutLinks("https://mynotegoat.com/", undefined, "preview");
 assert.equal(apexGeneric.fileUrl, `${CANONICAL_SHORTCUT_ORIGIN}${SIGNED_SHORTCUT_PUBLIC_PATH}`);
-assert.equal(fileFromImport(apexGeneric.importUrl!), apexGeneric.fileUrl);
+assert.equal(apexGeneric.importUrl, apexGeneric.fileUrl);
 assert.equal(new URL(apexGeneric.fileUrl).hostname, "www.mynotegoat.com");
 const previewGeneric = genericShortcutLinks(previewHost, undefined, "preview");
 assert.equal(previewGeneric.fileUrl, `${previewHost}${SIGNED_SHORTCUT_PUBLIC_PATH}`);
-assert.equal(fileFromImport(previewGeneric.importUrl!), previewGeneric.fileUrl);
+assert.equal(previewGeneric.importUrl, previewGeneric.fileUrl);
 
 const apexNamed = buildShortcutLinks({
   origin: "http://mynotegoat.com/",
@@ -114,7 +105,7 @@ const apexNamed = buildShortcutLinks({
 assert.equal(new URL(apexNamed.fileUrl).hostname, "www.mynotegoat.com");
 assert.equal(apexNamed.fileUrl.startsWith(`${CANONICAL_SHORTCUT_ORIGIN}/api/reminders/shortcut/`), true);
 assert.ok(apexNamed.fileUrl.includes("rule=birthday"));
-assert.equal(fileFromImport(apexNamed.importUrl!), apexNamed.fileUrl);
+assert.equal(apexNamed.importUrl, apexNamed.fileUrl);
 const previewNamed = buildShortcutLinks({
   origin: previewHost,
   ticket: "ticket",
@@ -136,11 +127,12 @@ assert.equal(localNamed.fileUrl.startsWith("http://localhost:3000/api/reminders/
 
 const headers = shortcutFileHeaders("NoteGoat.shortcut");
 assert.equal(headers["Content-Type"], SIGNED_SHORTCUT_CONTENT_TYPE);
-assert.match(headers["Content-Disposition"], /filename="NoteGoat\.shortcut"/);
+assert.match(headers["Content-Disposition"], /^attachment; filename="NoteGoat\.shortcut"$/);
 const signedHeaders = signedShortcutHeaders(25160);
 assert.equal(signedHeaders["Content-Type"], SIGNED_SHORTCUT_CONTENT_TYPE);
 assert.equal(signedHeaders["Content-Encoding"], "identity");
 assert.equal(signedHeaders["Content-Length"], "25160");
+assert.match(signedHeaders["Content-Disposition"], /^attachment; filename="NoteGoat\.shortcut"$/);
 assert.match(readFileSync("src/app/api/shortcuts/[file]/route.ts", "utf8"), /signedShortcutHeaders/);
 assert.doesNotMatch(readFileSync("vercel.json", "utf8"), /no-transform/);
 
@@ -148,7 +140,10 @@ const route = readFileSync("src/app/api/reminders/shortcut/route.ts", "utf8");
 assert.match(route, /genericShortcutLinks/);
 assert.match(route, /buildShortcutLinks/);
 assert.doesNotMatch(route, /shortcuts:\/\/import-shortcut\?url=/);
+assert.doesNotMatch(readFileSync("src/lib/shortcut-import.ts", "utf8"), /shortcuts:\/\/import-shortcut/);
 const flow = readFileSync("src/components/messaging-setup-flow.tsx", "utf8");
+assert.match(flow, /openShortcut\(body\.importUrl/);
+assert.match(flow, /APPLE_SHORTCUT_DEVICE_NOTE/);
 assert.match(flow, /Copy code/);
 assert.match(flow, /Add the shortcut/);
 assert.match(flow, /This button adds the NoteGoat shortcut for you/);

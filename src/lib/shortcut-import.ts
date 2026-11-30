@@ -92,8 +92,9 @@ export function buildShortcutLinks(input: {
   const icloud = icloudShortcutUrl(input.icloudUrl);
   if (icloud) return { importUrl: icloud, fileUrl };
   if (!input.signed) return { fileUrl, error: UNSIGNED_SHORTCUT_ERROR };
-  const importUrl = `shortcuts://import-shortcut?url=${encodeURIComponent(fileUrl)}&name=${encodeURIComponent(input.name)}`;
-  return { importUrl, fileUrl };
+  // Recent iOS only accepts an iCloud link in the Shortcuts import scheme.
+  // Safari opens this https file and offers Shortcuts.
+  return { importUrl: fileUrl, fileUrl };
 }
 
 export function readSignedNoteGoatShortcut(): Buffer | null {
@@ -118,7 +119,7 @@ export function signedShortcutHeaders(byteLength: number): Record<string, string
     "Content-Type": SIGNED_SHORTCUT_CONTENT_TYPE,
     "Content-Length": String(byteLength),
     "Content-Encoding": "identity",
-    "Content-Disposition": 'inline; filename="NoteGoat.shortcut"',
+    "Content-Disposition": 'attachment; filename="NoteGoat.shortcut"',
     "Cache-Control": "public, max-age=0, must-revalidate",
     "X-Content-Type-Options": "nosniff",
   };
@@ -138,10 +139,7 @@ export function genericShortcutLinks(
   const icloud = icloudShortcutUrl(icloudUrl);
   if (icloud) return { importUrl: icloud, fileUrl };
   if (!readSignedNoteGoatShortcut()) return { fileUrl, error: UNSIGNED_SHORTCUT_ERROR };
-  return {
-    importUrl: `shortcuts://import-shortcut?url=${encodeURIComponent(fileUrl)}&name=${encodeURIComponent("NoteGoat")}`,
-    fileUrl,
-  };
+  return { importUrl: fileUrl, fileUrl };
 }
 
 export function shortcutFileHeaders(filename: string): Record<string, string> {
@@ -149,7 +147,7 @@ export function shortcutFileHeaders(filename: string): Record<string, string> {
   return {
     "Content-Type": SIGNED_SHORTCUT_CONTENT_TYPE,
     "Cache-Control": "no-store",
-    "Content-Disposition": `inline; filename="${safe}"`,
+    "Content-Disposition": `attachment; filename="${safe}"`,
   };
 }
 

@@ -3,8 +3,13 @@
 #   bash tools/sign-shortcuts.sh
 # iPhone will not import an unsigned shortcut. `shortcuts sign` is not on Linux,
 # and it is not part of the Vercel build. Filling a device code into a signed
-# file breaks the signature. Share the shortcut from the Shortcuts app
-# (Copy iCloud Link) and set NOTEGOAT_SHORTCUT_ICLOUD_URL to that link.
+# file breaks the signature.
+# Best import is an iCloud link in NOTEGOAT_SHORTCUT_ICLOUD_URL:
+#   1. On the iPhone, open Safari.
+#   2. Go to https://www.mynotegoat.com/api/shortcuts/NoteGoat.shortcut
+#   3. Tap Open in Shortcuts, then Add Shortcut.
+#   4. In Shortcuts, open NoteGoat, tap Share, tap Copy iCloud Link.
+#   5. Put that https://www.icloud.com/shortcuts/... link in Vercel as NOTEGOAT_SHORTCUT_ICLOUD_URL.
 set -e
 cd "$(dirname "$0")/../public/shortcuts"
 for n in Send-Reminders Send-Reminders-Now; do
