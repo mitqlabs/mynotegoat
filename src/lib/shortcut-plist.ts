@@ -129,6 +129,7 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
   const ph = U();
   const textBody = U();
   const phoneBody = U();
+  const sendBody = U();
   const actions = [
     action("is.workflow.actions.gettext", [["WFTextActionText", S(input.token)]], tk),
     action("is.workflow.actions.setvariable", [
@@ -186,10 +187,19 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
       ],
       dSend,
     ),
+    action(
+      "is.workflow.actions.gettext",
+      [["WFTextActionText", textToken("", output(dSend, "Dictionary Value"))]],
+      sendBody,
+    ),
+    action("is.workflow.actions.setvariable", [
+      ["WFVariableName", S("Send")],
+      ["WFInput", attachment(output(sendBody, "Text"))],
+    ]),
     action("is.workflow.actions.conditional", [
       ["GroupingIdentifier", S(iff)],
       ["WFControlFlowMode", I(0)],
-      ["WFConditions", conditions(output(dSend, "Dictionary Value"), 4, "yes")],
+      ["WFConditions", conditions(variable("Send"), 4, "yes")],
     ]),
     action(
       "is.workflow.actions.getvalueforkey",

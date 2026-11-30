@@ -80,6 +80,8 @@ export function CreateShortcutSection({
   const [built, setBuilt] = useState<TextRule | null>(forcedStep === "steps" || forcedStep === "device" ? (rules.find((rule) => rule.kind === "birthday") ?? rules[0] ?? null) : null);
   const [deviceCode, setDeviceCode] = useState("");
   const [copied, setCopied] = useState(false);
+  const [needsCode, setNeedsCode] = useState(false);
+  const [codeDeviceId, setCodeDeviceId] = useState("");
   const [platform, setPlatform] = useState<SetupPlatform>("iphone");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -157,10 +159,10 @@ export function CreateShortcutSection({
     setBusy(true);
     const kindName = here === "mac" ? "mac" : "iphone";
     let device = devices.find((row) => !row.revoked_at && row.kind === kindName);
-    let token: string | null = null;
+    let posted = "";
     if (!device) {
-      token = generateDeviceToken();
-      const tokenHash = await hashDeviceToken(token);
+      posted = generateDeviceToken();
+      const tokenHash = await hashDeviceToken(posted);
       const inserted = await client
         .from("reminder_devices")
         .insert({
@@ -178,34 +180,60 @@ export function CreateShortcutSection({
         return;
       }
       device = { id: inserted.data.id, kind: kindName, revoked_at: null };
-      setDeviceCode(token);
-      setCopied(false);
       onChanged?.();
     }
+    setCodeDeviceId(device.id);
     const { data: session } = await client.auth.getSession();
-    const post = (body: Record<string, string | null>) =>
-      fetch("/api/reminders/shortcut", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${session.session?.access_token ?? ""}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    let response = await post(token ? { deviceId: device.id, token } : { deviceId: device.id });
-    if (response.status === 409) {
-      token = generateDeviceToken();
-      response = await post({ deviceId: device.id, token });
-    }
-    const payload = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string };
+    const response = await fetch("/api/reminders/shortcut", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.session?.access_token ?? ""}`, "Content-Type": "application/json" },
+      body: JSON.stringify(posted ? { deviceId: device.id, token: posted } : { deviceId: device.id }),
+    });
+    const payload = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string; deviceCode?: string | null; needsCode?: boolean };
     setBusy(false);
     if (payload.fileUrl) setFileUrl(payload.fileUrl);
+    if (payload.deviceCode) {
+      setDeviceCode(payload.deviceCode);
+      setCopied(false);
+      setNeedsCode(false);
+    } else {
+      setDeviceCode("");
+      setNeedsCode(Boolean(payload.needsCode));
+    }
     if (!response.ok || !payload.importUrl) {
       setNote(payload.error || "Couldn't open the shortcut. Try again.");
       return;
     }
+    if (payload.needsCode && !payload.deviceCode) return;
     if (!canImportAppleShortcut(navigator.userAgent, navigator.maxTouchPoints)) {
       setNote(APPLE_SHORTCUT_DEVICE_NOTE);
       return;
     }
     window.location.href = payload.importUrl;
+  };
+
+  const getNewCode = async () => {
+    if (!codeDeviceId) return;
+    setNote("");
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+    setBusy(true);
+    const { data: session } = await client.auth.getSession();
+    const response = await fetch("/api/reminders/shortcut", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${session.session?.access_token ?? ""}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId: codeDeviceId, replaceCode: true }),
+    });
+    const payload = (await response.json().catch(() => ({}))) as { deviceCode?: string | null; error?: string };
+    setBusy(false);
+    if (!response.ok || !payload.deviceCode) {
+      setNote(payload.error || "Couldn't save the code. Try again.");
+      return;
+    }
+    setDeviceCode(payload.deviceCode);
+    setCopied(false);
+    setNeedsCode(false);
+    setNote("Older shortcuts on this Device must be re-added.");
   };
 
   const showing = built ?? (forcedStep === "steps" || forcedStep === "device" ? rules[0] : null);
@@ -298,6 +326,15 @@ export function CreateShortcutSection({
             >
               {copied ? "Copied" : "Copy code"}
             </button>
+          </div>
+        ) : null}
+        {needsCode ? (
+          <div className="grid gap-3">
+            <p className="text-lg font-semibold text-[var(--text-main)]">This Device has no saved code.</p>
+            <button className={primary} data-testid="get-new-device-code" disabled={busy} onClick={() => void getNewCode()} type="button">
+              {busy ? "Saving…" : "Get a new code"}
+            </button>
+            <p className="text-lg font-semibold text-[var(--text-main)]">Older shortcuts on this Device must be re-added.</p>
           </div>
         ) : null}
         {reuseAutomation ? (

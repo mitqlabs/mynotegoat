@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { openShortcutToken, saveShortcutToken } from "@/lib/reminder-server";
-import { isDeviceToken, sealDeviceToken } from "@/lib/shortcut-ticket";
+import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
+import { planDeviceCode } from "@/lib/shortcut-code";
+import { isDeviceToken } from "@/lib/shortcut-ticket";
 import {
-  buildShortcutLinks,
   genericShortcutLinks,
-  icloudShortcutUrl,
-  isSignedShortcut,
-  shortcutFileHeaders,
-  shortcutForTicket,
+  readSignedNoteGoatShortcut,
+  signedShortcutHeaders,
   UNSIGNED_SHORTCUT_ERROR,
 } from "@/lib/shortcut-import";
 import { DEMO_NOT_SENT, isDemoWorkspaceId } from "@/lib/demo-office";
@@ -20,16 +19,6 @@ function serverKeys(): { url: string; anon: string; service: string } | null {
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? "";
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
   return url && anon && service ? { url, anon, service } : null;
-}
-
-function shortcutName(value: unknown): string {
-  const name = typeof value === "string" ? value.replace(/[\r\n]/g, " ").trim().slice(0, 80) : "";
-  return name.startsWith("NoteGoat") ? name : "NoteGoat";
-}
-
-function ruleIdOf(value: unknown): string {
-  const id = typeof value === "string" ? value.trim() : "";
-  return /^[A-Za-z0-9_-]{1,40}$/.test(id) ? id : "";
 }
 
 async function canUseWorkspace(admin: SupabaseClient, userId: string, workspaceId: string): Promise<boolean> {
@@ -54,18 +43,24 @@ export async function POST(request: NextRequest) {
   const authClient = createClient(keys.url, keys.anon, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await authClient.auth.getUser(access);
   if (error || !data.user) return NextResponse.json({ error: "Not signed in." }, { status: 401 });
-  const body = (await request.json().catch(() => ({}))) as { token?: unknown; deviceId?: unknown; ruleId?: unknown; name?: unknown };
-  const ruleId = ruleIdOf(body.ruleId);
-  const name = shortcutName(body.name);
-  let token = typeof body.token === "string" ? body.token.trim() : "";
+  const body = (await request.json().catch(() => ({}))) as {
+    token?: unknown;
+    deviceId?: unknown;
+    ruleId?: unknown;
+    name?: unknown;
+    replaceCode?: unknown;
+  };
+  const replaceCode = body.replaceCode === true;
+  const token = typeof body.token === "string" ? body.token.trim() : "";
+  let deviceCode: string | null = null;
+  let needsCode = false;
   const admin = createClient(keys.url, keys.service, { auth: { persistSession: false, autoRefreshToken: false } });
+  const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
 
-  if (ruleId) {
-    const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
-    if (!deviceId) return NextResponse.json({ error: "Missing Device." }, { status: 400 });
+  if (deviceId) {
     const { data: device } = await admin
       .from("reminder_devices")
-      .select("id, workspace_id, revoked_at")
+      .select("id, workspace_id, revoked_at, token_hash, pending_token_hash")
       .eq("id", deviceId)
       .maybeSingle();
     if (!device || device.revoked_at) return NextResponse.json({ error: "That Device was removed." }, { status: 404 });
@@ -75,62 +70,45 @@ export async function POST(request: NextRequest) {
     if (isDemoWorkspaceId(device.workspace_id)) {
       return NextResponse.json({ error: DEMO_NOT_SENT, message: DEMO_NOT_SENT, demo: true }, { status: 403 });
     }
-    const saved = await openShortcutToken(admin, device.workspace_id, device.id, keys.service);
-    if (saved) token = saved;
-    else if (!isDeviceToken(token)) return NextResponse.json({ needsToken: true }, { status: 409 });
-    else await saveShortcutToken(admin, device.workspace_id, device.id, token, keys.service);
+    if (replaceCode) {
+      const fresh = generateDeviceToken();
+      const hash = await hashDeviceToken(fresh);
+      const updated = await admin.from("reminder_devices").update({ pending_token_hash: hash }).eq("id", device.id);
+      if (updated.error) return NextResponse.json({ error: "Couldn't save the code." }, { status: 500 });
+      await saveShortcutToken(admin, device.workspace_id, device.id, fresh, keys.service);
+      const confirmed = await openShortcutToken(admin, device.workspace_id, device.id, keys.service);
+      if (confirmed !== fresh) return NextResponse.json({ error: "Couldn't save the code." }, { status: 500 });
+      deviceCode = confirmed;
+    } else {
+      const saved = await openShortcutToken(admin, device.workspace_id, device.id, keys.service);
+      const postedHash = isDeviceToken(token) ? await hashDeviceToken(token) : "";
+      const hashMatches = Boolean(postedHash) && (postedHash === device.token_hash || postedHash === device.pending_token_hash);
+      const plan = planDeviceCode({ saved, posted: token, hashMatches });
+      if (plan.savePosted) {
+        await saveShortcutToken(admin, device.workspace_id, device.id, token, keys.service);
+        deviceCode = await openShortcutToken(admin, device.workspace_id, device.id, keys.service);
+        if (!deviceCode) return NextResponse.json({ error: "Couldn't save the code." }, { status: 500 });
+      } else {
+        deviceCode = plan.show;
+        needsCode = plan.needsCode;
+      }
+    }
   } else if (token && !isDeviceToken(token)) {
     return NextResponse.json({ error: "Bad device code." }, { status: 400 });
   }
 
-  if (!ruleId) {
-    const links = genericShortcutLinks(request.nextUrl.origin, process.env.NOTEGOAT_SHORTCUT_ICLOUD_URL);
-    if (!links.importUrl) {
-      return NextResponse.json({ error: links.error || UNSIGNED_SHORTCUT_ERROR, fileUrl: links.fileUrl }, { status: 422 });
-    }
-    return NextResponse.json({ importUrl: links.importUrl, fileUrl: links.fileUrl });
-  }
-
-  const ticket = sealDeviceToken(token, keys.service);
-  const shown = ruleId ? name : "NoteGoat";
-  const icloudUrl = process.env.NOTEGOAT_SHORTCUT_ICLOUD_URL;
-  let signed = false;
-  if (!icloudShortcutUrl(icloudUrl)) {
-    const file = shortcutForTicket({
-      ticket,
-      secret: keys.service,
-      ruleId,
-      name: shown,
-      origin: request.nextUrl.origin,
-    });
-    if (!file.ok) return NextResponse.json({ error: file.error }, { status: file.status });
-    signed = isSignedShortcut(file.body);
-  }
-  const links = buildShortcutLinks({
-    origin: request.nextUrl.origin,
-    ticket,
-    name: shown,
-    signed,
-    icloudUrl,
-    ruleId,
-  });
+  // Always the signed NoteGoat shortcut. The per-device plist is unsigned, and
+  // iOS 26 imports its "If send is yes" comparison blank and will not let you type it.
+  const links = genericShortcutLinks(request.nextUrl.origin, process.env.NOTEGOAT_SHORTCUT_ICLOUD_URL);
   if (!links.importUrl) {
-    return NextResponse.json({ error: links.error || UNSIGNED_SHORTCUT_ERROR, fileUrl: links.fileUrl }, { status: 422 });
+    return NextResponse.json({ error: links.error || UNSIGNED_SHORTCUT_ERROR, fileUrl: links.fileUrl, deviceCode, needsCode }, { status: 422 });
   }
-  return NextResponse.json({ importUrl: links.importUrl, fileUrl: links.fileUrl });
+  return NextResponse.json({ importUrl: links.importUrl, fileUrl: links.fileUrl, deviceCode, needsCode });
 }
 
-/** The Shortcuts app fetches this. No login. The link lasts 24 hours. */
-export async function GET(request: NextRequest) {
-  const keys = serverKeys();
-  if (!keys) return NextResponse.json({ error: "Server not configured." }, { status: 500 });
-  const file = shortcutForTicket({
-    ticket: request.nextUrl.searchParams.get("t") ?? "",
-    secret: keys.service,
-    ruleId: ruleIdOf(request.nextUrl.searchParams.get("rule")),
-    name: shortcutName(request.nextUrl.searchParams.get("name")),
-    origin: request.nextUrl.origin,
-  });
-  if (!file.ok) return NextResponse.json({ error: file.error }, { status: file.status });
-  return new NextResponse(new Uint8Array(file.body), { headers: shortcutFileHeaders(file.filename) });
+/** Shortcuts downloads the signed NoteGoat file. The per-device plist is not served. */
+export async function GET() {
+  const signed = readSignedNoteGoatShortcut();
+  if (!signed) return NextResponse.json({ error: UNSIGNED_SHORTCUT_ERROR }, { status: 422 });
+  return new NextResponse(new Uint8Array(signed), { headers: signedShortcutHeaders(signed.length) });
 }
