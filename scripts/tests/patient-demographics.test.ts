@@ -8,6 +8,7 @@ import {
   ageBandLabel,
   dobInputToIso,
   noDobPatients,
+  rowsWithFixesToShow,
   sexNotSetPatients,
   withSavedDemographics,
   sectionsOpenedByLocationHash,
@@ -130,6 +131,28 @@ const afterSave = withSavedDemographics(fixPeople, { b: { sex: "Female", dob: "1
 assert.equal(summarizeSex(afterSave).rows.find((r) => r.key === "Not set")?.count, 1);
 assert.equal(summarizeAge(afterSave, AS_OF).rows.find((r) => r.key === "No DOB")?.count, 0);
 assert.equal(withSavedDemographics(fixPeople, {}), fixPeople);
+
+// Not set / No DOB disappear when there is nobody left to fix. Male/Female and age bands stay.
+const allSet = [
+  { sex: "Male" as const, dob: "1990-01-01" },
+  { sex: "Female" as const, dob: "1980-01-01" },
+];
+assert.deepEqual(
+  rowsWithFixesToShow(summarizeSex(allSet).rows).map((row) => [row.label, row.count]),
+  [
+    ["Male", 1],
+    ["Female", 1],
+  ],
+);
+assert.deepEqual(
+  rowsWithFixesToShow(summarizeAge(allSet, AS_OF).rows).map((row) => row.label),
+  ["Under 18", "18-29", "30-39", "40-49", "50-59", "60-69", "70+"],
+);
+assert.ok(rowsWithFixesToShow(summarizeSex(fixPeople).rows).some((row) => row.key === "Not set" && row.count === 2));
+assert.ok(rowsWithFixesToShow(summarizeAge(fixPeople, AS_OF).rows).some((row) => row.key === "No DOB" && row.count === 2));
+assert.match(section, /rowsWithFixesToShow/);
+assert.match(section, /row.count > 0/);
+assert.doesNotMatch(section, /list doesn't vanish when the last one is fixed/);
 assert.match(section, /savePatientDemographicsById\(id, \{ sex \}\)/);
 assert.match(section, /savePatientDemographicsById\(id, \{ dob \}\)/);
 assert.match(section, /function useLivePersonFields/);

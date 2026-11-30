@@ -107,6 +107,17 @@ export function noDobPatients<T extends DemographicPatient & { fullName: string 
 }
 
 /**
+ * Not set and No DOB only appear when there is someone to fix.
+ * Male, Female, and the age bands stay visible even at 0.
+ */
+export function rowsWithFixesToShow(rows: DemographicRow[]): DemographicRow[] {
+  return rows.filter((row) => {
+    if (row.key !== "Not set" && row.key !== NO_DOB_LABEL) return true;
+    return row.count > 0;
+  });
+}
+
+/**
  * A typed MM/DD/YYYY date of birth as YYYY-MM-DD, or "" when it is not a real,
  * non-future date (the same check that keeps a patient out of No DOB).
  */
