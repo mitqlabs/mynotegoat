@@ -117,6 +117,7 @@ export function rowToPatient(row: PatientRow): PatientRecord {
     caseStatus: (row.case_status as CaseStatus) ?? "Active",
     dateOfLoss: row.date_of_loss ?? "",
     lastUpdate: row.last_update ?? "",
+    createdAt: row.created_at || undefined,
     priority: (row.priority as PatientPriority) ?? "Normal",
     matrix: row.matrix
       ? (row.matrix as Partial<Record<PatientMatrixField, string>>)

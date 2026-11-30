@@ -72,6 +72,11 @@ export interface PatientRecord {
   caseStatus: CaseStatus;
   dateOfLoss: string;
   lastUpdate: string;
+  /**
+   * When this case row was added (patients.created_at). Read-only display
+   * field used to pick the latest-case phone on a folder. Never written back.
+   */
+  createdAt?: string;
   priority: PatientPriority;
   matrix?: Partial<Record<PatientMatrixField, string>>;
   relatedCases?: { patientId: string; fullName: string; dateOfLoss: string }[];
@@ -404,6 +409,7 @@ function normalizePatientRecord(value: unknown, index: number): PatientRecord | 
     caseStatus: normalizeCaseStatus(value.caseStatus ?? value.status),
     dateOfLoss,
     lastUpdate,
+    createdAt: cleanString(value.createdAt) || cleanString(value.created_at) || undefined,
     priority: normalizePriority(value.priority),
     matrix: normalizeMatrix(value.matrix),
     relatedCases: Array.isArray(value.relatedCases) ? value.relatedCases : undefined,
@@ -765,6 +771,7 @@ export function createPatientRecord(draft: CreatePatientDraft): PatientRecord | 
     caseStatus: draft.caseStatus ?? "Active",
     dateOfLoss,
     lastUpdate: getTodayIsoDate(),
+    createdAt: new Date().toISOString(),
     priority: "Normal",
     matrix: Object.keys(matrix).length > 0 ? matrix : undefined,
     isCashPatient: isCashPatient || undefined,

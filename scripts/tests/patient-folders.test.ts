@@ -71,10 +71,65 @@ const conflict = groupPatientCases([
   base,
   { ...second, id: "c3", phone: "(818) 555-0199" },
 ]);
-assert.equal(conflict.folders.length, 2, "disagreeing phones stay separate");
-assert.equal(conflict.conflicts.length, 1);
-assert.equal(conflict.closeMatches.length, 0, "a phone conflict is not also listed as a close match");
-assert.equal(conflict.folders.filter((folder) => folder.caseIds.length > 1).length, 0);
+assert.equal(conflict.folders.length, 1, "same name and DOB group even when phones differ");
+assert.equal(conflict.conflicts.length, 0);
+assert.equal(conflict.closeMatches.length, 0, "a phone difference is not listed as a close match");
+assert.deepEqual(conflict.folders[0].caseIds, ["c1", "c3"]);
+assert.equal(
+  conflict.folders[0].warnings.includes("phone differs across these cases"),
+  true,
+  "differing phones are noted on the folder",
+);
+
+const avoyanOlder = {
+  id: "avoyan-older",
+  fullName: "Avoyan, Rudolf",
+  dob: "1996-11-09",
+  phone: "(747) 214-6516",
+  createdAt: "2024-03-01T16:00:00.000Z",
+  caseStatus: "Dropped",
+};
+const avoyanNewer = {
+  id: "avoyan-newer",
+  fullName: "Avoyan, Rudolf",
+  dob: "11/09/1996",
+  phone: "(804) 933-3331",
+  createdAt: "2025-08-20T18:30:00.000Z",
+  lastUpdate: "2025-01-01",
+  caseStatus: "Paid",
+};
+const avoyan = groupPatientCases([avoyanOlder, avoyanNewer]);
+assert.equal(avoyan.folders.length, 1, "Avoyan: same name and DOB, different phones, one folder");
+assert.equal(avoyan.conflicts.length, 0);
+assert.deepEqual(avoyan.folders[0].caseIds, ["avoyan-newer", "avoyan-older"]);
+assert.equal(avoyan.folders[0].person.phone, "(804) 933-3331", "Avoyan: main phone comes from the later createdAt");
+
+const fallbackNewer = groupPatientCases([
+  { id: "f1", fullName: "Smith, Jane", dob: "1990-01-15", phone: "111-111-1111", lastUpdate: "2024-02-01" },
+  { id: "f2", fullName: "Smith, Jane", dob: "01/15/1990", phone: "222-222-2222", lastUpdate: "2025-11-01" },
+]);
+assert.equal(fallbackNewer.folders.length, 1);
+assert.equal(fallbackNewer.folders[0].person.phone, "222-222-2222", "without createdAt, lastUpdate picks the latest phone");
+
+const doiFallback = groupPatientCases([
+  { id: "d1", fullName: "Lee, Pat", dob: "1985-07-04", phone: "333-333-3333", dateOfLoss: "2020-01-01" },
+  { id: "d2", fullName: "Lee, Pat", dob: "1985-07-04", phone: "444-444-4444", dateOfLoss: "2023-06-15" },
+]);
+assert.equal(doiFallback.folders.length, 1);
+assert.equal(doiFallback.folders[0].person.phone, "444-444-4444", "without createdAt or lastUpdate, dateOfLoss picks the latest phone");
+
+const blankLatestPhone = groupPatientCases([
+  { id: "b1", fullName: "Ortiz, Ana", dob: "1972-04-02", phone: "555-555-5555", createdAt: "2024-01-01T00:00:00.000Z" },
+  { id: "b2", fullName: "Ortiz, Ana", dob: "1972-04-02", phone: "", createdAt: "2025-01-01T00:00:00.000Z" },
+]);
+assert.equal(blankLatestPhone.folders[0].person.phone, "555-555-5555", "a blank phone on the latest case does not replace an older number");
+
+const addressSplit = groupPatientCases([
+  base,
+  { ...second, id: "c-addr", address: "999 Other Ave, Glendale, CA 91203" },
+]);
+assert.equal(addressSplit.folders.length, 1, "same name and DOB group even when addresses differ");
+assert.equal(addressSplit.folders[0].warnings.includes("address differs across these cases"), true);
 
 const blankPhone = groupPatientCases([base, { ...second, id: "c4", phone: "" }]);
 assert.equal(blankPhone.folders.length, 1, "a blank phone does not disagree");

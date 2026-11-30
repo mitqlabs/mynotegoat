@@ -70,6 +70,9 @@ function caseInputs(getBilling: (id: string) => { billedAmount: number; paidAmou
         maritalStatus: patient.maritalStatus,
         alerts: patient.alerts,
         caseStatus: patient.caseStatus,
+        createdAt: patient.createdAt,
+        lastUpdate: patient.lastUpdate,
+        dateOfLoss: patient.dateOfLoss,
         billed: money.billed,
         paid: money.paid,
       };

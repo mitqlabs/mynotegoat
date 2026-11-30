@@ -2,12 +2,15 @@
  * Patient-as-folder grouping. Pure: it never writes, and it never mutates
  * the case rows it is given.
  *
- * A folder is created only for an exact person match: same normalized name
- * and the same date of birth. Phone and address must not disagree (a blank
- * does not disagree with a value). Anything else — conflicting phone or
- * address, same name with a different date of birth, a middle initial, a
- * swapped first/last name — stays as its own folder and is listed for a
- * person to check. Close matches are never auto-grouped.
+ * A folder is created for an exact person match: same normalized name and
+ * the same date of birth. Those cases always become one folder, even when
+ * the phone numbers or addresses differ. The folder's main phone is the
+ * number on the most recently added case (`createdAt`, which is
+ * patients.created_at). If that is missing, lastUpdate, then dateOfLoss,
+ * then the higher case id. A blank phone on the latest case is skipped so
+ * an older number is kept. Same name with a different date of birth, a
+ * middle initial, or a swapped / misspelled name stays as its own folder
+ * and is listed for a person to check. Close matches are never auto-grouped.
  *
  * Dashboard numbers are counted from case rows (status, billing, imaging).
  * Grouping does not drop, merge, or rewrite those fields, so the totals
@@ -26,6 +29,12 @@ export type FolderCaseInput = {
   maritalStatus?: string;
   alerts?: string[];
   caseStatus?: string;
+  /** When the case was added (patients.created_at). Preferred for "latest case". */
+  createdAt?: string;
+  /** Case-row lastUpdate. Used for recency only when createdAt is missing. */
+  lastUpdate?: string;
+  /** Date of injury. Used for recency only when createdAt and lastUpdate are missing. */
+  dateOfLoss?: string;
   /** Resolved billed dollars (billing record, else the case matrix). */
   billed?: number;
   /** Resolved paid dollars. */
@@ -67,7 +76,7 @@ export type ReviewGroup = {
 
 export type FolderGrouping = {
   folders: PatientFolder[];
-  /** Same name + DOB, but phone or address disagrees. Not auto-grouped. */
+  /** Reserved: exact name + DOB now always groups, so this stays empty. */
   conflicts: ReviewGroup[];
   /** Close, but not exact. Not auto-grouped. */
   closeMatches: ReviewGroup[];
@@ -210,6 +219,38 @@ function firstFilled(cases: FolderCaseInput[], read: (row: FolderCaseInput) => s
   return "";
 }
 
+/** Parse an ISO timestamp, a YYYY-MM-DD date, or an MM/DD/YYYY date into ms, or null. */
+export function recencyTimestamp(raw: string | undefined): number | null {
+  const value = (raw ?? "").trim();
+  if (!value) return null;
+  const iso = Date.parse(value);
+  if (!Number.isNaN(iso)) return iso;
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
+  if (!us) return null;
+  const stamp = Date.parse(`${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`);
+  return Number.isNaN(stamp) ? null : stamp;
+}
+
+/** Recency of a case: createdAt (patients.created_at), else lastUpdate, else dateOfLoss, else 0. */
+export function caseRecency(row: FolderCaseInput): number {
+  return recencyTimestamp(row.createdAt) ?? recencyTimestamp(row.lastUpdate) ?? recencyTimestamp(row.dateOfLoss) ?? 0;
+}
+
+function byLatestCase(a: FolderCaseInput, b: FolderCaseInput): number {
+  const recency = caseRecency(b) - caseRecency(a);
+  if (recency !== 0) return recency;
+  return b.id.localeCompare(a.id);
+}
+
+/** Phone from the most recent case that has one. */
+export function phoneFromLatestCase(cases: FolderCaseInput[]): string {
+  for (const row of [...cases].sort(byLatestCase)) {
+    const value = nonEmpty(row.phone);
+    if (value) return value;
+  }
+  return "";
+}
+
 function buildPerson(cases: FolderCaseInput[]): { person: FolderPerson; warnings: string[] } {
   const warnings: string[] = [];
   const fullName = firstFilled(cases, (row) => row.fullName);
@@ -220,6 +261,8 @@ function buildPerson(cases: FolderCaseInput[]): { person: FolderPerson; warnings
   if (emails.length > 1) warnings.push("email differs across these cases");
   if (sexes.length > 1) warnings.push("sex differs across these cases");
   if (marital.length > 1) warnings.push("marital status differs across these cases");
+  if (keysDisagree(cases, (row) => phoneKey(row.phone))) warnings.push("phone differs across these cases");
+  if (keysDisagree(cases, (row) => addressKey(row.address))) warnings.push("address differs across these cases");
   const alerts = uniqueFilled(cases.flatMap((row) => row.alerts ?? []));
   return {
     warnings,
@@ -228,7 +271,7 @@ function buildPerson(cases: FolderCaseInput[]): { person: FolderPerson; warnings
       firstName,
       lastName,
       dob: firstFilled(cases, (row) => row.dob),
-      phone: firstFilled(cases, (row) => row.phone),
+      phone: phoneFromLatestCase(cases),
       email: emails[0] ?? "",
       address: firstFilled(cases, (row) => row.address),
       sex: sexes[0] ?? "",
@@ -297,18 +340,6 @@ export function groupPatientCases(cases: readonly FolderCaseInput[]): FolderGrou
 
   for (const rows of byExact.values()) {
     if (rows.length < 2) continue;
-    const phoneConflict = keysDisagree(rows, (row) => phoneKey(row.phone));
-    const addressConflict = keysDisagree(rows, (row) => addressKey(row.address));
-    if (phoneConflict || addressConflict) {
-      const why = [
-        phoneConflict ? "phone disagrees" : "",
-        addressConflict ? "address disagrees" : "",
-      ]
-        .filter(Boolean)
-        .join(" and ");
-      conflicts.push(reviewOf(`${why} on the same name and date of birth`, rows));
-      continue;
-    }
     const { person, warnings } = buildPerson(rows);
     const caseIds = rows.map((row) => row.id).sort((a, b) => a.localeCompare(b));
     folders.push({ id: folderIdFor(caseIds), caseIds, person, warnings });

@@ -60,6 +60,9 @@ export function installFolderPersonOverlay(): void {
       maritalStatus: patient.maritalStatus,
       alerts: patient.alerts,
       caseStatus: patient.caseStatus,
+      createdAt: patient.createdAt,
+      lastUpdate: patient.lastUpdate,
+      dateOfLoss: patient.dateOfLoss,
     })),
   );
   const byId = new Map(live.map((patient) => [patient.id, patient]));
@@ -93,6 +96,9 @@ export async function savePersonForCase(
       maritalStatus: patient.maritalStatus,
       alerts: patient.alerts,
       caseStatus: patient.caseStatus,
+      createdAt: patient.createdAt,
+      lastUpdate: patient.lastUpdate,
+      dateOfLoss: patient.dateOfLoss,
     })),
   );
   const folder = grouping.folders.find((item) => item.caseIds.includes(caseId));
