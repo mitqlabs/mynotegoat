@@ -129,6 +129,7 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
   const ph = U();
   const textBody = U();
   const phoneBody = U();
+  const phoneNumbers = U();
   const sendBody = U();
   const actions = [
     action("is.workflow.actions.gettext", [["WFTextActionText", S(input.token)]], tk),
@@ -244,9 +245,15 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
       [["WFTextActionText", textToken("", output(ph, "Dictionary Value"))]],
       phoneBody,
     ),
+    // iOS 26 Send Message can't use plain Text as a recipient.
+    action(
+      "is.workflow.actions.detect.phonenumber",
+      [["WFInput", attachment(output(phoneBody, "Text"))]],
+      phoneNumbers,
+    ),
     action("is.workflow.actions.setvariable", [
       ["WFVariableName", S("Phone")],
-      ["WFInput", attachment(output(phoneBody, "Text"))],
+      ["WFInput", attachment(output(phoneNumbers, "Phone Numbers"))],
     ]),
     action("is.workflow.actions.sendmessage", [
       ["ShowWhenRun", B(false)],

@@ -96,7 +96,7 @@ def build(name, query, notify_on_stop=False):
     """
     auth = [("Authorization", tstr("Bearer ", var("Token")))]
     loop, iff, rep = U(), U(), U()
-    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, text_id, phone_id, send_id = (U() for _ in range(11))
+    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, text_id, phone_id, send_id, phnum_id = (U() for _ in range(12))
     acts = [
         act("is.workflow.actions.gettext", UUID=tk, WFTextActionText=""),  # index 0 = import question
         act("is.workflow.actions.setvariable", WFVariableName="Token",
@@ -139,8 +139,13 @@ def build(name, query, notify_on_stop=False):
             WFInput=att(out(text_id, "Text"))),
         act("is.workflow.actions.gettext", UUID=phone_id,
             WFTextActionText=tstr("", out(ph, "Dictionary Value"))),
-        act("is.workflow.actions.setvariable", WFVariableName="Phone",
+        # Send Message can't turn plain Text into a recipient on iOS 26
+        # ("couldn't convert from Text to Contact, Phone Number"). Get Phone
+        # Numbers from Input makes it a real Phone Number first.
+        act("is.workflow.actions.detect.phonenumber", UUID=phnum_id,
             WFInput=att(out(phone_id, "Text"))),
+        act("is.workflow.actions.setvariable", WFVariableName="Phone",
+            WFInput=att(out(phnum_id, "Phone Numbers"))),
         act("is.workflow.actions.sendmessage", ShowWhenRun=False,
             WFSendMessageContent=tstr("", named_var("Text")),
             WFSendMessageActionRecipients=att(named_var("Phone"))),
