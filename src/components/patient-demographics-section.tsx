@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PatientsByLocationCard } from "@/components/patients-by-location-card";
 import { useRememberedOpen } from "@/components/remembered-open";
-import { UsDateInput } from "@/components/us-date-input";
+import { UsDateInput, isoToUsDate } from "@/components/us-date-input";
 import { updatePatientRecordById } from "@/lib/mock-data";
 import {
   DEMOGRAPHIC_SECTIONS,
@@ -89,7 +89,8 @@ function DemographicBars({
         <tbody>
           {rows.flatMap((row) => {
             const muted = row.key === "Not set" || row.key === "No DOB";
-            const fixable = !!renderFix && row.key === fixKey && row.count > 0;
+            // Stays clickable while open, so the list doesn't vanish when the last one is fixed.
+            const fixable = !!renderFix && row.key === fixKey && (row.count > 0 || fixOpen);
             const open = fixable && fixOpen;
             return [
               <tr
@@ -139,81 +140,111 @@ function PatientLink({ patient }: { patient: DemographicSource }) {
   );
 }
 
-/** Not set under Male/Female: one Male / Female pick per patient, saved when tapped. */
+/** The patients in the row when it was opened. Fixed ones stay put so the list doesn't jump. */
+function useFrozenList(people: DemographicSource[], all: DemographicSource[]): DemographicSource[] {
+  const [ids] = useState(() => people.map((p) => p.id));
+  const byId = useMemo(() => new Map(all.map((p) => [p.id, p])), [all]);
+  return ids.map((id) => byId.get(id)).filter((p): p is DemographicSource => !!p);
+}
+
+function SavedCheck() {
+  return (
+    <span aria-label="Saved" className="text-sm font-bold text-[#1aa0a2]" title="Saved to the patient file">
+      ✓
+    </span>
+  );
+}
+
+/** Not set under Male/Female: a Male | Female switch per patient. Each flip saves to that patient's file. */
 function SexFixList({
   people,
+  all,
   canEdit,
   onSave,
 }: {
   people: DemographicSource[];
+  all: DemographicSource[];
   canEdit: boolean;
-  onSave: (id: string, sex: "Male" | "Female") => void;
+  onSave: (id: string, sex: "Male" | "Female") => boolean;
 }) {
+  const list = useFrozenList(people, all);
+  const [savedIds, setSavedIds] = useState<Record<string, true>>({});
   return (
     <ul className="grid gap-1.5 text-sm" data-testid="sex-not-set-list">
-      {people.map((p) => (
-        <li className="flex flex-wrap items-center gap-2" key={p.id}>
-          <PatientLink patient={p} />
-          {canEdit && (
-            <span className="flex gap-1.5">
-              {(["Male", "Female"] as const).map((value) => (
-                <button className="btn btn-secondary btn-sm" key={value} onClick={() => onSave(p.id, value)} type="button">
-                  {value}
+      {list.map((p) => {
+        const value = p.sex === "Male" || p.sex === "Female" ? p.sex : "";
+        return (
+          <li className="flex flex-wrap items-center gap-2" key={p.id}>
+            <PatientLink patient={p} />
+            <span aria-label={`Sex for ${p.fullName}`} className="flex rounded-[10px] bg-[var(--bg-soft)] p-[3px]" role="radiogroup">
+              {(["Male", "Female"] as const).map((option) => (
+                <button
+                  aria-checked={value === option}
+                  className={`rounded-lg px-3 py-1 text-sm font-semibold disabled:cursor-not-allowed ${
+                    value === option ? "bg-[var(--btn-bg,var(--brand-primary))] text-white" : "text-[#57758b]"
+                  }`}
+                  disabled={!canEdit}
+                  key={option}
+                  onClick={() => {
+                    if (value === option) return;
+                    if (onSave(p.id, option)) setSavedIds((s) => ({ ...s, [p.id]: true }));
+                  }}
+                  role="radio"
+                  type="button"
+                >
+                  {option}
                 </button>
               ))}
             </span>
-          )}
-        </li>
-      ))}
+            <span className="w-4">{savedIds[p.id] && <SavedCheck />}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }
 
-/** No DOB under Age: a date of birth box per patient, saved with its Save button. */
+/** No DOB under Age: a date of birth box per patient. Enter or leaving the box saves a valid date to the patient file. */
 function DobFixList({
   people,
+  all,
   canEdit,
   onSave,
 }: {
   people: DemographicSource[];
+  all: DemographicSource[];
   canEdit: boolean;
-  onSave: (id: string, dobIso: string) => void;
+  onSave: (id: string, dobIso: string) => boolean;
 }) {
+  const list = useFrozenList(people, all);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [savedIso, setSavedIso] = useState<Record<string, string>>({});
   return (
     <ul className="grid gap-1.5 text-sm" data-testid="no-dob-list">
-      {people.map((p) => {
-        const draft = drafts[p.id] ?? "";
+      {list.map((p) => {
+        const draft = drafts[p.id] ?? (savedIso[p.id] ? isoToUsDate(savedIso[p.id]) : "");
         const iso = dobInputToIso(draft);
+        const bad = draft.length === 10 && !iso;
         const save = () => {
-          if (!iso) return;
-          onSave(p.id, iso);
-          setDrafts((d) => {
-            const next = { ...d };
-            delete next[p.id];
-            return next;
-          });
+          if (!iso || iso === savedIso[p.id]) return;
+          if (onSave(p.id, iso)) setSavedIso((s) => ({ ...s, [p.id]: iso }));
         };
         return (
           <li className="flex flex-wrap items-center gap-2" key={p.id}>
             <PatientLink patient={p} />
-            {canEdit && (
-              <span className="flex items-center gap-1.5">
-                <span className="w-40">
-                  <UsDateInput
-                    className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-1.5"
-                    onChange={(value) => setDrafts((d) => ({ ...d, [p.id]: value }))}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") save();
-                    }}
-                    value={draft}
-                  />
-                </span>
-                <button className="btn btn-primary btn-sm" disabled={!iso} onClick={save} type="button">
-                  Save
-                </button>
-              </span>
-            )}
+            <span className="w-40">
+              <UsDateInput
+                className={`rounded-xl border bg-white px-3 py-1.5 ${bad ? "border-red-500" : "border-[var(--line-soft)]"}`}
+                disabled={!canEdit}
+                onBlur={save}
+                onChange={(value) => setDrafts((d) => ({ ...d, [p.id]: value }))}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") save();
+                }}
+                value={draft}
+              />
+            </span>
+            <span className="w-4">{savedIso[p.id] && savedIso[p.id] === iso && <SavedCheck />}</span>
           </li>
         );
       })}
@@ -275,15 +306,17 @@ export function PatientDemographicsSection({ patients, statuses }: { patients: D
   const ageSummary = summarizeAge(shown);
 
   // Same save as the patient file: updatePatientRecordById → patient list + cloud.
-  const saveSex = (id: string, sex: "Male" | "Female") => {
-    if (!canEditPatients) return;
-    if (!updatePatientRecordById(id, { sex, lastUpdate: new Date().toISOString().slice(0, 10) })) return;
+  const saveSex = (id: string, sex: "Male" | "Female"): boolean => {
+    if (!canEditPatients) return false;
+    if (!updatePatientRecordById(id, { sex, lastUpdate: new Date().toISOString().slice(0, 10) })) return false;
     setSaved((prev) => ({ ...prev, [id]: { ...prev[id], sex } }));
+    return true;
   };
-  const saveDob = (id: string, dob: string) => {
-    if (!canEditPatients) return;
-    if (!updatePatientRecordById(id, { dob, lastUpdate: new Date().toISOString().slice(0, 10) })) return;
+  const saveDob = (id: string, dob: string): boolean => {
+    if (!canEditPatients) return false;
+    if (!updatePatientRecordById(id, { dob, lastUpdate: new Date().toISOString().slice(0, 10) })) return false;
     setSaved((prev) => ({ ...prev, [id]: { ...prev[id], dob } }));
+    return true;
   };
 
   return (
@@ -309,7 +342,7 @@ export function PatientDemographicsSection({ patients, statuses }: { patients: D
                   <DemographicBars
                     fixKey="Not set"
                     heading="Sex"
-                    renderFix={() => <SexFixList canEdit={canEditPatients} onSave={saveSex} people={sexNotSetPatients(shown)} />}
+                    renderFix={() => <SexFixList all={shown} canEdit={canEditPatients} onSave={saveSex} people={sexNotSetPatients(shown)} />}
                     rows={sexSummary.rows}
                   />
                 </div>
@@ -322,7 +355,7 @@ export function PatientDemographicsSection({ patients, statuses }: { patients: D
                   <DemographicBars
                     fixKey={NO_DOB_LABEL}
                     heading="Age"
-                    renderFix={() => <DobFixList canEdit={canEditPatients} onSave={saveDob} people={noDobPatients(shown)} />}
+                    renderFix={() => <DobFixList all={shown} canEdit={canEditPatients} onSave={saveDob} people={noDobPatients(shown)} />}
                     rows={ageSummary.rows}
                   />
                 </div>

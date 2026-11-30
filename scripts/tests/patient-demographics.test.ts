@@ -133,5 +133,9 @@ assert.equal(withSavedDemographics(fixPeople, {}), fixPeople);
 assert.match(section, /updatePatientRecordById\(id, \{ sex,/);
 assert.match(section, /updatePatientRecordById\(id, \{ dob,/);
 assert.doesNotMatch(section, /localStorage/);
+// Male | Female switch per row, DOB saves on Enter or blur, rows stay put after a save.
+assert.match(section, /role="radiogroup"/);
+assert.match(section, /onBlur=\{save\}/);
+assert.match(section, /function useFrozenList/);
 
 console.log("patient-demographics tests passed");
