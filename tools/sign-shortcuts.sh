@@ -17,5 +17,9 @@ for n in Send-Reminders Send-Reminders-Now; do
   echo "Signed: public/shortcuts/$n.signed.shortcut"
 done
 # Generic NoteGoat shortcut. The device code is an Import Question, not inside the file.
+# Sign again whenever NoteGoat.unsigned.shortcut changes. iPhones keep the old
+# copy until someone adds this new file. Signing on Linux, or editing the
+# signed bytes, breaks the signature.
 shortcuts sign --mode anyone --input NoteGoat.unsigned.shortcut --output NoteGoat.shortcut
 echo "Signed: public/shortcuts/NoteGoat.shortcut"
+echo "On the iPhone, add this file again. The 9:00 AM automation must run this new NoteGoat."

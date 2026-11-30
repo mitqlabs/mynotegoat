@@ -144,7 +144,15 @@ def post_inbound(auth, from_value, text_value):
 
 def build_notegoat():
     """One shortcut for every office. The device code is an Import Question,
-    so the signed file never contains a code and can be shared as-is."""
+    so the signed file never contains a code and can be shared as-is.
+
+    The code stays in that Text action. It is not written to iCloud Drive.
+    A Time of Day automation has no message. Receiving Files makes iOS look
+    for a Shortcut Input file that was never saved, and the run stops with
+    "The file doesn't exist" before the queue call. Text only, and Continue
+    when there is no input, sends on the first run and from the automation.
+    A Message automation that passes the text still reports STOP.
+    """
     auth = [("Authorization", tstr("Bearer ", var("Token")))]
     outer, inner = U(), U()
     tk, body, sender = U(), U(), U()
@@ -196,7 +204,9 @@ def build_notegoat():
         "WFWorkflowMinimumClientVersionString": "900",
         "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4292093695, "WFWorkflowIconGlyphNumber": 59511},
         "WFWorkflowTypes": ["WFWorkflowTypeShowInShareSheet"],
-        "WFWorkflowInputContentItemClasses": ["WFStringContentItem", "WFGenericFileContentItem"],
+        "WFWorkflowInputContentItemClasses": ["WFStringContentItem"],
+        # Time of Day passes nothing. Continue, do not look for a file.
+        "WFWorkflowNoInputBehavior": {"Name": "WFWorkflowNoInputBehaviorContinue"},
         "WFWorkflowImportQuestions": [{
             "ActionIndex": 0,
             "Category": "Parameter",

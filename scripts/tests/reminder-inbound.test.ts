@@ -141,17 +141,37 @@ ids = [a["WFWorkflowActionIdentifier"] for a in p["WFWorkflowActions"]]
 urls = []
 for a in p["WFWorkflowActions"]:
     url = a.get("WFWorkflowActionParameters", {}).get("WFURL")
-    if url: urls.append(url)
+    if isinstance(url, str): urls.append(url)
 text = p["WFWorkflowActions"][0]["WFWorkflowActionParameters"].get("WFTextActionText")
-print(json.dumps({"name": p["WFWorkflowName"], "text": text, "urls": urls, "questions": p.get("WFWorkflowImportQuestions")}))
+print(json.dumps({
+  "name": p["WFWorkflowName"],
+  "text": text,
+  "urls": urls,
+  "questions": p.get("WFWorkflowImportQuestions"),
+  "inputs": p.get("WFWorkflowInputContentItemClasses"),
+  "noInput": (p.get("WFWorkflowNoInputBehavior") or {}).get("Name"),
+  "actions": ids,
+}))
 `, "public/shortcuts/NoteGoat.unsigned.shortcut"], { encoding: "utf8" });
   assert.equal(parsed.status, 0, parsed.stderr);
-  const info = JSON.parse(parsed.stdout) as { name: string; text: string; urls: string[]; questions: { Text?: string }[] };
+  const info = JSON.parse(parsed.stdout) as {
+    name: string;
+    text: string;
+    urls: string[];
+    questions: { Text?: string }[];
+    inputs: string[];
+    noInput: string;
+    actions: string[];
+  };
   assert.equal(info.name, "NoteGoat");
   assert.equal(info.text, "");
   assert.equal(info.questions[0]?.Text, "Paste the NoteGoat device code.");
-  assert.ok(info.urls.some((url) => url.includes("/api/reminders/inbound")));
-  assert.ok(info.urls.some((url) => url.includes("batch=5") && url.includes("force=1")));
+  assert.deepEqual(info.inputs, ["WFStringContentItem"], "a Time of Day run has no file to open");
+  assert.equal(info.noInput, "WFWorkflowNoInputBehaviorContinue");
+  assert.equal(info.actions.some((id) => /documentpicker|file\.get|openurl|savefile/i.test(id)), false, info.actions.join(","));
+  assert.ok(info.urls.some((url) => url === "https://www.mynotegoat.com/api/reminders/inbound"));
+  assert.ok(info.urls.some((url) => url === "https://www.mynotegoat.com/api/reminders/queue?format=shortcut&force=1&batch=5"));
+  assert.ok(info.urls.every((url) => url.startsWith("https://www.mynotegoat.com/")), info.urls.join(" "));
   console.log("reminder-inbound: all checks passed");
 }
 
