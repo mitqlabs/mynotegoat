@@ -171,6 +171,13 @@ assert.match(createShortcut, /Make one Shortcuts automation that runs NoteGoat d
 assert.match(createShortcut, /Run Shortcut menu at the top/);
 assert.match(createShortcut, /Search at the bottom/);
 assert.match(createShortcut, /How\?/);
+assert.match(createShortcut, /MASKED_DEVICE_CODE = "ngr_\*\*\*"/);
+assert.match(createShortcut, /\{MASKED_DEVICE_CODE\}/);
+assert.match(createShortcut, /Copy Code/);
+assert.match(createShortcut, /copied \? "Copied" : "Copy Code"/);
+assert.doesNotMatch(createShortcut, /data-testid="device-code"[\s\S]{0,80}\{code\}/);
+assert.match(templateUi, /writeText\(code\.code\)/);
+assert.match(templateUi, /setCopied\(false\)/);
 assert.match(createShortcut, /APPLE_SHORTCUT_DEVICE_NOTE/);
 assert.doesNotMatch(templateUi, /\b(the|your|this) phone\b/i);
 assert.doesNotMatch(createShortcut, /\b(the|your|this) phone\b/i);
