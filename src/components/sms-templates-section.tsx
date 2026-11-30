@@ -68,6 +68,12 @@ export function SmsTemplatesSection({
   const [kind, setKind] = useState<TextWhenKind>("day-before");
   const [hour, setHour] = useState(8);
   const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
+    };
+  }, []);
   const rules = settings.rules ?? legacyRules(settings);
   const code = useSavedDeviceCode({
     devices,
@@ -118,7 +124,11 @@ export function SmsTemplatesSection({
 
   const copyCode = () => {
     if (!code.code) return;
-    void navigator.clipboard?.writeText(code.code).then(() => setCopied(true));
+    void navigator.clipboard?.writeText(code.code).then(() => {
+      setCopied(true);
+      if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+    });
   };
 
   return (

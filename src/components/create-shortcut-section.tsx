@@ -15,6 +15,9 @@ import type { TextRule } from "@/lib/sms-reminders";
 /** Signed NoteGoat shortcut. Safari on iPhone, Shortcuts on a Mac. */
 export const SIGNED_SHORTCUT_HREF = "/api/shortcuts/NoteGoat.shortcut";
 
+/** What a shortcut row shows. The full saved code is only copied, never shown. */
+export const MASKED_DEVICE_CODE = "ngr_***";
+
 const addButton =
   "inline-flex items-center rounded-lg bg-[var(--brand-primary)] px-4 py-2 text-base font-semibold text-[var(--on-brand)] disabled:opacity-60";
 const quietButton =
@@ -215,11 +218,11 @@ export function ShortcutAddRow({
       </button>
       {code ? (
         <>
-          <code className="select-all break-all font-mono text-sm text-[var(--text-main)]" data-testid="device-code">
-            {code}
+          <code className="font-mono text-sm text-[var(--text-main)]" data-testid="device-code">
+            {MASKED_DEVICE_CODE}
           </code>
           <button className={quietButton} data-testid="copy-device-code" onClick={onCopy} type="button">
-            {copied ? "Copied" : "Copy"}
+            {copied ? "Copied" : "Copy Code"}
           </button>
         </>
       ) : ready ? (
