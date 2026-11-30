@@ -12,6 +12,7 @@ type Crumb = { id: string; name: string };
  */
 export function PatientFileHeader({
   folderCrumb,
+  listHref = "/patients",
   recordLabel,
   name,
   photoSrc,
@@ -26,6 +27,8 @@ export function PatientFileHeader({
   onAddAlert,
 }: {
   folderCrumb: Crumb | null;
+  /** First sidebar list. Case List when that is set first; otherwise Patient List. */
+  listHref?: string;
   /** The open record: "Cash" or the case number. */
   recordLabel: string;
   name: string;
@@ -41,6 +44,8 @@ export function PatientFileHeader({
   onAddAlert: (text: string) => void;
 }) {
   const age = ageOn(person.dob);
+  const listPath = listHref === "/cases" ? "/cases" : "/patients";
+  const listLabel = listPath === "/cases" ? "Case List" : "Patient List";
   const commitAlert = () => {
     const text = alertDraft.trim().toUpperCase();
     if (!text) return;
@@ -56,8 +61,8 @@ export function PatientFileHeader({
       ) : null}
       <div className="case-header-name min-w-0">
         <p className="text-sm text-[var(--text-muted)]" data-testid="case-breadcrumb">
-          <Link href="/patients" className="underline">
-            Patient List
+          <Link href={listPath} className="underline">
+            {listLabel}
           </Link>
           {" / "}
           {folderCrumb ? (

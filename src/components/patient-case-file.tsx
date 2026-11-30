@@ -180,6 +180,8 @@ import { loadEmailSettings, renderEmailTemplate } from "@/lib/email-settings";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { checkOfficeDeletePassword, ensureDeleteAllowed } from "@/lib/delete-guard";
 import { usePlanTier } from "@/lib/plan-context";
+import { caseCloseHref, firstListHref, firstListLabel } from "@/lib/sidebar-order";
+import { useSidebarOrder } from "@/hooks/use-sidebar-order";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { formatMonthDaySpan, localTodayIso, monthDaySpan, resolveDischargeDate } from "@/lib/discharge-date";
 import { resolveInitialExamDate } from "@/lib/initial-exam-date";
@@ -1624,6 +1626,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // logic stays mounted (so background linkages keep working).
   const sectionModes = useMemo(() => loadPatientPagePrefs().mode, []);
   const { sectionHidden, canEdit, canView } = useWorkspaceAccess();
+  // Settings → Sidebar. The first of Case List and Patient List is where
+  // Save & Close (and delete) returns. The setting itself is unchanged.
+  const sidebarOrder = useSidebarOrder();
+  const closeListHref = firstListHref(currentPlanTier, canView, sidebarOrder);
   // View-only members can read but not edit this patient. The page content is
   // made inert by ReadOnlyContentGuard; we start every panel expanded so they
   // can still read sections that would otherwise need a (now-blocked) click.
@@ -5091,11 +5097,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       // Stay on the page so the user sees the error and can retry.
       return;
     }
-    setSaveMessage("Saved & synced. Returning to patient list...");
+    const listLabel = firstListLabel(closeListHref);
+    setSaveMessage(`Saved & synced. Returning to ${listLabel}...`);
     // Hold the green confirmation a beat so the user sees it before
     // navigation tears the component down.
     await new Promise((resolve) => window.setTimeout(resolve, 700));
-    router.push(`/patients?saved=${encodeURIComponent(patient.fullName)}`);
+    router.push(caseCloseHref(closeListHref, patient.fullName));
   };
 
   const handleDeletePatient = async () => {
@@ -5120,7 +5127,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       return;
     }
     setShowDeleteModal(false);
-    router.push("/patients");
+    router.push(closeListHref === "/cases" ? "/cases" : "/patients");
   };
 
   const openAddDxModal = () => {
@@ -5259,6 +5266,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           alertDraft={alertDraft}
           alerts={patientAlerts}
           folderCrumb={folderCrumb}
+          listHref={closeListHref}
           name={[lastName, firstName].map((part) => part.trim()).filter(Boolean).join(", ") || patient.fullName}
           recordLabel={isCashPatient ? "Cash" : caseNumber || "Case"}
           onAddAlert={(text) => setPatientAlerts((current) => [...current, text])}
