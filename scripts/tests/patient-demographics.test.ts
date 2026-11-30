@@ -130,12 +130,18 @@ const afterSave = withSavedDemographics(fixPeople, { b: { sex: "Female", dob: "1
 assert.equal(summarizeSex(afterSave).rows.find((r) => r.key === "Not set")?.count, 1);
 assert.equal(summarizeAge(afterSave, AS_OF).rows.find((r) => r.key === "No DOB")?.count, 0);
 assert.equal(withSavedDemographics(fixPeople, {}), fixPeople);
-assert.match(section, /updatePatientRecordById\(id, \{ sex,/);
-assert.match(section, /updatePatientRecordById\(id, \{ dob,/);
+assert.match(section, /savePatientDemographicsById\(id, \{ sex \}\)/);
+assert.match(section, /savePatientDemographicsById\(id, \{ dob \}\)/);
+assert.match(section, /function useLivePersonFields/);
+assert.match(section, /PATIENTS_STORAGE_KEY/);
+assert.match(section, /PATIENT_FOLDERS_KEY/);
 assert.doesNotMatch(section, /localStorage/);
 // Male | Female switch per row, DOB saves on Enter or blur, rows stay put after a save.
+// The checkmark waits for the cloud write; a failed save shows Retry.
 assert.match(section, /role="radiogroup"/);
-assert.match(section, /onBlur=\{save\}/);
+assert.match(section, /onBlur=\{\(\) => void save\(\)\}/);
 assert.match(section, /function useFrozenList/);
+assert.match(section, />\s*Retry\s*</);
+assert.match(section, /rowStatus === "saved"/);
 
 console.log("patient-demographics tests passed");

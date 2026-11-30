@@ -164,19 +164,62 @@ function cache(value: PatientFolderCloud) {
   notifyChange(PATIENT_FOLDERS_KEY);
 }
 
+export type FolderPersonWrite = Omit<FolderPersonRecord, "folderId" | "updatedAt">;
+
 /**
- * Merge with the cloud copy, then write. Refuses to run when the switch is
- * off, and never touches case notes or the patients table.
+ * Write one person onto a folder cloud snapshot. Rapid saves each call this
+ * on the latest snapshot so one click cannot drop another person's sex or DOB.
  */
-export async function saveFolderCloud(next: PatientFolderCloud): Promise<{ cloudOk: boolean }> {
+export function applyFolderPerson(
+  cloud: PatientFolderCloud,
+  folderId: string,
+  person: FolderPersonWrite,
+  updatedAt: string,
+): PatientFolderCloud {
+  const previous = cloud.people[folderId];
+  cloud.people[folderId] = {
+    ...person,
+    folderId,
+    alerts: [...person.alerts],
+    photoDataUrl: person.photoDataUrl !== undefined ? person.photoDataUrl : (previous?.photoDataUrl ?? ""),
+    photoPath: person.photoPath !== undefined ? person.photoPath : (previous?.photoPath ?? ""),
+    updatedAt,
+  };
+  return cloud;
+}
+
+type FolderMutator = (cloud: PatientFolderCloud) => void;
+
+let folderWriteChain: Promise<{ cloudOk: boolean }> = Promise.resolve({ cloudOk: true });
+
+/** Test-only: start the write queue clean. */
+export function resetFolderWriteQueue(): void {
+  folderWriteChain = Promise.resolve({ cloudOk: true });
+}
+
+/**
+ * Run folder-cloud writes one at a time. Each mutator sees the latest local
+ * copy, including earlier clicks that have not finished their cloud write yet.
+ */
+export function enqueueFolderCloudMutation(mutate: FolderMutator): Promise<{ cloudOk: boolean }> {
+  const run = folderWriteChain.catch(() => ({ cloudOk: false })).then(() => commitFolderCloud(mutate));
+  folderWriteChain = run.then(
+    (result) => result,
+    () => ({ cloudOk: false }),
+  );
+  return run;
+}
+
+async function commitFolderCloud(mutate: FolderMutator): Promise<{ cloudOk: boolean }> {
   if (!patientFoldersEnabled()) return { cloudOk: false };
-  const normalized = normalizeFolderCloud(next);
   if (typeof window === "undefined") return { cloudOk: true };
-  cache(normalized);
+  const next = loadFolderCloud();
+  mutate(next);
+  cache(next);
   try {
     const kv = await import("@/lib/kv-cloud");
     const remote = await kv.fetchKvValue<unknown>(PATIENT_FOLDERS_KEY).catch(() => null);
-    const merged = normalizeFolderCloud(unionMerge(normalized, remote));
+    const merged = normalizeFolderCloud(unionMerge(next, remote));
     cache(merged);
     await kv.dualWriteKvOrThrow(PATIENT_FOLDERS_KEY, "tasks", merged);
     return { cloudOk: true };
@@ -184,6 +227,36 @@ export async function saveFolderCloud(next: PatientFolderCloud): Promise<{ cloud
     console.error("[patient-folders] cloud save failed; kept on this device and queued:", err);
     return { cloudOk: false };
   }
+}
+
+/** One person write. Goes through the queue so rapid clicks all persist. */
+export async function saveFolderPersonRecord(
+  folderId: string,
+  person: FolderPersonWrite,
+): Promise<{ cloudOk: boolean }> {
+  if (!patientFoldersEnabled()) return { cloudOk: false };
+  const updatedAt = new Date().toISOString();
+  return enqueueFolderCloudMutation((cloud) => {
+    applyFolderPerson(cloud, folderId, person, updatedAt);
+  });
+}
+
+/**
+ * Merge with the latest local copy and the cloud copy, then write.
+ * Refuses to run when the switch is off, and never touches case notes
+ * or the patients table. Serialized with other folder writes so a stale
+ * full snapshot cannot drop a person saved a moment earlier.
+ */
+export async function saveFolderCloud(next: PatientFolderCloud): Promise<{ cloudOk: boolean }> {
+  if (!patientFoldersEnabled()) return { cloudOk: false };
+  if (typeof window === "undefined") return { cloudOk: true };
+  const incoming = normalizeFolderCloud(next);
+  return enqueueFolderCloudMutation((cloud) => {
+    const merged = normalizeFolderCloud(unionMerge(incoming, cloud));
+    cloud.people = merged.people;
+    cloud.notes = merged.notes;
+    cloud.todos = merged.todos;
+  });
 }
 
 export function subscribeFolderCloud(listener: () => void): () => void {
