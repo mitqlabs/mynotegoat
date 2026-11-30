@@ -235,3 +235,32 @@ export function sidebarLandingHref(
   if (!savedStillVisible) return fallbackOpen ? fallback : (top?.href ?? fallback);
   return top?.href ?? fallback;
 }
+
+const LIST_HREFS = new Set(["/patients", "/cases"]);
+
+/**
+ * Where closing a case returns: the first of Patient List and Case List in
+ * this person's sidebar order. A saved order that puts Case List above
+ * Patient List returns /cases. No saved order, or Patient List above Case
+ * List, returns /patients. Case List is not a page while patient folders
+ * are off, so it cannot win then. Other sidebar pages (Schedule, and so on)
+ * are skipped — this is the first list, not the landing page.
+ */
+export function firstListHref(
+  planTier: PlanTier,
+  canView: (feature: PortalFeature) => boolean,
+  saved: unknown,
+): string {
+  const ordered = applySidebarOrder(visibleSidebarPages(planTier, canView), sidebarOrderFrom(saved));
+  return ordered.find((page) => LIST_HREFS.has(page.href))?.href ?? "/patients";
+}
+
+/** Save & Close lands on that list and shows the saved-name banner. */
+export function caseCloseHref(listHref: string, patientName: string): string {
+  const path = listHref === "/cases" ? "/cases" : "/patients";
+  return `${path}?saved=${encodeURIComponent(patientName)}`;
+}
+
+export function firstListLabel(href: string): "Case List" | "Patient List" {
+  return href === "/cases" ? "Case List" : "Patient List";
+}

@@ -27,6 +27,17 @@ async function main() {
   assert.deepEqual(order.sidebarOrderFrom(["caseList", "patients"]), ["caseList", "patients"]);
   assert.equal(order.sidebarLandingHref("complete", () => true, ["caseList", "patients"]), "/cases");
   assert.equal(order.sidebarLandingHref("complete", () => true, null), "/patients");
+  // Close follows the first list in the sidebar, not a hard-coded Patient List.
+  assert.equal(order.firstListHref("complete", () => true, ["caseList", "patients"]), "/cases");
+  assert.equal(order.firstListHref("complete", () => true, ["patients", "caseList"]), "/patients");
+  assert.equal(order.firstListHref("complete", () => true, null), "/patients");
+  // Schedule can be the landing page. The first list still wins on close.
+  assert.equal(order.firstListHref("complete", () => true, ["appointments", "caseList", "patients"]), "/cases");
+  assert.equal(order.firstListHref("complete", () => true, ["appointments", "patients", "caseList"]), "/patients");
+  assert.equal(order.caseCloseHref("/cases", "Sample, Jane"), "/cases?saved=Sample%2C%20Jane");
+  assert.equal(order.caseCloseHref("/patients", "Lee, Ana"), "/patients?saved=Lee%2C%20Ana");
+  assert.equal(order.firstListLabel("/cases"), "Case List");
+  assert.equal(order.firstListLabel("/patients"), "Patient List");
   const mem = new Map<string, string>();
   const previous = (globalThis as { window?: unknown }).window;
   (globalThis as { window?: unknown }).window = {
@@ -42,7 +53,35 @@ async function main() {
     if (previous === undefined) delete (globalThis as { window?: unknown }).window;
     else (globalThis as { window?: unknown }).window = previous;
   }
-  const home = await import("node:fs").then((fs) => fs.readFileSync("src/app/(portal)/page.tsx", "utf8"));
+  const fs = await import("node:fs");
+  const caseFile = fs.readFileSync("src/components/patient-case-file.tsx", "utf8");
+  assert.match(caseFile, /firstListHref\(currentPlanTier, canView, sidebarOrder\)/);
+  assert.match(caseFile, /caseCloseHref\(closeListHref, patient\.fullName\)/);
+  assert.equal(caseFile.includes('router.push(`/patients?saved='), false);
+  assert.equal(caseFile.includes('router.push("/patients")'), false);
+  // Patient Files upload is untouched by the close destination.
+  const files = fs.readFileSync("src/components/patient-folder-files.tsx", "utf8");
+  assert.equal(files.includes("firstListHref"), false);
+  assert.equal(files.includes("caseCloseHref"), false);
+  assert.equal(files.includes("patient-save-and-close"), false);
+
+  const folderPage = fs.readFileSync("src/components/patient-folder-views.tsx", "utf8");
+  const folderLive = fs.readFileSync("src/components/patient-folder-live.tsx", "utf8");
+  assert.match(folderPage, /data-testid="patient-save-and-close"/);
+  assert.match(folderPage, /data-testid="patient-info-save"/);
+  assert.match(folderPage, /data-testid="patient-page-back"/);
+  assert.match(folderPage, /\{backLabel\}/);
+  assert.match(folderPage, /Save & Close/);
+  // The Patient Info Save stays on the form. It does not leave the page.
+  assert.match(folderPage, /data-testid="patient-info-save"[\s\S]*onClick=\{\(\) => void onSavePerson\(person\)\}/);
+  assert.match(folderLive, /firstListHref\(planTier, canView, sidebarOrder\)/);
+  assert.match(folderLive, /onBack=\{\(\) => router\.push\(closeListHref\)\}/);
+  assert.match(folderLive, /onSaveAndClose=\{\(name\) => router\.push\(caseCloseHref\(closeListHref, name\)\)\}/);
+  assert.equal(folderLive.includes('window.location.assign("/patients")'), false);
+  assert.match(fs.readFileSync("src/components/patient-file-header.tsx", "utf8"), /listHref === "\/cases" \? "\/cases" : "\/patients"/);
+  assert.match(caseFile, /listHref=\{closeListHref\}/);
+
+  const home = fs.readFileSync("src/app/(portal)/page.tsx", "utf8");
   assert.match(home, /readSidebarOrderFromStorage\(\)/);
   assert.match(home, /await syncUserPrefs\(\)/);
 

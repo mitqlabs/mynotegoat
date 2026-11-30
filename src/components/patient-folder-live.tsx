@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
 import { reviewCasePopup, scheduleCaseLabel, type CasePopupConflict } from "@/lib/new-patient-intake";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
@@ -23,6 +24,10 @@ import { caseNumberOf } from "@/lib/follow-up-queue";
 import { PATIENTS_STORAGE_KEY, createPatientRecord, patients, updatePatientRecordById, type PatientRecord } from "@/lib/mock-data";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
+import { usePlanTier } from "@/lib/plan-context";
+import { caseCloseHref, firstListHref, firstListLabel } from "@/lib/sidebar-order";
+import { useSidebarOrder } from "@/hooks/use-sidebar-order";
+import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { loadCashPayments, sumCashPayments } from "@/lib/cash-payments";
 import { loadPatientPackages, STORAGE_KEY_PATIENT_PACKAGES } from "@/lib/patient-packages";
 import {
@@ -241,6 +246,12 @@ function folderDetail(folderId: string, getRecord: (id: string) => { billedAmoun
 }
 
 export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
+  const router = useRouter();
+  const planTier = usePlanTier();
+  const { canView } = useWorkspaceAccess();
+  const sidebarOrder = useSidebarOrder();
+  const closeListHref = firstListHref(planTier, canView, sidebarOrder);
+  const closeListLabel = firstListLabel(closeListHref);
   const { getRecord } = usePatientBilling();
   const { tasks, addTask, toggleTaskDone } = useTasks();
   const { contacts } = useContactDirectory();
@@ -358,7 +369,9 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
         }}
         onToggleTodo={toggleTaskDone}
         todoItems={todoItems}
-        onBack={() => window.location.assign("/patients")}
+        backLabel={closeListLabel}
+        onBack={() => router.push(closeListHref)}
+        onSaveAndClose={(name) => router.push(caseCloseHref(closeListHref, name))}
         onAddCase={() => setAddingCase(true)}
         onOpenCase={(caseId) => window.location.assign(`/patients/${caseId}`)}
         onSavePhoto={(dataUrl) => {
@@ -373,7 +386,7 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
             alerts: folder.alerts,
           });
         }}
-        onSavePerson={(next) => {
+        onSavePerson={async (next) => {
           const firstName = next.firstName.trim();
           const lastName = next.lastName.trim();
           const fullName =
@@ -381,7 +394,7 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
               ? `${lastName || names.lastName}, ${firstName || names.firstName}`
               : folder.name;
           const typedDob = usDateToIso(next.dob);
-          void saveFolderPerson(folder.id, {
+          await saveFolderPerson(folder.id, {
             fullName,
             dob: typedDob || (next.dob.trim() ? folder.dob : ""),
             phone: formatUsPhoneInput(next.phone) || "-",

@@ -247,7 +247,9 @@ export function PatientFolderListView({
 
 export function PatientFolderPageView({
   folder,
+  backLabel = "Patient List",
   onBack,
+  onSaveAndClose,
   onOpenCase,
   onAddCase,
   onSavePerson,
@@ -259,10 +261,14 @@ export function PatientFolderPageView({
   onSavePhoto,
 }: {
   folder: FolderDetail;
+  /** The list this page returns to. Defaults to Patient List. */
+  backLabel?: string;
   onBack: () => void;
+  /** After Patient Info is saved. Falls back to onBack. */
+  onSaveAndClose?: (name: string) => void;
   onOpenCase: (caseId: string) => void;
   onAddCase: () => void;
-  onSavePerson: (next: PatientPersonDraft) => void;
+  onSavePerson: (next: PatientPersonDraft) => void | Promise<void>;
   onAddNote: (draft: { text: string; caseId?: string }) => void;
   onAddAlert: (text: string) => void;
   todoItems: PatientTodoItem[];
@@ -290,6 +296,20 @@ export function PatientFolderPageView({
   const [addingNote, setAddingNote] = useState(false);
   const [alertDraft, setAlertDraft] = useState("");
   const [addingAlert, setAddingAlert] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const saveAndClose = async () => {
+    if (closing) return;
+    setClosing(true);
+    try {
+      await onSavePerson(person);
+      const savedName =
+        [person.lastName, person.firstName].map((part) => part.trim()).filter(Boolean).join(", ") || folder.name;
+      if (onSaveAndClose) onSaveAndClose(savedName);
+      else onBack();
+    } finally {
+      setClosing(false);
+    }
+  };
   const age = ageOn(folder.dob);
   const hasCash = folder.cases.some((row) => row.kind === "cash");
   const hasPi = folder.cases.some((row) => row.kind !== "cash");
@@ -320,8 +340,8 @@ export function PatientFolderPageView({
         <div className="flex min-w-0 items-center gap-3">
           <PatientPhotoControl caseIds={folder.cases.map((row) => row.id)} name={folder.name} onSave={onSavePhoto} photo={folder.photo} />
           <div className="min-w-0">
-            <button className="text-xs font-semibold text-[var(--text-muted)]" onClick={onBack} type="button">
-              Patient List
+            <button className="text-xs font-semibold text-[var(--text-muted)] underline" data-testid="patient-page-back" onClick={onBack} type="button">
+              {backLabel}
             </button>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-2xl font-semibold text-[var(--text-main)]">
@@ -338,9 +358,20 @@ export function PatientFolderPageView({
             </div>
           </div>
         </div>
-        <button className="btn btn-primary" data-testid="patient-add-case" onClick={onAddCase} type="button">
-          Add Case
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            className="rounded-xl bg-[#de3a31] px-6 py-2 font-semibold text-white disabled:opacity-50"
+            data-testid="patient-save-and-close"
+            disabled={closing}
+            onClick={() => void saveAndClose()}
+            type="button"
+          >
+            {closing ? "Saving…" : "Save & Close"}
+          </button>
+          <button className="btn btn-primary" data-testid="patient-add-case" onClick={onAddCase} type="button">
+            Add Case
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 items-stretch gap-2 xl:grid-cols-3 xl:h-[40rem]">
@@ -349,7 +380,8 @@ export function PatientFolderPageView({
           <h3 className="font-semibold text-[var(--text-main)]">Patient Info</h3>
           <button
             className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-1 text-sm font-semibold text-[var(--text-main)]"
-            onClick={() => onSavePerson(person)}
+            data-testid="patient-info-save"
+            onClick={() => void onSavePerson(person)}
             type="button"
           >
             Save

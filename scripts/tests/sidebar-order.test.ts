@@ -14,6 +14,8 @@ import {
   sidebarCatalog,
   SIDEBAR_ORDER_KEY,
   readSidebarOrderFromStorage,
+  caseCloseHref,
+  firstListHref,
   sidebarLandingHref,
   sidebarOrderFrom,
   sidebarOrderValue,
@@ -119,6 +121,15 @@ test("dragging up lands on the target index", () => {
   assert.deepEqual(reorderSidebarId(start, "missing", "contacts"), [...start]);
   assert.deepEqual(reorderSidebarId(start, "patients", "missing"), [...start]);
   assert.deepEqual(start, ["patients", "contacts", "appointments", "encounters"]);
+});
+
+test("closing a case returns to Patient List when Case List is not a page", () => {
+  assert.equal(firstListHref("complete", seeAll, null), "/patients");
+  assert.equal(firstListHref("complete", seeAll, ["contacts", "patients"]), "/patients");
+  // A Case List id is not a page with folders off, so it cannot steal the close.
+  assert.equal(firstListHref("complete", seeAll, ["caseList", "patients"]), "/patients");
+  assert.equal(caseCloseHref("/patients", "Sample, Jane"), "/patients?saved=Sample%2C%20Jane");
+  assert.equal(caseCloseHref("/appointments", "Sample, Jane"), "/patients?saved=Sample%2C%20Jane");
 });
 
 test("opening the app lands on the first visible sidebar page", () => {
