@@ -520,7 +520,7 @@ export function demoSeedProblems(seed: DemoSeed): string[] {
   if ((sex.rows.find((row) => row.label === "Female")?.count ?? 0) < 5) problems.push("Not enough female patients.");
   const ages = summarizeAge(seed.patients, seed.generation);
   if (ages.rows.filter((row) => row.count > 0).length < 4) problems.push("Ages are not spread out.");
-  const grouped = groupPatientCases(seed.patients.map((patient) => ({ id: patient.id, fullName: patient.fullName, dob: patient.dob, phone: patient.phone, address: patient.address })));
+  const grouped = groupPatientCases(seed.patients.map((patient) => ({ id: patient.id, fullName: patient.fullName, dob: patient.dob, phone: patient.phone, address: patient.address, createdAt: patient.createdAt, lastUpdate: patient.lastUpdate, dateOfLoss: patient.dateOfLoss })));
   if (!grouped.folders.some((folder) => folder.caseIds.length > 1)) problems.push("No patient has two cases.");
   if (seed.patients.length < 25) problems.push("Fewer than 25 cases.");
   return problems;
