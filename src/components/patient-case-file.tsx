@@ -2096,8 +2096,21 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     if (!activeRegionModal) {
       return [];
     }
-    return imagingRegions.filter((entry) => entry.modalities.includes(activeRegionModal));
+    const list = imagingRegions.filter((entry) => entry.modalities.includes(activeRegionModal));
+    // MRI popup: keep the spine together (Sacrum after Lumbar, then Chest).
+    if (activeRegionModal !== "mri") return list;
+    const sacrum = list.find((entry) => entry.label === "Sacrum");
+    const chest = list.find((entry) => entry.label === "Chest");
+    if (!sacrum || !chest) return list;
+    return list
+      .filter((entry) => entry.label !== "Sacrum" && entry.label !== "Chest")
+      .flatMap((entry) => (entry.label === "Lumbar" ? [entry, sacrum, chest] : [entry]));
   }, [activeRegionModal]);
+  const imagingRegionColumnSize = Math.ceil(availableImagingRegions.length / 2);
+  const imagingRegionColumns = [
+    availableImagingRegions.slice(0, imagingRegionColumnSize),
+    availableImagingRegions.slice(imagingRegionColumnSize),
+  ];
   // FINDINGS tokens are intended to be just the radiologist's prose
   // for the letter body — no dates, no modality prefix. Letters that
   // need the dated context already have XRAY_SUMMARY / MRI_CT_SUMMARY
@@ -8528,8 +8541,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
               </button>
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              {availableImagingRegions.map((regionEntry) => {
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+              {imagingRegionColumns.map((column, columnIndex) => (
+              <div className="flex min-w-0 flex-1 flex-col gap-2" key={`region-col-${columnIndex}`}>
+              {column.map((regionEntry) => {
                 const region = regionEntry.label;
                 const checked = activeImaging.regions.includes(region);
                 const flexExt = activeImaging.flexExtRegions.includes(region);
@@ -8660,6 +8675,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </div>
                 );
               })}
+              </div>
+              ))}
             </div>
             </div>
           </div>
