@@ -33,6 +33,38 @@ def fields(items):
         {"WFItemType": 0, "WFKey": tstr(k), "WFValue": v} for k, v in items]},
         "WFSerializationType": "WFDictionaryFieldValue"}
 
+def named_var(name):
+    return {"Type": "Variable", "VariableName": name}
+
+def condition_input(value):
+    """iOS 26 If input. A bare token attachment imports as a blank Condition."""
+    return {
+        "Type": "Variable",
+        "Variable": {"Value": value, "WFSerializationType": "WFTextTokenAttachment"},
+    }
+
+def conditions(value, code, compare=None):
+    """One-row WFConditions table, the format iOS 26 shows in the Condition field."""
+    row = {"WFCondition": code, "WFInput": condition_input(value)}
+    if compare is not None:
+        row["WFConditionalActionString"] = compare
+    return {
+        "Value": {
+            "WFActionParameterFilterPrefix": 1,
+            "WFContentPredicateBoundedDate": False,
+            "WFActionParameterFilterTemplates": [row],
+        },
+        "WFSerializationType": "WFContentPredicateTableTemplate",
+    }
+
+def if_open(group, value, code, compare=None):
+    return act(
+        "is.workflow.actions.conditional",
+        GroupingIdentifier=group,
+        WFControlFlowMode=0,
+        WFConditions=conditions(value, code, compare),
+    )
+
 def failed_fetch_notice():
     """send is not yes, or the queue call failed. Always show a notification."""
     err_if, msg_if = U(), U()
@@ -40,13 +72,11 @@ def failed_fetch_notice():
     return [
         act("is.workflow.actions.getvalueforkey", UUID=d_err, WFDictionaryKey="error",
             WFInput=att(var("Queue"))),
-        act("is.workflow.actions.conditional", GroupingIdentifier=err_if, WFControlFlowMode=0,
-            WFCondition=100, WFInput=att(out(d_err, "Dictionary Value"))),
+        if_open(err_if, out(d_err, "Dictionary Value"), 100),
         act("is.workflow.actions.notification", WFNotificationActionTitle="NoteGoat",
             WFNotificationActionBody=tstr("", out(d_err, "Dictionary Value"))),
         act("is.workflow.actions.conditional", GroupingIdentifier=err_if, WFControlFlowMode=1),
-        act("is.workflow.actions.conditional", GroupingIdentifier=msg_if, WFControlFlowMode=0,
-            WFCondition=100, WFInput=att(var("Message"))),
+        if_open(msg_if, var("Message"), 100),
         act("is.workflow.actions.notification", WFNotificationActionTitle="NoteGoat",
             WFNotificationActionBody=tstr("", var("Message"))),
         act("is.workflow.actions.conditional", GroupingIdentifier=msg_if, WFControlFlowMode=1),
@@ -66,7 +96,7 @@ def build(name, query, notify_on_stop=False):
     """
     auth = [("Authorization", tstr("Bearer ", var("Token")))]
     loop, iff, rep = U(), U(), U()
-    tk, q, d_visit, d_msg, d_send, d_items, txt, ph = (U() for _ in range(8))
+    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, text_id, phone_id = (U() for _ in range(10))
     acts = [
         act("is.workflow.actions.gettext", UUID=tk, WFTextActionText=""),  # index 0 = import question
         act("is.workflow.actions.setvariable", WFVariableName="Token",
@@ -87,9 +117,7 @@ def build(name, query, notify_on_stop=False):
         act("is.workflow.actions.getvalueforkey", UUID=d_send, WFDictionaryKey="send",
             WFInput=att(var("Queue"))),
         # send == "yes" → there is a batch to text. Anything else: stop.
-        act("is.workflow.actions.conditional", GroupingIdentifier=iff, WFControlFlowMode=0,
-            WFCondition=4, WFConditionalActionString="yes",
-            WFInput=att(out(d_send, "Dictionary Value"))),
+        if_open(iff, out(d_send, "Dictionary Value"), 4, "yes"),
         act("is.workflow.actions.getvalueforkey", UUID=d_items, WFDictionaryKey="items",
             WFInput=att(var("Queue"))),
         act("is.workflow.actions.repeat.each", GroupingIdentifier=rep, WFControlFlowMode=0,
@@ -98,9 +126,19 @@ def build(name, query, notify_on_stop=False):
             WFInput=att(var("Repeat Item"))),
         act("is.workflow.actions.getvalueforkey", UUID=ph, WFDictionaryKey="phone",
             WFInput=att(var("Repeat Item"))),
+        # Coerce each dictionary value through Text, then name it. iOS 26
+        # leaves Send Message blank when the content is a raw Dictionary Value.
+        act("is.workflow.actions.gettext", UUID=text_id,
+            WFTextActionText=tstr("", out(txt, "Dictionary Value"))),
+        act("is.workflow.actions.setvariable", WFVariableName="Text",
+            WFInput=att(out(text_id, "Text"))),
+        act("is.workflow.actions.gettext", UUID=phone_id,
+            WFTextActionText=tstr("", out(ph, "Dictionary Value"))),
+        act("is.workflow.actions.setvariable", WFVariableName="Phone",
+            WFInput=att(out(phone_id, "Text"))),
         act("is.workflow.actions.sendmessage", ShowWhenRun=False,
-            WFSendMessageContent=tstr("", out(txt, "Dictionary Value")),
-            WFSendMessageActionRecipients=att(out(ph, "Dictionary Value"))),
+            WFSendMessageContent=tstr("", named_var("Text")),
+            WFSendMessageActionRecipients=att(named_var("Phone"))),
         act("is.workflow.actions.downloadurl", UUID=U(), WFURL=f"{ORIGIN}/api/reminders/ack",
             WFHTTPMethod="POST", ShowHeaders=True, WFHTTPHeaders=fields(auth), WFHTTPBodyType="JSON",
             WFJSONValues=fields([("visitDate", tstr("", var("VisitDate"))),
@@ -156,23 +194,10 @@ def build_notegoat():
         act("is.workflow.actions.gettext", UUID=tk, WFTextActionText=""),
         act("is.workflow.actions.setvariable", WFVariableName="Token", WFInput=att(out(tk, "Text"))),
         # No message: send texts. A message (or the test words): report it.
-        act(
-            "is.workflow.actions.conditional",
-            GroupingIdentifier=outer,
-            WFControlFlowMode=0,
-            WFCondition=100,
-            WFInput=att(shortcut_in),
-        ),
+        if_open(outer, shortcut_in, 100),
         act("is.workflow.actions.gettext", UUID=body, WFTextActionText=tstr("", shortcut_in)),
         act("is.workflow.actions.setvariable", WFVariableName="Reply", WFInput=att(out(body, "Text"))),
-        act(
-            "is.workflow.actions.conditional",
-            GroupingIdentifier=inner,
-            WFControlFlowMode=0,
-            WFCondition=4,
-            WFConditionalActionString="STOP TEST",
-            WFInput=att(var("Reply")),
-        ),
+        if_open(inner, var("Reply"), 4, "STOP TEST"),
         post_inbound(auth, tstr("test"), tstr("STOP TEST")),
         act("is.workflow.actions.notification", WFNotificationActionTitle="NoteGoat", WFNotificationActionBody=tstr("Test received")),
         act("is.workflow.actions.conditional", GroupingIdentifier=inner, WFControlFlowMode=1),
@@ -197,6 +222,7 @@ def build_notegoat():
         "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4292093695, "WFWorkflowIconGlyphNumber": 59511},
         "WFWorkflowTypes": ["WFWorkflowTypeShowInShareSheet"],
         "WFWorkflowInputContentItemClasses": ["WFStringContentItem", "WFGenericFileContentItem"],
+        "WFWorkflowNoInputBehavior": {"Name": "WFWorkflowNoInputBehaviorContinue"},
         "WFWorkflowImportQuestions": [{
             "ActionIndex": 0,
             "Category": "Parameter",

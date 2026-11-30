@@ -69,7 +69,7 @@ export function AutomationWarning({
         Reminders were due on {warning.slice(0, 2).map((d) => fmtDate(d)).join(" and ")}, but the device didn&apos;t send
         them by itself around {time}.
         {settings.automationConfirmed
-          ? " Open Shortcuts, open Automation, and make sure each one says Run Immediately."
+          ? " Open Shortcuts, open Automation, and use the Run Shortcut menu at the top so it runs without asking. It must run NoteGoat."
           : " Do the device steps below."}
       </p>
     </div>
@@ -202,7 +202,7 @@ export function ReminderSetupChecklist({
       : (
           await client.from("reminder_devices").insert({
             workspace_id: workspaceId,
-            name: kind === "mac" ? "Office iMac" : "Office iPhone",
+            name: kind === "mac" ? "Office iMac" : "Office Device",
             kind,
             is_primary: kind === "iphone" || !devices.some((d) => !d.revoked_at),
             token_hash: tokenHash,
@@ -272,15 +272,18 @@ export function ReminderSetupChecklist({
               </span>
               <div className="min-w-0 flex-1">
                 {isAdd ? (
-                  <button
-                    className="inline-flex items-center rounded-lg bg-[var(--brand-primary)] px-4 py-2 text-base font-semibold text-[var(--on-brand)] disabled:opacity-60"
-                    data-testid="add-to-iphone"
-                    disabled={busy === "add"}
-                    onClick={() => void addToThisDevice()}
-                    type="button"
-                  >
-                    {busy === "add" ? "Opening…" : "Get the NoteGoat shortcut"}
-                  </button>
+                  <div className="grid gap-3">
+                    <StepLines lines={step.lines?.length ? step.lines : [step.text]} />
+                    <button
+                      className="inline-flex items-center rounded-lg bg-[var(--brand-primary)] px-4 py-2 text-base font-semibold text-[var(--on-brand)] disabled:opacity-60"
+                      data-testid="add-to-iphone"
+                      disabled={busy === "add"}
+                      onClick={() => void addToThisDevice()}
+                      type="button"
+                    >
+                      {busy === "add" ? "Opening…" : "Add the shortcut"}
+                    </button>
+                  </div>
                 ) : isTest ? (
                   <button
                     className={`inline-flex items-center rounded-lg border px-4 py-2 text-left text-base font-semibold ${report.ok ? "border-[var(--brand-primary)] bg-[var(--bg-panel)] text-[var(--text-main)]" : "border-transparent bg-[var(--brand-primary)] text-[var(--on-brand)]"}`}

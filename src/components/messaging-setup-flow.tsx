@@ -14,7 +14,6 @@ import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, pickedIphoneAllowed
 import {
   automationFallbackLines,
   automationGuideLines,
-  automationOnceLine,
   buildMessagingSteps,
   deviceCheckIn,
   messagingSetupComplete,
@@ -31,7 +30,7 @@ import {
 } from "@/lib/messaging-setup";
 import type { SmsTemplate } from "@/lib/sms-template-core";
 import type { SmsReminderSettings, TextRule, TextWhenKind } from "@/lib/sms-reminders";
-import { clockWords, newRuleId, shortcutName, withRules } from "@/lib/text-rules";
+import { clockWords, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
 import { lastRunText } from "@/lib/reminder-format";
 
 const WHEN: { kind: TextWhenKind; label: string }[] = [
@@ -330,32 +329,33 @@ export function MessagingSetupFlow({
     }
     setBusy(true);
     try {
-      const token = generateDeviceToken();
-      const tokenHash = await hashDeviceToken(token);
       const existing = devices.find((device) => !device.revoked_at && device.kind === platform);
-      const saved = existing
-        ? await client.from("reminder_devices").update({ pending_token_hash: tokenHash }).eq("id", existing.id).select("id")
-        : await client
-            .from("reminder_devices")
-            .insert({
-              workspace_id: workspaceId,
-              name: platform === "mac" ? "Office Mac" : "Office Device",
-              kind: platform,
-              is_primary: platform === "iphone" || !devices.some((device) => !device.revoked_at),
-              token_hash: tokenHash,
-            })
-            .select("id");
-      if (saved.error || !saved.data?.length) {
-        setNote(saved.error?.message ? `Couldn't add the Device. ${saved.error.message}` : "Couldn't add the Device. Try again.");
-        return;
+      let token = "";
+      if (!existing) {
+        token = generateDeviceToken();
+        const tokenHash = await hashDeviceToken(token);
+        const saved = await client
+          .from("reminder_devices")
+          .insert({
+            workspace_id: workspaceId,
+            name: platform === "mac" ? "Office Mac" : "Office Device",
+            kind: platform,
+            is_primary: platform === "iphone" || !devices.some((device) => !device.revoked_at),
+            token_hash: tokenHash,
+          })
+          .select("id");
+        if (saved.error || !saved.data?.length) {
+          setNote(saved.error?.message ? `Couldn't add the Device. ${saved.error.message}` : "Couldn't add the Device. Try again.");
+          return;
+        }
+        setDeviceCode(token);
+        setCopied(false);
+        onChanged?.();
       }
-      setDeviceCode(token);
-      setCopied(false);
-      onChanged?.();
       const response = await fetch("/api/reminders/shortcut", {
         method: "POST",
         headers: { Authorization: `Bearer ${await sessionToken()}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(token ? { token } : {}),
       });
       const body = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string };
       if (body.fileUrl) setFileUrl(body.fileUrl);
@@ -413,19 +413,12 @@ export function MessagingSetupFlow({
         device = { id: inserted.data.id, kind: platform, revoked_at: null };
         onChanged?.();
       }
-      const name = rule.shortcutName || shortcutName(rule);
       const access = await sessionToken();
-      const send = (body: Record<string, string | null>) =>
-        fetch("/api/reminders/shortcut", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
-      let response = await send({ deviceId: device.id, ruleId: rule.id, name, token });
-      if (response.status === 409) {
-        token = generateDeviceToken();
-        response = await send({ deviceId: device.id, ruleId: rule.id, name, token });
-      }
+      const response = await fetch("/api/reminders/shortcut", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
+        body: JSON.stringify(token ? { deviceId: device.id, token } : { deviceId: device.id }),
+      });
       const payload = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string };
       if (payload.fileUrl) setFileUrl(payload.fileUrl);
       if (!response.ok || !payload.importUrl) {
@@ -525,8 +518,7 @@ export function MessagingSetupFlow({
     body = (
       <div className="grid gap-4" data-testid="messaging-add-device">
         <h2 className="text-2xl font-bold text-[var(--text-main)]">Add the shortcut</h2>
-        <p className="text-lg font-semibold text-[var(--text-main)]">This button adds the NoteGoat shortcut for you. The only part you do by hand is one automation.</p>
-        {platform === "iphone" ? <p className="text-lg font-semibold text-[var(--text-main)]">If you do not see Shortcuts, get it from the App Store.</p> : null}
+        {platform === "iphone" ? <p className="text-lg font-semibold text-[var(--text-main)]">Open NoteGoat in Safari on the iPhone. Do not use Chrome. Chrome on the iPhone only saves the file.</p> : null}
         <ol className="grid gap-4">
           <li className="flex items-start gap-3">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 border-[var(--brand-accent)] text-base font-bold text-[var(--text-main)]">1</span>
@@ -639,7 +631,7 @@ export function MessagingSetupFlow({
                   }
                   type="button"
                 >
-                  {rule.shortcutName || shortcutName(rule)}
+                  {ruleWhen(rule)}
                 </button>
               );
             })}
@@ -664,7 +656,7 @@ export function MessagingSetupFlow({
     );
   } else if ((step.kind === "shortcut" || step.kind === "automation") && (platform === "iphone" || platform === "mac")) {
     const rule = rules.find((item) => item.id === step.ruleId);
-    const name = rule ? rule.shortcutName || shortcutName(rule) : "NoteGoat";
+    const name = "NoteGoat";
     const hours = (step.ruleId ? rules.filter((item) => item.id === step.ruleId) : rules.filter((item) => picked.includes(item.id))).map((item) => item.hour);
     const time = clockWords(hours.length ? Math.min(...hours) : 8);
     body =
@@ -675,7 +667,7 @@ export function MessagingSetupFlow({
             <li className="flex items-start gap-3">
               <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 border-[var(--brand-accent)] text-base font-bold text-[var(--text-main)]">1</span>
               <button className={primary} data-testid="add-shortcut-device" disabled={busy || !rule} onClick={() => rule && void addRuleShortcut(rule)} type="button">
-                {busy ? "Opening…" : "Add to this Device"}
+                {busy ? "Opening…" : "Add the shortcut"}
               </button>
             </li>
             <Lines lines={shortcutFollowLines(platform)} start={2} />
@@ -694,9 +686,6 @@ export function MessagingSetupFlow({
       ) : (
         <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1.4fr)_16rem]" data-testid="messaging-after-shortcut">
           <div className="grid gap-4" data-testid="messaging-automation">
-            <p className="text-lg font-semibold text-[var(--text-main)]" data-testid="automation-once">
-              {automationOnceLine()}
-            </p>
             <h2 className="text-2xl font-bold text-[var(--text-main)]">One daily automation</h2>
             <ol className="grid gap-4">
               <Lines lines={automationGuideLines(platform, "NoteGoat", time || "8:00 AM")} />
@@ -708,7 +697,7 @@ export function MessagingSetupFlow({
               </ol>
             </div>
             <details data-testid="automation-fallback">
-              <summary className="cursor-pointer text-lg font-bold text-[var(--brand-primary)]">Don't see Automation?</summary>
+              <summary className="cursor-pointer text-lg font-bold text-[var(--brand-primary)]">{"Don't see Automation?"}</summary>
               <ol className="mt-4 grid gap-4">
                 <Lines lines={automationFallbackLines(platform, "NoteGoat", time || "8:00 AM")} />
               </ol>
@@ -791,7 +780,7 @@ export function MessagingSetupFlow({
           }}
           type="button"
         >
-          I'm on the iPhone, continue anyway
+          {"I'm on the iPhone, continue anyway"}
         </button>
       ) : null}
       <div className="flex items-center justify-between gap-3">

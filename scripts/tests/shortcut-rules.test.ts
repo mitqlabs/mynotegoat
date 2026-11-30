@@ -114,23 +114,21 @@ const turnedOff = pickRuleQueue({
 });
 assert.equal(turnedOff.scope.birthday, false, "an off shortcut sends nothing");
 
-const lines = oneShortcutLines("iphone", "NoteGoat – Birthdays 9 AM", clockWords(9));
-assert.deepEqual(lines, [
-  "Open **Shortcuts**. Tap **Automation**.",
-  "Tap **+**. Tap **Time of Day**.",
-  "Set **9:00 AM**. Tap **Every Day**.",
-  "Tap **Run Immediately**. Turn **Notify When Run** off.",
-  "Tap **Next**. Tap **\"NoteGoat – Birthdays 9 AM\"**. Tap **Done**.",
-]);
+const lines = oneShortcutLines("iphone", clockWords(9));
+assert.ok(lines.some((line) => line.includes("Tap **Time of Day**.")));
+assert.ok(lines.some((line) => line.includes("Set **9:00 AM**. Tap **Daily**.")));
+assert.ok(lines.some((line) => line.includes("Pick **NoteGoat**.")));
+assert.ok(lines.some((line) => line.includes("Run Shortcut** menu at the top")));
+assert.equal(lines.some((line) => /Birthdays 9 AM|Run Immediately|Notify When Run/.test(line)), false);
 assert.equal(lines.filter((line) => line.includes("9:00 AM")).length, 1, "only one time");
 assert.equal(lines.some((line) => /STOP|Test|8:30|catch/i.test(line)), false, "no STOP and no second time");
-const mac = oneShortcutLines("mac", "NoteGoat – Birthdays 9 AM", "9:00 AM");
+const mac = oneShortcutLines("mac", "9:00 AM");
 assert.ok(mac[0].startsWith("Open "));
 assert.ok(mac.some((line) => line.includes("Click **Daily**.")));
-assert.ok(mac.some((line) => line.includes("Click **\"NoteGoat – Birthdays 9 AM\"**.")));
+assert.ok(mac.some((line) => line.includes("Click **NoteGoat**.")));
 const stop = stopCatcherLines("iphone");
 assert.ok(stop.some((line) => line.includes("Type **STOP**.")));
-assert.ok(stop.some((line) => line.includes("Tap **NoteGoat**.")));
+assert.ok(stop.some((line) => line.includes("Pick **NoteGoat**.")));
 assert.equal(stopCatcherLines("mac").some((line) => line.includes("Message")), true);
 
 const token = `ngr_${"ab".repeat(32)}`;
@@ -154,9 +152,13 @@ assert.match(panel, /ensureShortcutNames/);
 assert.doesNotMatch(panel, /mode="stop"/);
 assert.match(readFileSync("src/components/messaging-setup-flow.tsx", "utf8"), /Optional: auto-handle STOP replies/);
 assert.match(readFileSync("src/components/sms-templates-section.tsx", "utf8"), /title="SMS Templates"/);
-assert.match(readFileSync("src/components/create-shortcut-section.tsx", "utf8"), /title="Create Shortcut"/);
-for (const file of ["src/components/create-shortcut-section.tsx", "src/components/sms-templates-section.tsx"]) {
-  assert.doesNotMatch(readFileSync(file, "utf8"), /iPhone|the phone|your phone|this phone/, file);
-}
+const createShortcut = readFileSync("src/components/create-shortcut-section.tsx", "utf8");
+assert.match(createShortcut, /title="Create Shortcut"/);
+assert.match(createShortcut, /Already have a NoteGoat automation\?/);
+assert.match(createShortcut, /Don't make a new one/);
+assert.match(createShortcut, /reuseAutomation/);
+assert.match(createShortcut, /One daily automation/);
+assert.doesNotMatch(readFileSync("src/components/sms-templates-section.tsx", "utf8"), /iPhone|the phone|your phone|this phone/);
+assert.doesNotMatch(readFileSync("src/components/create-shortcut-section.tsx", "utf8"), /\b(the|your|this) phone\b/i);
 
 console.log("shortcut-rules: all checks passed");

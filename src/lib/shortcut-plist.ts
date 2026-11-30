@@ -70,6 +70,45 @@ function fields(items: [string, string][]): string {
   return `<dict><key>Value</key><dict><key>WFDictionaryFieldValueItems</key><array>${rows}</array></dict><key>WFSerializationType</key>${S("WFDictionaryFieldValue")}</dict>`;
 }
 
+function namedVar(name: string): string {
+  return dict([
+    ["Type", S("Variable")],
+    ["VariableName", S(name)],
+  ]);
+}
+
+/**
+ * iOS 26 Condition field. A bare WFTextTokenAttachment imports as a blank
+ * Condition. The input has to be a Type=Variable wrapper, inside WFConditions.
+ */
+function conditions(inputXml: string, code: number, compare?: string): string {
+  const row = dict([
+    ["WFCondition", I(code)],
+    [
+      "WFInput",
+      dict([
+        ["Type", S("Variable")],
+        [
+          "Variable",
+          dict([
+            ["Value", inputXml],
+            ["WFSerializationType", S("WFTextTokenAttachment")],
+          ]),
+        ],
+      ]),
+    ],
+    ...(compare !== undefined ? [["WFConditionalActionString", S(compare)] as [string, string]] : []),
+  ]);
+  return dict([
+    ["Value", dict([
+      ["WFActionParameterFilterPrefix", I(1)],
+      ["WFContentPredicateBoundedDate", B(false)],
+      ["WFActionParameterFilterTemplates", `<array>${row}</array>`],
+    ])],
+    ["WFSerializationType", S("WFContentPredicateTableTemplate")],
+  ]);
+}
+
 /** Unsigned shortcut plist. The Device code is already filled in. */
 export function buildNamedShortcut(input: { token: string; name: string; ruleId: string; origin: string }): string {
   const origin = input.origin.replace(/\/$/, "");
@@ -88,6 +127,8 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
   const dItems = U();
   const txt = U();
   const ph = U();
+  const textBody = U();
+  const phoneBody = U();
   const actions = [
     action("is.workflow.actions.gettext", [["WFTextActionText", S(input.token)]], tk),
     action("is.workflow.actions.setvariable", [
@@ -148,9 +189,7 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
     action("is.workflow.actions.conditional", [
       ["GroupingIdentifier", S(iff)],
       ["WFControlFlowMode", I(0)],
-      ["WFCondition", I(4)],
-      ["WFConditionalActionString", S("yes")],
-      ["WFInput", attachment(output(dSend, "Dictionary Value"))],
+      ["WFConditions", conditions(output(dSend, "Dictionary Value"), 4, "yes")],
     ]),
     action(
       "is.workflow.actions.getvalueforkey",
@@ -181,10 +220,28 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
       ],
       ph,
     ),
+    action(
+      "is.workflow.actions.gettext",
+      [["WFTextActionText", textToken("", output(txt, "Dictionary Value"))]],
+      textBody,
+    ),
+    action("is.workflow.actions.setvariable", [
+      ["WFVariableName", S("Text")],
+      ["WFInput", attachment(output(textBody, "Text"))],
+    ]),
+    action(
+      "is.workflow.actions.gettext",
+      [["WFTextActionText", textToken("", output(ph, "Dictionary Value"))]],
+      phoneBody,
+    ),
+    action("is.workflow.actions.setvariable", [
+      ["WFVariableName", S("Phone")],
+      ["WFInput", attachment(output(phoneBody, "Text"))],
+    ]),
     action("is.workflow.actions.sendmessage", [
       ["ShowWhenRun", B(false)],
-      ["WFSendMessageContent", textToken("", output(txt, "Dictionary Value"))],
-      ["WFSendMessageActionRecipients", attachment(output(ph, "Dictionary Value"))],
+      ["WFSendMessageContent", textToken("", namedVar("Text"))],
+      ["WFSendMessageActionRecipients", attachment(namedVar("Phone"))],
     ]),
     action("is.workflow.actions.downloadurl", [
       ["WFURL", S(ack)],

@@ -19,12 +19,12 @@ const hourText = (sendHour?: number) => catchUpClockLabels(typeof sendHour === "
 const AUTOMATION_STEPS = (sendHour?: number) => {
   const [atSend, atHalf, atNext] = catchUpClockLabels(typeof sendHour === "number" ? sendHour : 8);
   return [
-    "1. On the office device, open NoteGoat, Settings, Text Reminders, and use Add to this Device. Then tap Add Shortcut. The code is already filled in.",
-    "2. Open Shortcuts. Tap Automation. Tap +. Tap Time of Day.",
-    `3. Set ${atSend}. Tap Every Day. Tap Run Immediately. Turn Notify When Run off. Tap Next. Tap NoteGoat. Tap Done.`,
-    `4. Do that again for ${atHalf}, then again for ${atNext}.`,
-    "5. Tap +. Tap Message. Tap Message Contains. Type STOP. Tap Done. Tap Run Immediately. Turn Notify When Run off. Tap Next. Tap NoteGoat. Tap Done.",
-    "6. Come back to Text Reminders and tap Test. It should say STOP catcher working.",
+    "1. Open NoteGoat in Safari on the iPhone. Do not use Chrome. Chrome on the iPhone only saves the file. Tap Add the shortcut, then Open in Shortcuts, then Add Shortcut.",
+    "2. When Shortcuts asks for the Device code, tap Copy code and paste it. You do this once per Device. Every shortcut on this Device uses the same code. Adding another shortcut does not break an earlier one.",
+    `3. Open Shortcuts. Tap Automation. Tap +. Tap Time of Day. Set ${atSend}. Tap Daily. Tap Run Shortcut. Pick NoteGoat. Tap the Run Shortcut menu at the top and choose the one that runs without asking. The back arrow at the top right saves.`,
+    `4. For ${atHalf}, then ${atNext}, make another automation the same way and pick NoteGoat again. Or open this automation, tap Search at the bottom, type Run Shortcut, and pick NoteGoat.`,
+    "5. Tap +. Tap Message. Tap Message Contains. Type STOP. Tap Run Shortcut. Pick NoteGoat. Use the Run Shortcut menu at the top. The back arrow at the top right saves.",
+    "6. If you set this up before, delete any old automation that runs a different NoteGoat – … shortcut. Come back to Text Reminders and tap Test. It should say STOP catcher working.",
   ].join("\n");
 };
 
@@ -62,7 +62,7 @@ export function remindersHelp(question: string, opts: { sendHour?: number; canSe
         AUTOMATION_STEPS(opts.sendHour),
         "",
         NOTES,
-        "If they are already there, open each one and make sure it's on, Every Day, Run Immediately (not Ask Before Running), Notify When Run is off, and it runs NoteGoat. There should be three times plus one for messages that contain STOP. Then in Text Reminders check that Send reminders automatically is checked, Test mode is unchecked (while it is checked, nothing is texted), today is one of the Run days, and read Recent sends. Tap Test. A red line at the top means this morning did not finish, or a STOP reply did not match a patient. To send right now, open Shortcuts and tap NoteGoat.",
+        "If they are already there, open each one and make sure it's on, Daily, the Run Shortcut menu at the top runs without asking, and it runs NoteGoat. Delete any automation that runs a different NoteGoat – … shortcut. There should be three times plus one for messages that contain STOP. Then in Text Reminders check that Send reminders automatically is checked, Test mode is unchecked (while it is checked, nothing is texted), today is one of the Run days, and read Recent sends. Tap Test. A red line at the top means this morning did not finish, or a STOP reply did not match a patient. To send right now, open Shortcuts and tap NoteGoat.",
       ].join("\n"),
       links,
     };
@@ -71,7 +71,7 @@ export function remindersHelp(question: string, opts: { sendHour?: number; canSe
     text: [
       "Open Settings → Text Reminders and tap Set up automatic Reminders and Messaging. It asks iPhone or Mac, then shows only that Device's steps, one at a time. Doing it again: delete the old NoteGoat shortcuts and automations in Shortcuts first. Do not remove the Device in NoteGoat.",
       `Setting up ${time} reminders: Step 2 is required because the shortcut does NOT run by itself.`,
-      "On the office device, open Settings → Text Reminders and use Add to this Device, then Add Shortcut. The code is already filled in.",
+      "Open NoteGoat in Safari on the iPhone and tap Add the shortcut. When Shortcuts asks for the Device code, tap Copy code and paste it. You do this once per Device.",
       `Then set it to run by itself:`,
       AUTOMATION_STEPS(opts.sendHour),
       NOTES,
