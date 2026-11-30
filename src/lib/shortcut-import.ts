@@ -104,8 +104,29 @@ export function readSignedNoteGoatShortcut(): Buffer | null {
 }
 
 /**
+ * Public download of the signed NoteGoat shortcut.
+ * Not the file in /public: Vercel Brotli-compresses that URL when an iPhone
+ * sends Accept-Encoding, and Shortcuts then reads the compressed bytes.
+ */
+export const SIGNED_SHORTCUT_PUBLIC_PATH = "/api/shortcuts/NoteGoat.shortcut";
+
+/** Not on Vercel's compression list, so the body stays the raw AEA1 file. */
+export const SIGNED_SHORTCUT_CONTENT_TYPE = "application/vnd.apple.shortcut";
+
+export function signedShortcutHeaders(byteLength: number): Record<string, string> {
+  return {
+    "Content-Type": SIGNED_SHORTCUT_CONTENT_TYPE,
+    "Content-Length": String(byteLength),
+    "Content-Encoding": "identity",
+    "Content-Disposition": 'inline; filename="NoteGoat.shortcut"',
+    "Cache-Control": "public, max-age=0, must-revalidate",
+    "X-Content-Type-Options": "nosniff",
+  };
+}
+
+/**
  * Import link for the one generic NoteGoat shortcut.
- * iCloud link wins. Otherwise the public signed file at /shortcuts/NoteGoat.shortcut.
+ * iCloud link wins. Otherwise the signed file at SIGNED_SHORTCUT_PUBLIC_PATH.
  */
 export function genericShortcutLinks(
   origin: string,
@@ -113,7 +134,7 @@ export function genericShortcutLinks(
   vercelEnv?: string | null,
 ): { importUrl?: string; fileUrl: string; error?: string } {
   const base = shortcutFileOrigin(origin, vercelEnv);
-  const fileUrl = `${base}/shortcuts/NoteGoat.shortcut`;
+  const fileUrl = `${base}${SIGNED_SHORTCUT_PUBLIC_PATH}`;
   const icloud = icloudShortcutUrl(icloudUrl);
   if (icloud) return { importUrl: icloud, fileUrl };
   if (!readSignedNoteGoatShortcut()) return { fileUrl, error: UNSIGNED_SHORTCUT_ERROR };
@@ -126,7 +147,7 @@ export function genericShortcutLinks(
 export function shortcutFileHeaders(filename: string): Record<string, string> {
   const safe = shortcutDownloadName(filename).replace(/"/g, "");
   return {
-    "Content-Type": "application/octet-stream",
+    "Content-Type": SIGNED_SHORTCUT_CONTENT_TYPE,
     "Cache-Control": "no-store",
     "Content-Disposition": `inline; filename="${safe}"`,
   };
