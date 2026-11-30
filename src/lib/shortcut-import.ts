@@ -127,7 +127,9 @@ export function shortcutFileHeaders(filename: string): Record<string, string> {
   const safe = shortcutDownloadName(filename).replace(/"/g, "");
   return {
     "Content-Type": "application/octet-stream",
-    "Cache-Control": "no-store",
+    // no-transform: an iPhone asks for Brotli. Shortcuts does not undo that,
+    // so a compressed body is not an AEA1 file and import fails.
+    "Cache-Control": "no-store, no-transform",
     "Content-Disposition": `inline; filename="${safe}"`,
   };
 }

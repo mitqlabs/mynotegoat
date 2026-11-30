@@ -11,6 +11,7 @@ import {
   genericShortcutLinks,
   icloudShortcutUrl,
   isSignedShortcut,
+  shortcutFileHeaders,
   shortcutFileOrigin,
 } from "../../src/lib/shortcut-import";
 
@@ -129,6 +130,14 @@ const localNamed = buildShortcutLinks({
   vercelEnv: "production",
 });
 assert.equal(localNamed.fileUrl.startsWith("http://localhost:3000/api/reminders/shortcut/NoteGoat.shortcut?"), true);
+
+const headers = shortcutFileHeaders("NoteGoat.shortcut");
+assert.equal(headers["Content-Type"], "application/octet-stream");
+assert.match(headers["Content-Disposition"], /filename="NoteGoat\.shortcut"/);
+assert.match(headers["Cache-Control"], /no-transform/);
+const vercel = readFileSync("vercel.json", "utf8");
+assert.match(vercel, /\/shortcuts\/\(\.\*\)/);
+assert.match(vercel, /no-transform/);
 
 const route = readFileSync("src/app/api/reminders/shortcut/route.ts", "utf8");
 assert.match(route, /genericShortcutLinks/);
