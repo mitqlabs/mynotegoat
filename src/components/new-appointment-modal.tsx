@@ -14,6 +14,7 @@ import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { useKeyDates } from "@/hooks/use-key-dates";
 import { useLocationView } from "@/hooks/use-location-view";
 import { NO_OFFICE_FILTER } from "@/lib/location-filter";
+import { RecurDayPicker } from "@/components/recur-day-picker";
 import { RecurrenceHolidayTable, type RecurrenceHolidayRow } from "@/components/recurrence-holiday-table";
 import { addKeyDatesToCloud, cloudKeyDatesQueryKey } from "@/hooks/use-cloud-key-dates";
 import { useQueryClient } from "@tanstack/react-query";
@@ -118,16 +119,6 @@ interface ExtraSeries {
   /** Blank = start the day after the previous stretch's last visit. */
   startDateOverride: string;
 }
-
-const dayToggleOptions = [
-  { day: 0, short: "S" },
-  { day: 1, short: "M" },
-  { day: 2, short: "T" },
-  { day: 3, short: "W" },
-  { day: 4, short: "Th" },
-  { day: 5, short: "F" },
-  { day: 6, short: "S" },
-];
 
 // Auto-format helper for the time text inputs. Native <input type="time">
 // requires keyboard tabbing between HH/MM segments — slow when entering
@@ -1980,49 +1971,22 @@ export function NewAppointmentModal({
             {draft.recurUnit === "weeks" && (
               <div className="mt-3">
                 <p className="mb-2 text-sm font-semibold text-[var(--text-muted)]">Recurs Every</p>
-                <div className="flex flex-wrap gap-2">
-                  {dayToggleOptions.map((option) => {
-                    const isOpenDay = openRecurringDays.has(option.day);
-                    const isSelected =
-                      isOpenDay && draft.recurDays.includes(option.day);
-                    return (
-                      <button
-                        key={`recur-day-${option.day}`}
-                        className={`flex h-10 min-w-10 items-center justify-center rounded-full border px-2 text-sm font-semibold ${
-                          isSelected
-                            ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
-                            : isOpenDay
-                              ? "border-[var(--line-soft)] bg-[#dce4ea] text-[var(--text-main)]"
-                              : "cursor-not-allowed border-[var(--line-soft)] bg-[#eef2f5] text-[#9ca9b5]"
-                        }`}
-                        disabled={!isOpenDay}
-                        onClick={() =>
-                          setDraft((current) => {
-                            if (!isOpenDay) {
-                              return current;
-                            }
-                            const exists = current.recurDays.includes(option.day);
-                            const nextDays = exists
-                              ? current.recurDays.filter((entry) => entry !== option.day)
-                              : [...current.recurDays, option.day];
-                            return {
-                              ...current,
-                              recurDays: nextDays,
-                            };
-                          })
-                        }
-                        type="button"
-                        title={
-                          isOpenDay
-                            ? weekdayLabels[option.day]
-                            : `${weekdayLabels[option.day]} (closed in office hours)`
-                        }
-                      >
-                        {option.short}
-                      </button>
-                    );
-                  })}
-                </div>
+                <RecurDayPicker
+                  openDays={openRecurringDays}
+                  selectedDays={draft.recurDays}
+                  onToggle={(day) =>
+                    setDraft((current) => {
+                      const exists = current.recurDays.includes(day);
+                      const nextDays = exists
+                        ? current.recurDays.filter((entry) => entry !== day)
+                        : [...current.recurDays, day];
+                      return {
+                        ...current,
+                        recurDays: nextDays,
+                      };
+                    })
+                  }
+                />
                 <p className="mt-2 text-xs text-[var(--text-muted)]">
                   Only office-open days are selectable.
                 </p>
@@ -2536,41 +2500,19 @@ function SeriesEditor({
             </label>
           </div>
 
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {dayToggleOptions.map((option) => {
-              const isOpenDay = openDays.has(option.day);
-              const isSelected = isOpenDay && series.recurDays.includes(option.day);
-              return (
-                <button
-                  className={`flex h-9 min-w-9 items-center justify-center rounded-full border px-2 text-sm font-semibold ${
-                    isSelected
-                      ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
-                      : isOpenDay
-                        ? "border-[var(--line-soft)] bg-[#dce4ea] text-[var(--text-main)]"
-                        : "cursor-not-allowed border-[var(--line-soft)] bg-[#eef2f5] text-[#9ca9b5]"
-                  }`}
-                  disabled={!isOpenDay}
-                  key={`series-${series.id}-day-${option.day}`}
-                  onClick={() =>
-                    onChange({
-                      ...series,
-                      recurDays: series.recurDays.includes(option.day)
-                        ? series.recurDays.filter((day) => day !== option.day)
-                        : [...series.recurDays, option.day],
-                    })
-                  }
-                  title={
-                    isOpenDay
-                      ? weekdayLabels[option.day]
-                      : `${weekdayLabels[option.day]} (closed in office hours)`
-                  }
-                  type="button"
-                >
-                  {option.short}
-                </button>
-              );
-            })}
-          </div>
+          <RecurDayPicker
+            className="mt-3 flex flex-wrap gap-1.5"
+            openDays={openDays}
+            selectedDays={series.recurDays}
+            onToggle={(day) =>
+              onChange({
+                ...series,
+                recurDays: series.recurDays.includes(day)
+                  ? series.recurDays.filter((entry) => entry !== day)
+                  : [...series.recurDays, day],
+              })
+            }
+          />
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="grid gap-1">

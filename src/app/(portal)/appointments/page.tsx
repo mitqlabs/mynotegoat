@@ -7,6 +7,7 @@ import { SmsRemindersPanel } from "@/components/sms-reminders-panel";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RecurDayPicker } from "@/components/recur-day-picker";
 import { ScrollLock } from "@/components/scroll-lock";
 import { RescheduleAppointmentModal } from "@/components/reschedule-appointment-modal";
 import { useEncounterNotes } from "@/hooks/use-encounter-notes";
@@ -78,16 +79,6 @@ const flowSections: Array<{ title: string; status: AppointmentStatus }> = [
   { title: "Rescheduled", status: "Reschedule" },
   { title: "Canceled", status: "Canceled" },
   { title: "No Show", status: "No Show" },
-];
-
-const dayToggleOptions = [
-  { day: 0, short: "S" },
-  { day: 1, short: "M" },
-  { day: 2, short: "T" },
-  { day: 3, short: "W" },
-  { day: 4, short: "Th" },
-  { day: 5, short: "F" },
-  { day: 6, short: "S" },
 ];
 
 interface NewAppointmentDraft {
@@ -2195,49 +2186,22 @@ export default function AppointmentsPage() {
                 {newAppointmentDraft.recurUnit === "weeks" && (
                   <div className="mt-3">
                     <p className="mb-2 text-sm font-semibold text-[var(--text-muted)]">Recurs Every</p>
-                    <div className="flex flex-wrap gap-2">
-                      {dayToggleOptions.map((option) => {
-                        const isOpenDay = openRecurringDays.has(option.day);
-                        const isSelected =
-                          isOpenDay && newAppointmentDraft.recurDays.includes(option.day);
-                        return (
-                          <button
-                            key={`recur-day-${option.day}`}
-                            className={`flex h-10 min-w-10 items-center justify-center rounded-full border px-2 text-sm font-semibold ${
-                              isSelected
-                                ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
-                                : isOpenDay
-                                  ? "border-[var(--line-soft)] bg-[#dce4ea] text-[var(--text-main)]"
-                                  : "cursor-not-allowed border-[var(--line-soft)] bg-[#eef2f5] text-[#9ca9b5]"
-                            }`}
-                            disabled={!isOpenDay}
-                            onClick={() =>
-                              setNewAppointmentDraft((current) => {
-                                if (!isOpenDay) {
-                                  return current;
-                                }
-                                const exists = current.recurDays.includes(option.day);
-                                const nextDays = exists
-                                  ? current.recurDays.filter((entry) => entry !== option.day)
-                                  : [...current.recurDays, option.day];
-                                return {
-                                  ...current,
-                                  recurDays: nextDays,
-                                };
-                              })
-                            }
-                            type="button"
-                            title={
-                              isOpenDay
-                                ? weekdayLabels[option.day]
-                                : `${weekdayLabels[option.day]} (closed in office hours)`
-                            }
-                          >
-                            {option.short}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <RecurDayPicker
+                      openDays={openRecurringDays}
+                      selectedDays={newAppointmentDraft.recurDays}
+                      onToggle={(day) =>
+                        setNewAppointmentDraft((current) => {
+                          const exists = current.recurDays.includes(day);
+                          const nextDays = exists
+                            ? current.recurDays.filter((entry) => entry !== day)
+                            : [...current.recurDays, day];
+                          return {
+                            ...current,
+                            recurDays: nextDays,
+                          };
+                        })
+                      }
+                    />
                     <p className="mt-2 text-xs text-[var(--text-muted)]">
                       Only office-open days are selectable.
                     </p>

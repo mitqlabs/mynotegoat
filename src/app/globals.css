@@ -1192,6 +1192,51 @@ button.bg-white {
   color: var(--text-muted);
 }
 
+/* Recurring weekday chips. A fixed pale fill washed these out on
+   NoteGoat Blue dark. Unselected days are a dark disc with a light
+   letter. Selected days take the accent fill. Office-closed days stay
+   the same size but dim, so they are not mistaken for a choice. */
+.recur-day {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: 0 0 2.75rem;
+  margin: 0;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--text-muted) 48%, var(--line-soft));
+  background: var(--bg-canvas);
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.recur-day:hover:not(:disabled):not([aria-pressed="true"]) {
+  border-color: var(--brand-ink);
+}
+.recur-day[aria-pressed="true"] {
+  border-color: var(--brand-primary);
+  background: var(--brand-primary);
+  color: var(--on-brand, #ffffff);
+}
+.recur-day:disabled {
+  cursor: not-allowed;
+  border-color: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  background: color-mix(in srgb, var(--bg-canvas) 22%, transparent);
+  color: color-mix(in srgb, var(--text-muted) 38%, transparent);
+}
+.recur-day:focus-visible {
+  outline: 2px solid var(--brand-ink);
+  outline-offset: 2px;
+}
+
 /* Status pills compute a dark ink for a pale tint on white. On a dark
    theme that ink disappears, so the theme text wins. The tint stays. */
 [data-tone="dark"] .status-pill {
