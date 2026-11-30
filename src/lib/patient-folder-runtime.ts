@@ -11,7 +11,7 @@ import { rememberOriginalPerson } from "@/lib/patient-folder-guard";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { groupPatientCases, type FolderPerson } from "@/lib/patient-folders";
 import { PATIENTS_STORAGE_KEY, patients, type PatientRecord } from "@/lib/mock-data";
-import { loadFolderCloud, saveFolderCloud, type FolderPersonRecord } from "@/lib/patient-folder-store";
+import { loadFolderCloud, saveFolderPersonRecord, type FolderPersonRecord } from "@/lib/patient-folder-store";
 import { notifyChange } from "@/lib/local-sync";
 import { normalizeMaritalStatus } from "@/lib/marital-status";
 
@@ -81,8 +81,8 @@ export function installFolderPersonOverlay(): void {
 export async function savePersonForCase(
   caseId: string,
   person: Omit<FolderPersonRecord, "folderId" | "updatedAt">,
-): Promise<void> {
-  if (!patientFoldersEnabled()) return;
+): Promise<{ cloudOk: boolean }> {
+  if (!patientFoldersEnabled()) return { cloudOk: false };
   const live = patients.filter((patient) => !patient.deleted);
   const grouping = groupPatientCases(
     live.map((patient) => ({
@@ -102,24 +102,15 @@ export async function savePersonForCase(
     })),
   );
   const folder = grouping.folders.find((item) => item.caseIds.includes(caseId));
-  if (!folder) return;
-  await saveFolderPerson(folder.id, person);
+  if (!folder) return { cloudOk: false };
+  return saveFolderPerson(folder.id, person);
 }
 
-export async function saveFolderPerson(folderId: string, person: Omit<FolderPersonRecord, "folderId" | "updatedAt">): Promise<void> {
-  if (!patientFoldersEnabled()) return;
-  const cloud = loadFolderCloud();
-  const previous = cloud.people[folderId];
-  cloud.people[folderId] = {
-    ...person,
-    folderId,
-    alerts: [...person.alerts],
-    photoDataUrl: person.photoDataUrl !== undefined ? person.photoDataUrl : (previous?.photoDataUrl ?? ""),
-    photoPath: person.photoPath !== undefined ? person.photoPath : (previous?.photoPath ?? ""),
-    updatedAt: new Date().toISOString(),
-  };
-  await saveFolderCloud(cloud);
+export async function saveFolderPerson(folderId: string, person: Omit<FolderPersonRecord, "folderId" | "updatedAt">): Promise<{ cloudOk: boolean }> {
+  if (!patientFoldersEnabled()) return { cloudOk: false };
+  const result = await saveFolderPersonRecord(folderId, person);
   installFolderPersonOverlay();
+  return result;
 }
 
 /** Save the cropped square on the person. Every case for this folder reads it. */

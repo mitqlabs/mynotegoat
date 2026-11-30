@@ -499,11 +499,15 @@ export function getEncountersByPatientId(patientId: string) {
   return encounters.filter((encounter) => encounter.patientId === patientId);
 }
 
-function persistPatients(nextPatients: PatientRecord[]) {
+let lastPatientsPersist: Promise<void> = Promise.resolve();
+let lastPersonSave: Promise<{ cloudOk: boolean }> = Promise.resolve({ cloudOk: true });
+
+function persistPatients(nextPatients: PatientRecord[]): Promise<void> {
   const previousById = new Map(patients.map((entry) => [entry.id, entry]));
   patients.splice(0, patients.length, ...nextPatients);
   if (typeof window === "undefined") {
-    return;
+    lastPatientsPersist = Promise.resolve();
+    return lastPatientsPersist;
   }
   // The cloud is the record; localStorage is a cache. A full browser store
   // (QuotaExceededError) used to throw here, before the dual-write below, so
@@ -521,11 +525,18 @@ function persistPatients(nextPatients: PatientRecord[]) {
   // the dual-write's internal reporting (e.g. a module import failing before
   // the helper even runs) into the same reporter so the user still sees the
   // red pill — no silent swallowing.
-  dualWritePatientsToCloud(nextPatients, previousById).catch((err) => {
-    void import("@/lib/storage-sync-interceptor").then(({ reportCloudWriteError }) => {
-      reportCloudWriteError("patients dual-write (pre-run)", err);
-    });
-  });
+  const pending = dualWritePatientsToCloud(nextPatients, previousById);
+  lastPatientsPersist = pending.then(
+    () => undefined,
+    (err) => {
+      void import("@/lib/storage-sync-interceptor").then(({ reportCloudWriteError }) => {
+        reportCloudWriteError("patients dual-write (pre-run)", err);
+      });
+      throw err;
+    },
+  );
+  void lastPatientsPersist.catch(() => undefined);
+  return lastPatientsPersist;
 }
 
 async function dualWritePatientsToCloud(
@@ -810,7 +821,7 @@ export function updatePatientRecordById(patientId: string, patch: UpdatePatientR
     const split = splitPersonPatch(patch);
     if (split.hasPerson) {
       const person = split.person;
-      void import("@/lib/patient-folder-runtime").then((mod) =>
+      lastPersonSave = import("@/lib/patient-folder-runtime").then((mod) =>
         mod.savePersonForCase(normalizedPatientId, {
           fullName: typeof person.fullName === "string" ? person.fullName : existingPatient.fullName,
           dob: typeof person.dob === "string" ? person.dob : existingPatient.dob,
@@ -890,6 +901,35 @@ export function updatePatientRecordById(patientId: string, patch: UpdatePatientR
  * count of patients touched so the caller can surface a toast like
  * "Renamed 47 patient lien values".
  */
+/**
+ * Statistics Male/Female and No DOB saves. Same fields as the patient file
+ * (the folder person when folders are on, otherwise the case row). Waits
+ * until the cloud write finishes so the caller can show a check only after
+ * the save is confirmed.
+ */
+export async function savePatientDemographicsById(
+  patientId: string,
+  patch: { sex?: PatientRecord["sex"]; dob?: string },
+): Promise<boolean> {
+  const personSave = lastPersonSave;
+  const updated = updatePatientRecordById(patientId, {
+    ...patch,
+    lastUpdate: getTodayIsoDate(),
+  });
+  if (!updated) return false;
+  try {
+    if (patientFoldersEnabled()) {
+      const started = lastPersonSave !== personSave ? lastPersonSave : personSave;
+      const result = await started;
+      return result.cloudOk;
+    }
+    await lastPatientsPersist;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function renameLienOnAllPatients(oldName: string, newName: string): number {
   const oldNorm = oldName.trim().toLowerCase();
   const newClean = newName.trim();
