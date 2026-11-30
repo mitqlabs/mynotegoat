@@ -62,7 +62,7 @@ function Preview() {
           <SmsTemplatesSection initialOpenId="SMS-auto-reminder" onToggle={() => {}} open settings={settings} />
         ) : (
           <CreateShortcutSection
-            devices={[]}
+            devices={params.get("device") === "1" ? [{ id: "office-device", kind: "iphone", revoked_at: null }] : []}
             forcedStep={step === "list" ? "list" : step}
             messages={TEMPLATES}
             onToggle={() => {}}

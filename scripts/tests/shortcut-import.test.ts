@@ -146,7 +146,7 @@ assert.match(flow, /openShortcut\(body\.importUrl/);
 assert.match(flow, /APPLE_SHORTCUT_DEVICE_NOTE/);
 assert.match(flow, /Copy code/);
 assert.match(flow, /Add the shortcut/);
-assert.match(flow, /This button adds the NoteGoat shortcut for you/);
+assert.match(flow, /Open NoteGoat in Safari on the iPhone/);
 assert.match(flow, /Optional: auto-handle STOP replies/);
 assert.doesNotMatch(flow, /A Mac may not have Message/);
 

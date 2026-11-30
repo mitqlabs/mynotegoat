@@ -49,16 +49,17 @@ export function pickedIphoneAllowed(ua: string, touchPoints = 0): boolean {
 export function iphoneSetupSteps(sendHour: number): SetupStep[] {
   const [atSend, atHalf, atNext] = catchUpClockLabels(sendHour);
   return [
-    { icon: "📱", text: "Tap **Add to this Device**." },
-    { icon: "⬇️", text: "Tap **Add Shortcut**." },
-    { icon: "⏰", text: "Open **Shortcuts**. Tap **Automation**. Tap **+**. Tap **Time of Day**." },
-    { icon: "⏰", text: `Set **${atSend}**. Tap **Every Day**. Tap **Run Immediately**. Turn **Notify When Run** off. Tap **Next**.` },
-    { icon: "✅", text: "Tap **NoteGoat**. Tap **Done**." },
-    { icon: "⏰", text: `Do steps 3 to 5 again, with **${atHalf}**.` },
-    { icon: "⏰", text: `Do steps 3 to 5 again, with **${atNext}**.` },
-    { icon: "💬", text: "Tap **+**. Tap **Message**. Tap **Message Contains**. Type **STOP**. Tap **Done**." },
-    { icon: "💬", text: "Tap **Run Immediately**. Turn **Notify When Run** off. Tap **Next**. Tap **NoteGoat**. If you see **Shortcut Input**, tap it. Tap **Done**." },
+    { icon: "📱", text: "Open NoteGoat in **Safari** on the iPhone. Do not use Chrome. Chrome on the iPhone only saves the file. Tap **Add the shortcut**." },
+    { icon: "⬇️", text: "Tap **Open in Shortcuts**. Tap **Add Shortcut**." },
+    { icon: "🔑", text: "When Shortcuts asks for the Device code, tap **Copy code** and paste it. You do this once per Device. Adding another shortcut does not break an earlier one." },
+    { icon: "⏰", text: `Open **Shortcuts**. Tap **Automation**. Tap **+**. Tap **Time of Day**. Set **${atSend}**. Tap **Daily**. Tap **Run Shortcut**. Pick **NoteGoat**.` },
+    { icon: "⏰", text: "Tap the **Run Shortcut** menu at the top. Choose the one that runs without asking. The back arrow at the top right saves." },
+    { icon: "⏰", text: `For **${atHalf}**, make another automation the same way and pick **NoteGoat** again.` },
+    { icon: "⏰", text: `For **${atNext}**, make another automation the same way and pick **NoteGoat** again.` },
+    { icon: "💬", text: "Tap **+**. Tap **Message**. Tap **Message Contains**. Type **STOP**. Tap **Run Shortcut**. Pick **NoteGoat**." },
+    { icon: "💬", text: "Tap the **Run Shortcut** menu at the top. The back arrow at the top right saves." },
     { icon: "✅", text: "Come back here and tap **Test**." },
+    { icon: "✅", text: "If you set this up before, delete any old automation that runs a different NoteGoat – … shortcut." },
   ];
 }
 
@@ -76,39 +77,50 @@ export function phoneStepsForClocks(clocks: { hour: number; minute: number }[]):
   if (!clocks.length) return [];
   const first = clockWords(clocks[0].hour, clocks[0].minute);
   const steps: SetupStep[] = [
-    step(["Tap **Add to this Device**."]),
-    step(["Tap **Add Shortcut**."]),
+    step([
+      "Open NoteGoat in **Safari** on the iPhone.",
+      "Do not use Chrome. Chrome on the iPhone only saves the file.",
+      "Tap **Add the shortcut**.",
+    ]),
+    step(["Tap **Open in Shortcuts**.", "Tap **Add Shortcut**."]),
+    step([
+      "When Shortcuts asks for the Device code, tap **Copy code** and paste it.",
+      "You do this once per Device.",
+      "Every shortcut on this Device uses the same code.",
+      "Adding another shortcut does not break an earlier one.",
+    ]),
     step([
       "Open **Shortcuts**.",
       "Tap **Automation**.",
       "Tap **+**.",
       "Tap **Time of Day**.",
       `Set **${first}**.`,
-      "Tap **Every Day**.",
-      "Tap **Run Immediately**.",
-      "Turn **Notify When Run** off.",
-      "Tap **Next**.",
-      "Tap **NoteGoat**.",
-      "Tap **Done**.",
+      "Tap **Daily**.",
+      "Tap **Run Shortcut**.",
+      "Pick **NoteGoat**.",
+      "Tap the **Run Shortcut** menu at the top.",
+      "Choose the one that runs without asking.",
+      "The back arrow at the top right saves.",
     ]),
   ];
   clocks.slice(1).forEach((clock) => {
     const time = clockWords(clock.hour, clock.minute);
-    steps.push(step([`Same as step 3, but set **${time}**.`]));
+    steps.push(step([
+      `For **${time}**, make another automation the same way and pick **NoteGoat** again.`,
+      "Or open this automation, tap **Search** at the bottom, type Run Shortcut, and pick **NoteGoat**.",
+    ]));
   });
+  steps.push(step(["If you set this up before, delete any old automation that runs a different NoteGoat – … shortcut."]));
   steps.push(
     step([
       "Tap **+**.",
       "Tap **Message**.",
       "Tap **Message Contains**.",
       "Type **STOP**.",
-      "Tap **Done**.",
-      "Tap **Run Immediately**.",
-      "Turn **Notify When Run** off.",
-      "Tap **Next**.",
-      "Tap **NoteGoat**.",
-      "If you see **Shortcut Input**, tap it.",
-      "Tap **Done**.",
+      "Tap **Run Shortcut**.",
+      "Pick **NoteGoat**.",
+      "Tap the **Run Shortcut** menu at the top.",
+      "The back arrow at the top right saves.",
     ]),
   );
   steps.push(step(["Tap **Test**."]));
@@ -132,10 +144,11 @@ export function macSetupSteps(clocks: { hour: number; minute: number }[]): Setup
       "Click **Time of Day**.",
       `Set **${first}**.`,
       "Click **Daily**.",
+      "Click **Run Shortcut**.",
+      "Click **NoteGoat**.",
       "Click **Run Immediately**.",
       "Turn **Notify When Run** off.",
       "Click **Next**.",
-      "Click **NoteGoat**.",
       "Click **Done**.",
     ]),
   ];
@@ -157,18 +170,31 @@ export function deviceSetupSteps(platform: SetupPlatform, clocks: { hour: number
 }
 
 /**
- * Steps for one shortcut only. One action per line, in the words the Device shows.
+ * Steps for the one NoteGoat shortcut. One action per line, in the words the Device shows.
  * Apple will not let a website create the Time of Day automation, so this is that one automation.
  */
-export function oneShortcutLines(platform: SetupPlatform, name: string, time: string): string[] {
-  const press = platform === "mac" ? "Click" : "Tap";
-  const day = platform === "mac" ? "Daily" : "Every Day";
+export function oneShortcutLines(platform: SetupPlatform, time: string): string[] {
+  if (platform === "mac") {
+    return [
+      "Open **Shortcuts**. Click **Automation**.",
+      "Click **+**. Click **Time of Day**.",
+      `Set **${time}**. Click **Daily**.`,
+      "Click **Run Shortcut**. Click **NoteGoat**.",
+      "Click **Run Immediately**. Turn **Notify When Run** off.",
+      "Click **Done**.",
+      "If you set this up before, delete any old automation that runs a different NoteGoat – … shortcut.",
+    ];
+  }
   return [
-    `Open **Shortcuts**. ${press} **Automation**.`,
-    `${press} **+**. ${press} **Time of Day**.`,
-    `Set **${time}**. ${press} **${day}**.`,
-    `${press} **Run Immediately**. Turn **Notify When Run** off.`,
-    `${press} **Next**. ${press} **"${name}"**. ${press} **Done**.`,
+    "Open **Shortcuts**. Tap **Automation**.",
+    "Tap **+**. Tap **Time of Day**.",
+    `Set **${time}**. Tap **Daily**.`,
+    "Tap **Run Shortcut**. Pick **NoteGoat**.",
+    "Tap the **Run Shortcut** menu at the top. Choose the one that runs without asking.",
+    "The back arrow at the top right saves.",
+    "Birthdays use this same shortcut. For another time, make another automation and pick **NoteGoat** again.",
+    "Or open this automation, tap **Search** at the bottom, type Run Shortcut, and pick **NoteGoat**.",
+    "If you set this up before, delete any old automation that runs a different NoteGoat – … shortcut.",
   ];
 }
 
@@ -177,22 +203,21 @@ export function oneShortcutLines(platform: SetupPlatform, name: string, time: st
  * A Mac may not offer Message. These lines name the trigger, so + is not left alone.
  */
 export function stopCatcherLines(platform: SetupPlatform): string[] {
-  const press = platform === "mac" ? "Click" : "Tap";
   if (platform === "mac") {
     return [
       "Open **Shortcuts**. Click **Automation**.",
       "Click **+**. If you see **Message**, click it and set **Message Contains** to **STOP**.",
       "If you do not see **Message**, skip this. A Mac may not have it.",
-      "Click **Run Immediately**. Turn **Notify When Run** off.",
-      "Click **Next**. Click **NoteGoat**. Click **Done**.",
+      "Click **Run Shortcut**. Click **NoteGoat**.",
+      "Click **Run Immediately**. Turn **Notify When Run** off. Click **Done**.",
     ];
   }
   return [
     "Open **Shortcuts**. Tap **Automation**.",
     "Tap **+**. Tap **Message**. Tap **Message Contains**.",
-    "Type **STOP**. Tap **Done**.",
-    "Tap **Run Immediately**. Turn **Notify When Run** off.",
-    "Tap **Next**. Tap **NoteGoat**. Tap **Done**.",
+    "Type **STOP**.",
+    "Tap **Run Shortcut**. Pick **NoteGoat**.",
+    "Tap the **Run Shortcut** menu at the top. The back arrow at the top right saves.",
   ];
 }
 

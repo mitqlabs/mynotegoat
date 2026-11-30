@@ -58,26 +58,18 @@ assert.equal(many.length, 3, "never more than 3 time automations");
 
 const built = phoneStepsForClocks(clocks);
 const steps = built.map((step) => step.text.replace(/\*\*/g, ""));
-assert.equal(steps[0], "Tap Add to this Device.");
-assert.equal(steps[1], "Tap Add Shortcut.");
-assert.deepEqual(built[2].lines, [
-  "Open **Shortcuts**.",
-  "Tap **Automation**.",
-  "Tap **+**.",
-  "Tap **Time of Day**.",
-  "Set **8:00 AM**.",
-  "Tap **Every Day**.",
-  "Tap **Run Immediately**.",
-  "Turn **Notify When Run** off.",
-  "Tap **Next**.",
-  "Tap **NoteGoat**.",
-  "Tap **Done**.",
-]);
-assert.equal(steps[3], "Same as step 3, but set 9:00 AM.");
-assert.equal(steps[4], "Same as step 3, but set 10:00 AM.");
-assert.ok(built[5].lines?.includes("Type **STOP**."));
-assert.equal(steps[6], "Tap Test.");
-assert.equal(steps.length, 7);
+assert.ok(steps[0].includes("Safari"));
+assert.ok(steps[1].includes("Add Shortcut"));
+assert.ok(steps[2].includes("Copy code"));
+assert.ok(built[3].lines?.includes("Set **8:00 AM**."));
+assert.ok(built[3].lines?.includes("Pick **NoteGoat**."));
+assert.ok(built[3].lines?.includes("Tap the **Run Shortcut** menu at the top."));
+assert.equal(steps[4], "For 9:00 AM, make another automation the same way and pick NoteGoat again. Or open this automation, tap Search at the bottom, type Run Shortcut, and pick NoteGoat.");
+assert.equal(steps[5], "For 10:00 AM, make another automation the same way and pick NoteGoat again. Or open this automation, tap Search at the bottom, type Run Shortcut, and pick NoteGoat.");
+assert.ok(steps[6].includes("NoteGoat –"));
+assert.ok(built[7].lines?.includes("Type **STOP**."));
+assert.equal(steps[8], "Tap Test.");
+assert.equal(steps.length, 9);
 assert.equal(steps.some((step) => step.includes("8:30")), false);
 
 assert.equal(readSetupPlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", 0), "iphone");

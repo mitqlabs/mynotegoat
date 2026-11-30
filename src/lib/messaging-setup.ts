@@ -5,7 +5,6 @@
  */
 import type { MessagingSetupState } from "@/lib/sms-reminders";
 import type { TextRule } from "@/lib/sms-reminders";
-import { shortcutName } from "@/lib/text-rules";
 
 export type MessagingPlatform = "iphone" | "mac";
 
@@ -63,12 +62,11 @@ export function orderedRuleIds(rules: TextRule[], picked: string[]): string[] {
     .map((rule) => rule.id);
 }
 
-/** The shortcut the test runs. The office's own name, or the shared NoteGoat shortcut. */
+/** The one shortcut the test runs. Every text uses this name. */
 export function testShortcutName(rules: TextRule[], ruleIds: string[]): string {
-  const id = orderedRuleIds(rules, ruleIds)[0];
-  const rule = rules.find((item) => item.id === id);
-  if (!rule) return "NoteGoat";
-  return rule.shortcutName || shortcutName(rule);
+  void rules;
+  void ruleIds;
+  return "NoteGoat";
 }
 
 /** Opens that shortcut on this Device. It does not send a text by itself. */
@@ -142,48 +140,71 @@ export function shortcutsAppLines(platform: MessagingPlatform): string[] {
   ];
 }
 
-/** What the Device shows after Get the NoteGoat shortcut opens Shortcuts. */
+/** What the Device shows after Add the shortcut opens Shortcuts. */
 export function shortcutFollowLines(platform: MessagingPlatform): string[] {
-  const word = press(platform);
-  const lines = [`${word} **Add Shortcut**. Paste the code if Shortcuts asks.`];
-  if (platform === "mac") lines.push("If it does not open, click **Download shortcut**.");
-  return lines;
-}
-
-/**
- * One automation for one shortcut. Ends at Done.
- * On this Automation-tab path (iOS 18 through iOS 26), Run Immediately is what
- * lets Time of Day run while the Device is locked. Allow Running When Locked
- * is not a button on that screen.
- */
-export function automationGuideLines(platform: MessagingPlatform, name: string, time: string): string[] {
-  const word = press(platform);
-  const day = platform === "mac" ? "Daily" : "Every Day";
+  if (platform === "mac") {
+    return ["Click **Add Shortcut**. Paste the code if Shortcuts asks.", "If it does not open, click **Download shortcut**."];
+  }
   return [
-    `Open **Shortcuts**. ${word} **Automation**.`,
-    `${word} **+**. ${word} **Time of Day**.`,
-    `Set **${time}**. ${word} **${day}**.`,
-    `${word} **Run Immediately**. Turn **Notify When Run** off.`,
-    `${word} **Next**. ${word} **"${name}"**. ${word} **Done**.`,
+    "Stay in **Safari**. Chrome on the iPhone only saves the file.",
+    "Tap **Open in Shortcuts**. Tap **Add Shortcut**.",
+    "When Shortcuts asks for the Device code, tap **Copy code** and paste it. You do this once per Device.",
+    "Every shortcut on this Device uses the same code. Adding another shortcut does not break an earlier one.",
+    "If the play button asks you to choose a value, that box is the Device code. Paste it. The back arrow at the top right saves.",
   ];
 }
 
 /**
- * Current iOS, when Shortcuts has no Automation tab.
- * Apple's guide: Edit, Automation, Time of Day, then Privacy, Allow Running When Locked.
- * That switch is what lets the automation run while the Device is locked.
+ * One daily automation that runs the shortcut named NoteGoat.
+ * On iOS 26 the run behavior is the Run Shortcut menu at the top of the editor.
+ */
+export function automationGuideLines(platform: MessagingPlatform, name: string, time: string): string[] {
+  void name;
+  if (platform === "mac") {
+    return [
+      "Open **Shortcuts**. Click **Automation**.",
+      "Click **+**. Click **Time of Day**.",
+      `Set **${time}**. Click **Daily**.`,
+      "Click **Run Shortcut**. Click **NoteGoat**.",
+      "Click **Run Immediately**. Turn **Notify When Run** off.",
+      "Click **Done**.",
+      "If you set this up before, delete any old automation that runs a different NoteGoat – … shortcut.",
+    ];
+  }
+  return [
+    "Open **Shortcuts**. Tap **Automation**.",
+    "Tap **+**. Tap **Time of Day**.",
+    `Set **${time}**. Tap **Daily**.`,
+    "Tap **Run Shortcut**. Pick **NoteGoat**.",
+    "Tap the **Run Shortcut** menu at the top. Choose the one that runs without asking.",
+    "The back arrow at the top right saves.",
+    "Birthdays use this same shortcut. For another time, make another automation and pick **NoteGoat** again.",
+    "Or open this automation, tap **Search** at the bottom, type Run Shortcut, and pick **NoteGoat**.",
+    "If you set this up before, delete any old automation that runs a different NoteGoat – … shortcut.",
+  ];
+}
+
+/**
+ * When the Automation tab is not on screen. Describes the editor by what is visible.
  */
 export function automationFallbackLines(platform: MessagingPlatform, name: string, time: string): string[] {
+  void name;
   const word = press(platform);
-  const quoted = `**"${name}"**`;
+  if (platform === "mac") {
+    return [
+      "Click **NoteGoat**.",
+      `${word} **Automation**.`,
+      `${word} **Time of Day**.`,
+      `Set **${time}**.`,
+      "Click **Run Shortcut**. Click **NoteGoat**.",
+    ];
+  }
   return [
-    `${word} ${quoted}.`,
-    `${word} **Edit**.`,
-    `${word} **Automation**.`,
-    `${word} **Time of Day**.`,
-    `Set **${time}**.`,
-    `${word} **Privacy**.`,
-    "Turn **Allow Running When Locked** on.",
+    "Tap the back arrow at the top right.",
+    "Tap **Automation**. Tap **+**. Tap **Time of Day**.",
+    `Set **${time}**. Tap **Daily**.`,
+    "Tap **Run Shortcut**. Pick **NoteGoat**.",
+    "Tap the **Run Shortcut** menu at the top. Choose the one that runs without asking.",
   ];
 }
 

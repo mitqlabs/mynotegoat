@@ -157,7 +157,9 @@ acts = []
 for a in p["WFWorkflowActions"]:
     params = a.get("WFWorkflowActionParameters", {})
     ident = a["WFWorkflowActionIdentifier"]
-    acts.append({"id": ident.split("is.workflow.actions.", 1)[-1], "key": params.get("WFDictionaryKey"), "url": params.get("WFURL"), "show": params.get("ShowWhenRun"), "cond": params.get("WFCondition"), "cmp": params.get("WFConditionalActionString"), "count": params.get("WFRepeatCount"), "delay": params.get("WFDelayTime")})
+    row = ((params.get("WFConditions") or {}).get("Value") or {}).get("WFActionParameterFilterTemplates") or [{}]
+    row = row[0] if row else {}
+    acts.append({"id": ident.split("is.workflow.actions.", 1)[-1], "key": params.get("WFDictionaryKey"), "url": params.get("WFURL"), "show": params.get("ShowWhenRun"), "cond": row.get("WFCondition", params.get("WFCondition")), "cmp": row.get("WFConditionalActionString", params.get("WFConditionalActionString")), "count": params.get("WFRepeatCount"), "delay": params.get("WFDelayTime")})
 print(json.dumps({"name": p["WFWorkflowName"], "acts": acts}))
 `, `public/shortcuts/${file}`], { encoding: "utf8" });
   assert.equal(raw.status, 0, raw.stderr);

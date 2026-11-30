@@ -84,6 +84,9 @@ export function CreateShortcutSection({
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [fileUrl, setFileUrl] = useState("");
+  const [reuseAutomation, setReuseAutomation] = useState(
+    () => devices.some((row) => !row.revoked_at && row.kind === (platform === "mac" ? "mac" : "iphone")),
+  );
   if (typeof navigator !== "undefined") {
     const here = readSetupPlatform(navigator.userAgent, navigator.maxTouchPoints);
     if (here !== platform) setPlatform(here);
@@ -118,6 +121,8 @@ export function CreateShortcutSection({
     const next = editingId ? rules.map((rule) => (rule.id === editingId ? nextRule : rule)) : [...rules, nextRule];
     saveRules(next);
     setBuilt(nextRule);
+    const kindName = platform === "mac" ? "mac" : "iphone";
+    setReuseAutomation(devices.some((row) => !row.revoked_at && row.kind === kindName));
     setStep("steps");
   };
 
@@ -131,7 +136,7 @@ export function CreateShortcutSection({
   };
 
   const remove = async (rule: TextRule) => {
-    if (!(await appConfirm(`Delete ${rule.shortcutName || shortcutName(rule)}?`, { confirmLabel: "Delete", danger: true }))) return;
+    if (!(await appConfirm(`Delete ${ruleWhen(rule)}?`, { confirmLabel: "Delete", danger: true }))) return;
     saveRules(rules.filter((item) => item.id !== rule.id));
     if (built?.id === rule.id) setBuilt(null);
   };
@@ -184,11 +189,10 @@ export function CreateShortcutSection({
         headers: { Authorization: `Bearer ${session.session?.access_token ?? ""}`, "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-    const name = built.shortcutName || shortcutName(built);
-    let response = await post({ deviceId: device.id, ruleId: built.id, name, token });
+    let response = await post(token ? { deviceId: device.id, token } : { deviceId: device.id });
     if (response.status === 409) {
       token = generateDeviceToken();
-      response = await post({ deviceId: device.id, ruleId: built.id, name, token });
+      response = await post({ deviceId: device.id, token });
     }
     const payload = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string };
     setBusy(false);
@@ -205,7 +209,7 @@ export function CreateShortcutSection({
   };
 
   const showing = built ?? (forcedStep === "steps" || forcedStep === "device" ? rules[0] : null);
-  const lines = showing ? oneShortcutLines(platform, showing.shortcutName || shortcutName(showing), clockWords(showing.hour)) : [];
+  const lines = showing ? oneShortcutLines(platform, clockWords(showing.hour)) : [];
 
   let body: ReactNode = null;
   if (step === "template") {
@@ -277,7 +281,8 @@ export function CreateShortcutSection({
   } else if (step === "steps" && showing) {
     body = (
       <div className="grid gap-4" data-testid="shortcut-steps">
-        <p className="text-lg font-semibold text-[var(--text-main)]">This button adds the NoteGoat shortcut for you. The only part you do by hand is one automation.</p>
+        <p className="text-lg font-semibold text-[var(--text-main)]">Open NoteGoat in Safari on the iPhone. Do not use Chrome. Chrome on the iPhone only saves the file.</p>
+        <p className="text-lg font-semibold text-[var(--text-main)]">When Shortcuts asks for the Device code, tap Copy code and paste it. You do this once per Device. Every shortcut on this Device uses the same code. Adding another shortcut does not break an earlier one.</p>
         <button className={primary} data-testid="add-shortcut-device" disabled={busy} onClick={() => void addToThisDevice()} type="button">
           {busy ? "Opening…" : "Add the shortcut"}
         </button>
@@ -295,29 +300,39 @@ export function CreateShortcutSection({
             </button>
           </div>
         ) : null}
-        <p className="text-2xl font-bold text-[var(--text-main)]">One daily automation</p>
-        <ol className="grid gap-4">
-          {lines.map((line, index) => (
-            <li className="flex items-start gap-3" data-testid="shortcut-step" key={line}>
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 border-[var(--brand-accent)] text-base font-bold text-[var(--text-main)]">{index + 1}</span>
-              <p className="pt-1 text-base font-semibold leading-relaxed text-[var(--text-main)]">
-                <StepWords text={line} />
-              </p>
-            </li>
-          ))}
-        </ol>
-        <div className="grid gap-3">
-          <h3 className="text-lg font-bold text-[var(--text-main)]">Optional: auto-handle STOP replies</h3>
-          <ol className="grid gap-3">
-            {stopCatcherLines(platform).map((line) => (
-              <li className="text-base font-semibold text-[var(--text-main)]" key={line}>
-                <StepWords text={line} />
-              </li>
-            ))}
-          </ol>
-        </div>
+        {reuseAutomation ? (
+          <p className="text-lg font-semibold leading-relaxed text-[var(--text-main)]" data-testid="existing-automation-note">
+            {platform === "mac"
+              ? "Already have a NoteGoat automation? Don't make a new one. Open Shortcuts > Automation, click your NoteGoat automation, click Search at the bottom, type Run Shortcut, add it, and pick NoteGoat."
+              : "Already have a NoteGoat automation? Don't make a new one. Open Shortcuts > Automation, tap your NoteGoat automation, tap Search at the bottom, type Run Shortcut, add it, and pick NoteGoat."}
+          </p>
+        ) : (
+          <>
+            <p className="text-2xl font-bold text-[var(--text-main)]">One daily automation</p>
+            <ol className="grid gap-4">
+              {lines.map((line, index) => (
+                <li className="flex items-start gap-3" data-testid="shortcut-step" key={line}>
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border-2 border-[var(--brand-accent)] text-base font-bold text-[var(--text-main)]">{index + 1}</span>
+                  <p className="pt-1 text-base font-semibold leading-relaxed text-[var(--text-main)]">
+                    <StepWords text={line} />
+                  </p>
+                </li>
+              ))}
+            </ol>
+            <div className="grid gap-3">
+              <h3 className="text-lg font-bold text-[var(--text-main)]">Optional: auto-handle STOP replies</h3>
+              <ol className="grid gap-3">
+                {stopCatcherLines(platform).map((line) => (
+                  <li className="text-base font-semibold text-[var(--text-main)]" key={line}>
+                    <StepWords text={line} />
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </>
+        )}
         {platform === "mac" && fileUrl ? (
-          <a className="text-lg font-bold text-[var(--brand-primary)] underline" download={`${(showing.shortcutName || "NoteGoat").replace(/[^\w –-]+/g, "")}.shortcut`} href={fileUrl}>
+          <a className="text-lg font-bold text-[var(--brand-primary)] underline" download="NoteGoat.shortcut" href={fileUrl}>
             Download shortcut
           </a>
         ) : null}
@@ -336,7 +351,7 @@ export function CreateShortcutSection({
               <li className="grid gap-2 px-4 py-4" data-testid="shortcut-row" key={rule.id}>
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-lg font-bold text-[var(--text-main)]">{rule.shortcutName || shortcutName(rule)}</p>
+                    <p className="text-lg font-bold text-[var(--text-main)]">{ruleWhen(rule)}</p>
                     <p className="text-[var(--text-muted)]">{ruleWhen(rule)}</p>
                     <p
                       className={`font-semibold ${runs[rule.id]?.status === "error" ? "text-danger" : runs[rule.id]?.status === "ok" && rule.on ? "text-[var(--status-active)]" : "text-[var(--text-main)]"}`}

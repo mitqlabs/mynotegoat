@@ -16,6 +16,9 @@ for n in Send-Reminders Send-Reminders-Now; do
   shortcuts sign --mode anyone --input "$n.shortcut" --output "$n.signed.shortcut"
   echo "Signed: public/shortcuts/$n.signed.shortcut"
 done
-# Generic NoteGoat shortcut. The device code is an Import Question, not inside the file.
+# Generic NoteGoat shortcut. The name inside the file is NoteGoat.
+# The device code is an Import Question, not inside the file.
+# Re-sign after tools/build-shortcuts.py changes the unsigned file.
+# shortcuts sign is macOS only. The signed blob in git stays stale until this runs.
 shortcuts sign --mode anyone --input NoteGoat.unsigned.shortcut --output NoteGoat.shortcut
 echo "Signed: public/shortcuts/NoteGoat.shortcut"

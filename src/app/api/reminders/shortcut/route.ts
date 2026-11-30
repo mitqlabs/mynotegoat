@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     if (saved) token = saved;
     else if (!isDeviceToken(token)) return NextResponse.json({ needsToken: true }, { status: 409 });
     else await saveShortcutToken(admin, device.workspace_id, device.id, token, keys.service);
-  } else if (!isDeviceToken(token)) {
+  } else if (token && !isDeviceToken(token)) {
     return NextResponse.json({ error: "Bad device code." }, { status: 400 });
   }
 

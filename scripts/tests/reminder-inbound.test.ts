@@ -25,14 +25,17 @@ assert.equal(matchPatientByName([{ id: "a", fullName: "Doe, Jane" }], "555010000
 assert.equal(stopReplyChoices([{ id: "a", fullName: "Doe, Jane" }, { id: "b", fullName: "Smith, Jane" }], "Jane Doe").length, 2);
 
 const steps = iphoneSetupSteps(8).map((step) => step.text.replace(/\*\*/g, ""));
-assert.equal(steps[0], "Tap Add to this Device.");
-assert.equal(steps[1], "Tap Add Shortcut.");
+assert.match(steps[0], /Safari/);
+assert.match(steps[1], /Add Shortcut/);
+assert.match(steps[2], /Copy code/);
 assert.match(steps[3], /8:00 AM/);
+assert.match(steps[3], /NoteGoat/);
 assert.match(steps[5], /8:30 AM/);
 assert.match(steps[6], /9:00 AM/);
 assert.match(steps[7], /Type STOP/);
 assert.match(steps[9], /tap Test/);
-assert.equal(steps.length, 10);
+assert.match(steps.join(" "), /Run Shortcut menu at the top/);
+assert.equal(steps.some((step) => /Run Immediately|Day Before/.test(step)), false);
 
 const green = setupTestReport({ stopReportAt: "2026-11-17T21:06:00Z", lastSeenAt: null, unmatched: 0, timeZone: "America/Los_Angeles", sendHour: 8 });
 assert.equal(green.ok, true);
