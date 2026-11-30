@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { macSetupSteps, phoneStepsForClocks, pickedIphoneAllowed, readSetupPlatform } from "../../src/lib/iphone-setup";
+import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, macSetupSteps, phoneStepsForClocks, pickedIphoneAllowed, readSetupPlatform } from "../../src/lib/iphone-setup";
 import { defaultSmsReminderSettings, normalizeSmsReminderSettings } from "../../src/lib/sms-reminders";
 import { automationClocks, clockWords, dueScope, legacyRules, ruleWhen, withRules } from "../../src/lib/text-rules";
 
@@ -95,6 +95,14 @@ assert.equal(readSetupPlatform(criosDesktop, 0), "mac", "old check treats that d
 assert.equal(pickedIphoneAllowed(desktopSite, 5), true, "Request Desktop Website with touch");
 assert.equal(pickedIphoneAllowed(desktopSite, 0), false, "a desktop Mac stays blocked");
 assert.equal(readSetupPlatform(androidFold, 5), "other");
+assert.equal(canImportAppleShortcut(androidFold, 5), false, "Android Chrome cannot open Shortcuts");
+assert.equal(canImportAppleShortcut(crios, 5), true);
+assert.equal(canImportAppleShortcut("Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)", 5), true);
+assert.equal(canImportAppleShortcut("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", 0), true);
+assert.equal(/\bphone\b/i.test(APPLE_SHORTCUT_DEVICE_NOTE), false);
+assert.match(APPLE_SHORTCUT_DEVICE_NOTE, /iPhone or iPad/);
+assert.match(APPLE_SHORTCUT_DEVICE_NOTE, /Mac/);
+assert.match(APPLE_SHORTCUT_DEVICE_NOTE, /Safari/);
 assert.equal(pickedIphoneAllowed(androidFold, 5), true, "a touch Device the office called an iPhone");
 assert.equal(pickedIphoneAllowed(androidFold, 0), false);
 assert.equal(pickedIphoneAllowed(windows, 0), false, "a Windows desktop stays blocked");
