@@ -47,6 +47,8 @@ for path in files:
                     "compare": row.get("WFConditionalActionString"),
                     "inputType": (row.get("WFInput") or {}).get("Type"),
                     "hasVariable": "Variable" in (row.get("WFInput") or {}),
+                    "valueType": (((row.get("WFInput") or {}).get("Variable") or {}).get("Value") or {}).get("Type"),
+                    "varName": (((row.get("WFInput") or {}).get("Variable") or {}).get("Value") or {}).get("VariableName"),
                 } for row in rows],
             })
         if ident == "is.workflow.actions.sendmessage":
@@ -66,7 +68,7 @@ print(json.dumps(out))
 assert.equal(parsed.status, 0, parsed.stderr);
 const files = JSON.parse(parsed.stdout) as Array<{
   name: string;
-  ifs: Array<{ top: boolean; serial: string; rows: Array<{ code: number; compare?: string; inputType: string; hasVariable: boolean }> }>;
+  ifs: Array<{ top: boolean; serial: string; rows: Array<{ code: number; compare?: string; inputType: string; hasVariable: boolean; valueType?: string; varName?: string }> }>;
   sends: Array<{ contentType: string; contentNames: string[]; recipientType: string; recipientName: string }>;
 }>;
 assert.equal(files.length, 2);
@@ -82,7 +84,14 @@ for (const file of files) {
     assert.ok(row.code === 4 || row.code === 100, `unexpected condition ${row.code}`);
     assert.equal(row.inputType, "Variable");
     assert.equal(row.hasVariable, true);
-    if (row.code === 4) assert.ok(row.compare, "an equals condition needs the comparison text");
+    if (row.code === 4) {
+      assert.equal(typeof row.compare, "string");
+      assert.ok(row.compare && row.compare.trim().length > 0, "an is condition needs a comparison");
+      assert.equal(row.valueType, "Variable", "is conditions use a named variable, like Reply is STOP TEST");
+      assert.ok(row.varName, "named variable");
+    }
+    if (row.compare === "yes") assert.equal(row.varName, "Send");
+    if (row.compare === "STOP TEST") assert.equal(row.varName, "Reply");
   }
   assert.equal(file.sends.length, 1);
   const send = file.sends[0];

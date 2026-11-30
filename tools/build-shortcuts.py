@@ -96,7 +96,7 @@ def build(name, query, notify_on_stop=False):
     """
     auth = [("Authorization", tstr("Bearer ", var("Token")))]
     loop, iff, rep = U(), U(), U()
-    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, text_id, phone_id = (U() for _ in range(10))
+    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, text_id, phone_id, send_id = (U() for _ in range(11))
     acts = [
         act("is.workflow.actions.gettext", UUID=tk, WFTextActionText=""),  # index 0 = import question
         act("is.workflow.actions.setvariable", WFVariableName="Token",
@@ -116,8 +116,13 @@ def build(name, query, notify_on_stop=False):
             WFInput=att(out(d_msg, "Dictionary Value"))),
         act("is.workflow.actions.getvalueforkey", UUID=d_send, WFDictionaryKey="send",
             WFInput=att(var("Queue"))),
-        # send == "yes" → there is a batch to text. Anything else: stop.
-        if_open(iff, out(d_send, "Dictionary Value"), 4, "yes"),
+        # Same shape as "Reply is STOP TEST". A raw Dictionary Value makes iOS 26
+        # drop the comparison, so the screen says "If Dictionary Value is [blank]".
+        act("is.workflow.actions.gettext", UUID=send_id,
+            WFTextActionText=tstr("", out(d_send, "Dictionary Value"))),
+        act("is.workflow.actions.setvariable", WFVariableName="Send",
+            WFInput=att(out(send_id, "Text"))),
+        if_open(iff, var("Send"), 4, "yes"),
         act("is.workflow.actions.getvalueforkey", UUID=d_items, WFDictionaryKey="items",
             WFInput=att(var("Queue"))),
         act("is.workflow.actions.repeat.each", GroupingIdentifier=rep, WFControlFlowMode=0,

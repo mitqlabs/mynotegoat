@@ -138,7 +138,8 @@ assert.doesNotMatch(readFileSync("vercel.json", "utf8"), /no-transform/);
 
 const route = readFileSync("src/app/api/reminders/shortcut/route.ts", "utf8");
 assert.match(route, /genericShortcutLinks/);
-assert.match(route, /buildShortcutLinks/);
+assert.match(route, /readSignedNoteGoatShortcut/);
+assert.doesNotMatch(route, /shortcutForTicket/);
 assert.doesNotMatch(route, /shortcuts:\/\/import-shortcut\?url=/);
 assert.doesNotMatch(readFileSync("src/lib/shortcut-import.ts", "utf8"), /shortcuts:\/\/import-shortcut/);
 const flow = readFileSync("src/components/messaging-setup-flow.tsx", "utf8");

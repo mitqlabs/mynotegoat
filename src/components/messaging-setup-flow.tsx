@@ -331,6 +331,7 @@ export function MessagingSetupFlow({
     try {
       const existing = devices.find((device) => !device.revoked_at && device.kind === platform);
       let token = "";
+      let deviceId = existing?.id ?? "";
       if (!existing) {
         token = generateDeviceToken();
         const tokenHash = await hashDeviceToken(token);
@@ -348,16 +349,19 @@ export function MessagingSetupFlow({
           setNote(saved.error?.message ? `Couldn't add the Device. ${saved.error.message}` : "Couldn't add the Device. Try again.");
           return;
         }
-        setDeviceCode(token);
-        setCopied(false);
+        deviceId = saved.data[0].id;
         onChanged?.();
       }
       const response = await fetch("/api/reminders/shortcut", {
         method: "POST",
         headers: { Authorization: `Bearer ${await sessionToken()}`, "Content-Type": "application/json" },
-        body: JSON.stringify(token ? { token } : {}),
+        body: JSON.stringify(token ? { deviceId, token } : { deviceId }),
       });
-      const body = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string };
+      const body = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string; deviceCode?: string | null };
+      if (body.deviceCode) {
+        setDeviceCode(body.deviceCode);
+        setCopied(false);
+      }
       if (body.fileUrl) setFileUrl(body.fileUrl);
       if (!response.ok || !body.importUrl) {
         setNote(body.error || `Couldn't open the shortcut (${response.status}). Try again.`);
@@ -419,7 +423,11 @@ export function MessagingSetupFlow({
         headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
         body: JSON.stringify(token ? { deviceId: device.id, token } : { deviceId: device.id }),
       });
-      const payload = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { importUrl?: string; fileUrl?: string; error?: string; deviceCode?: string | null };
+      if (payload.deviceCode) {
+        setDeviceCode(payload.deviceCode);
+        setCopied(false);
+      }
       if (payload.fileUrl) setFileUrl(payload.fileUrl);
       if (!response.ok || !payload.importUrl) {
         setNote(payload.error || `Couldn't open the shortcut (${response.status}). Try again.`);
