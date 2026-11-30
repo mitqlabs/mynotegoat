@@ -13,6 +13,7 @@ import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { planAutoTextMigration } from "@/lib/message-library";
 import { ensureShortcutNames, legacyRules, withRules } from "@/lib/text-rules";
 import { SmsTemplatesSection } from "@/components/sms-templates-section";
+import { ShortcutsSection } from "@/components/create-shortcut-section";
 import {
   buildReminderQueue,
   DEFAULT_OPT_OUT_TEXT,
@@ -145,7 +146,7 @@ export function TextRemindersSettingsPanel() {
   useEffect(() => {
     const setup = new URLSearchParams(window.location.search).get("setup");
     if (setup === "messaging" || setup === "redo") {
-      document.querySelector("[data-testid='section-templates']")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      document.querySelector("[data-testid='section-shortcuts']")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   }, []);
   // Deep link from Key Dates ("Text affected patients"): a closure text for
@@ -399,10 +400,16 @@ export function TextRemindersSettingsPanel() {
 
       <div data-testid="section-setup">
         <SmsTemplatesSection
-          devices={devices}
-          onChanged={() => void refresh()}
           onToggle={(next) => setSection("templates", next)}
           open={sectionOpen(settings.sections, "templates", true)}
+          settings={settings}
+        />
+        <ShortcutsSection
+          devices={devices}
+          messages={smsTemplates}
+          onChanged={() => void refresh()}
+          onToggle={(next) => setSection("shortcuts", next)}
+          open={sectionOpen(settings.sections, "shortcuts", true)}
           settings={settings}
           update={update}
           workspaceId={workspaceId}

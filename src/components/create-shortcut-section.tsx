@@ -5,12 +5,15 @@
  * One button opens the signed shortcut. The saved Device code sits beside it.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CollapsibleSection } from "@/components/collapsible-section";
+import { appConfirm } from "@/components/app-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, readSetupPlatform } from "@/lib/iphone-setup";
-import { ruleWhen } from "@/lib/text-rules";
-import type { TextRule } from "@/lib/sms-reminders";
+import { legacyRules, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
+import type { SmsTemplate } from "@/lib/sms-template-core";
+import type { SmsReminderSettings, TextRule, TextWhenKind } from "@/lib/sms-reminders";
 
 /** Signed NoteGoat shortcut. Safari on iPhone, Shortcuts on a Mac. */
 export const SIGNED_SHORTCUT_HREF = "/api/shortcuts/NoteGoat.shortcut";
@@ -192,6 +195,7 @@ export function AutomationHint({ hasDevice, startOpen = false }: { hasDevice: bo
 }
 
 export function ShortcutAddRow({
+  templateName,
   rule,
   code,
   ready,
@@ -199,8 +203,10 @@ export function ShortcutAddRow({
   onOpen,
   onNewCode,
   onCopy,
+  onDelete,
   copied,
 }: {
+  templateName: string;
   rule: TextRule;
   code: string;
   ready: boolean;
@@ -208,11 +214,16 @@ export function ShortcutAddRow({
   onOpen: () => void;
   onNewCode: () => void;
   onCopy: () => void;
+  onDelete: () => void;
   copied: boolean;
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-3" data-testid="shortcut-row">
-      <span className="text-lg font-bold text-[var(--text-main)]">{ruleWhen(rule)}</span>
+    <div className="grid gap-2 border-b border-[var(--line-soft)] pb-3" data-testid="shortcut-row">
+      <p className="text-lg font-bold text-[var(--text-main)]" data-testid="shortcut-template">
+        {templateName}
+      </p>
+      <p className="text-lg font-bold text-[var(--text-main)]">{ruleWhen(rule)}</p>
+      <div className="flex flex-wrap items-center gap-3">
       <button className={addButton} data-testid="add-to-device" disabled={busy} onClick={onOpen} type="button">
         Add to iPhone/iMac
       </button>
@@ -230,6 +241,191 @@ export function ShortcutAddRow({
           {busy ? "Saving…" : "Get a new code"}
         </button>
       ) : null}
+      <button className="text-base font-semibold text-[var(--text-main)]" onClick={onDelete} type="button">
+        Delete
+      </button>
+      </div>
     </div>
+  );
+}
+
+const WHEN: { kind: TextWhenKind; label: string }[] = [
+  { kind: "day-before", label: "Day before the visit" },
+  { kind: "birthday", label: "Birthdays" },
+  { kind: "open-day", label: "Days the office is open" },
+  { kind: "hours-before", label: "24 hours before the visit" },
+];
+
+const HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+
+function hourChoice(hour: number): string {
+  const shown = hour % 12 === 0 ? 12 : hour % 12;
+  return `${shown} ${hour >= 12 ? "PM" : "AM"}`;
+}
+
+const choiceButton = "rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-4 py-3 text-left text-lg font-bold text-[var(--text-main)]";
+const field = "h-[42px] rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 text-base font-semibold text-[var(--text-main)]";
+
+export function ShortcutsSection({
+  settings,
+  update,
+  messages,
+  devices = [],
+  workspaceId = "",
+  onChanged,
+  open,
+  onToggle,
+  savedCode,
+  howOpen = false,
+  forcedStep,
+}: {
+  settings: SmsReminderSettings;
+  update: (patch: Partial<SmsReminderSettings>) => void;
+  messages: SmsTemplate[];
+  devices?: { id: string; kind: string | null; revoked_at: string | null }[];
+  workspaceId?: string;
+  onChanged?: () => void;
+  open: boolean;
+  onToggle: (next: boolean) => void;
+  savedCode?: string | null;
+  howOpen?: boolean;
+  /** Screenshot harness. */
+  forcedStep?: "list" | "template" | "when";
+}) {
+  const saved = messages.filter((message) => !message.deleted);
+  const rules = settings.rules ?? legacyRules(settings);
+  const [step, setStep] = useState<"list" | "template" | "when">(forcedStep ?? "list");
+  const [templateId, setTemplateId] = useState(forcedStep === "when" ? (saved[0]?.id ?? "") : "");
+  const [kind, setKind] = useState<TextWhenKind>("day-before");
+  const [hour, setHour] = useState(8);
+  const [copied, setCopied] = useState(false);
+  const copiedTimer = useRef<number | null>(null);
+  const code = useSavedDeviceCode({ devices, workspaceId, savedCode, onChanged });
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
+    };
+  }, []);
+
+  const saveRules = (next: TextRule[]) => update(withRules(settings, next));
+
+  const begin = () => {
+    if (saved.length === 0) {
+      window.dispatchEvent(new Event("notegoat:new-text-template"));
+      document.querySelector("[data-testid='section-templates']")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    setTemplateId("");
+    setStep("template");
+  };
+
+  const create = () => {
+    if (!templateId) return;
+    const nextRule: TextRule = { id: newRuleId(), templateId, on: true, kind, hour };
+    nextRule.shortcutName = shortcutName(nextRule);
+    saveRules([...rules, nextRule]);
+    setStep("list");
+  };
+
+  const remove = async (rule: TextRule) => {
+    if (!(await appConfirm("Delete this shortcut?", { confirmLabel: "Delete", danger: true }))) return;
+    saveRules(rules.filter((item) => item.id !== rule.id));
+  };
+
+  const copyCode = () => {
+    if (!code.code) return;
+    void navigator.clipboard?.writeText(code.code).then(() => {
+      setCopied(true);
+      if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
+      copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+    });
+  };
+
+  const nameOf = (id: string) => saved.find((message) => message.id === id)?.name ?? "Template";
+
+  let body = null;
+  if (step === "template") {
+    body = (
+      <div className="grid gap-3" data-testid="shortcut-choose">
+        {saved.map((message) => (
+          <button
+            className={choiceButton}
+            key={message.id}
+            onClick={() => {
+              setTemplateId(message.id);
+              setKind(/birthday/i.test(message.name) ? "birthday" : "day-before");
+              setHour(8);
+              setStep("when");
+            }}
+            type="button"
+          >
+            {message.name}
+          </button>
+        ))}
+        <button className="text-base font-semibold text-[var(--text-main)]" onClick={() => setStep("list")} type="button">
+          Back
+        </button>
+      </div>
+    );
+  } else if (step === "when") {
+    body = (
+      <div className="grid gap-3" data-testid="shortcut-when">
+        <p className="text-lg font-bold text-[var(--text-main)]">{nameOf(templateId)}</p>
+        <select aria-label="Send when" className={field} onChange={(event) => setKind(event.target.value as TextWhenKind)} value={kind}>
+          {WHEN.map((choice) => (
+            <option key={choice.kind} value={choice.kind}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Time" className={field} onChange={(event) => setHour(Number(event.target.value))} value={hour}>
+          {HOURS.map((value) => (
+            <option key={value} value={value}>
+              {hourChoice(value)}
+            </option>
+          ))}
+        </select>
+        <button className={addButton} data-testid="create-shortcut" disabled={!templateId} onClick={create} type="button">
+          Create Shortcut
+        </button>
+        <button className="text-base font-semibold text-[var(--text-main)]" onClick={() => setStep("template")} type="button">
+          Back
+        </button>
+      </div>
+    );
+  } else {
+    body = (
+      <div className="grid gap-3" data-testid="shortcut-list">
+        {rules.map((rule) => (
+          <ShortcutAddRow
+            busy={code.busy}
+            code={code.code}
+            copied={copied}
+            key={rule.id}
+            onCopy={copyCode}
+            onDelete={() => void remove(rule)}
+            onNewCode={() => void code.getNewCode()}
+            onOpen={code.openShortcut}
+            ready={code.ready}
+            rule={rule}
+            templateName={nameOf(rule.templateId)}
+          />
+        ))}
+        <button className={`${addButton} justify-center`} data-testid="create-shortcut-start" onClick={begin} type="button">
+          Create Shortcut
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <CollapsibleSection onToggle={onToggle} open={open} testId="section-shortcuts" title="Shortcuts">
+      <div className="grid gap-3">
+        <AutomationHint hasDevice={code.hasDevice} startOpen={howOpen} />
+        {body}
+        {code.note ? <p className="font-semibold text-[var(--text-main)]">{code.note}</p> : null}
+      </div>
+    </CollapsibleSection>
   );
 }
