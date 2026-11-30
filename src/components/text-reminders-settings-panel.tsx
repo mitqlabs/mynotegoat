@@ -11,10 +11,8 @@ import { useSmsTemplates } from "@/hooks/use-sms-templates";
 import { markLocalWrite, notifyChange } from "@/lib/local-sync";
 import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { planAutoTextMigration } from "@/lib/message-library";
-import { ensureShortcutNames, legacyRules, normalizeShortcutRuns, SHORTCUT_RUNS_KEY, withRules, type ShortcutRun } from "@/lib/text-rules";
+import { ensureShortcutNames, legacyRules, withRules } from "@/lib/text-rules";
 import { SmsTemplatesSection } from "@/components/sms-templates-section";
-import { CreateShortcutSection } from "@/components/create-shortcut-section";
-import { MessagingSetupEntry, MessagingSetupFlow, messagingSetupComplete } from "@/components/messaging-setup-flow";
 import {
   buildReminderQueue,
   DEFAULT_OPT_OUT_TEXT,
@@ -108,8 +106,6 @@ export function TextRemindersSettingsPanel() {
   const [optOuts, setOptOuts] = useState<OptOutRow[]>([]);
   const [optOutQuery, setOptOutQuery] = useState("");
   const [birthdayLog, setBirthdayLog] = useState<BirthdayLogRow[]>([]);
-  const [runs, setRuns] = useState<Record<string, ShortcutRun>>({});
-  const [messagingFlow, setMessagingFlow] = useState<{ redo: boolean } | null>(null);
   const { ask, confirmDialog } = useSimpleConfirm();
 
   const update = (patch: Partial<SmsReminderSettings>) => {
@@ -148,7 +144,9 @@ export function TextRemindersSettingsPanel() {
   const workspaceId = typeof window === "undefined" ? "" : getActiveWorkspaceIdSync();
   useEffect(() => {
     const setup = new URLSearchParams(window.location.search).get("setup");
-    if (setup === "messaging" || setup === "redo") setMessagingFlow({ redo: setup === "redo" });
+    if (setup === "messaging" || setup === "redo") {
+      document.querySelector("[data-testid='section-templates']")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }, []);
   // Deep link from Key Dates ("Text affected patients"): a closure text for
   // that date / time window. No patient data travels in the URL.
@@ -219,8 +217,6 @@ export function TextRemindersSettingsPanel() {
         };
       }),
     );
-    const { data: runRow } = await client.from("workspace_kv").select("value").eq("workspace_id", workspaceId).eq("key", SHORTCUT_RUNS_KEY).maybeSingle();
-    setRuns(normalizeShortcutRuns(runRow?.value));
   }, [workspaceId]);
 
   const reEnable = async (row: OptOutRow) => {
@@ -397,51 +393,16 @@ export function TextRemindersSettingsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [history, settings, runDays, scheduleAppointments, devices, hasIphone]);
 
-  const closeMessagingFlow = () => {
-    setMessagingFlow(null);
-    const url = new URL(window.location.href);
-    url.searchParams.delete("setup");
-    window.history.replaceState(window.history.state, "", url.toString());
-  };
-
-  if (messagingFlow) {
-    return (
-      <div className="w-full min-w-0 max-w-full" data-testid="text-reminders-panel">
-        <MessagingSetupFlow
-          devices={devices}
-          initialRedo={messagingFlow.redo}
-          messages={smsTemplates}
-          onChanged={() => void refresh()}
-          onClose={closeMessagingFlow}
-          settings={settings}
-          update={update}
-          workspaceId={workspaceId}
-        />
-      </div>
-    );
-  }
-
   return (
     <div className="w-full min-w-0 max-w-full space-y-5" data-testid="text-reminders-panel">
       <AutomationWarning hasIphone={hasIphone} settings={settings} warning={missedAutoRuns} />
 
       <div data-testid="section-setup">
-        <MessagingSetupEntry
-          complete={messagingSetupComplete(settings.messagingSetup, devices)}
-          onStart={(redo) => setMessagingFlow({ redo })}
-        />
         <SmsTemplatesSection
+          devices={devices}
+          onChanged={() => void refresh()}
           onToggle={(next) => setSection("templates", next)}
           open={sectionOpen(settings.sections, "templates", true)}
-          settings={settings}
-        />
-        <CreateShortcutSection
-          devices={devices}
-          messages={smsTemplates}
-          onChanged={() => void refresh()}
-          onToggle={(next) => setSection("shortcuts", next)}
-          open={sectionOpen(settings.sections, "shortcuts", true)}
-          runs={runs}
           settings={settings}
           update={update}
           workspaceId={workspaceId}
@@ -621,7 +582,7 @@ export function TextRemindersSettingsPanel() {
         title="Device setup (Shortcuts app)"
       >
         <div className="space-y-3" data-testid="iphone-steps">
-          <p>Use the steps at the top of this page. One shortcut, named <b>NoteGoat</b>, sends the texts and catches STOP.</p>
+          <p>On each template, use Add to iPhone/iMac. One shortcut, named <b>NoteGoat</b>, sends the texts.</p>
         </div>
       </SetupCard>
 
@@ -737,17 +698,17 @@ export function TextRemindersSettingsPanel() {
           )}
         </div>
         <p className="text-sm text-[var(--text-muted)]" data-testid="run-days-help">
-          Pick the days the phone sends texts. Each day it texts the patients who have a visit the <b>next</b> day. For example, if Thursday is picked, patients booked Friday get a text on Thursday.
+          Pick the days the Device sends texts. Each day it texts the patients who have a visit the <b>next</b> day. For example, if Thursday is picked, patients booked Friday get a text on Thursday.
         </p>
       </div>
 
       <details className="text-sm" data-testid="birthday-how">
         <summary className="cursor-pointer font-semibold text-[var(--brand-primary)]">How birthday texts work</summary>
         <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[var(--text-muted)]">
-          <li>It goes out with the {hourLabel(settings.sendHour)} reminders, from the same iPhone shortcut or iMac. There is nothing new to set up on the phone.</li>
+          <li>It goes out with the {hourLabel(settings.sendHour)} reminders, from the same iPhone shortcut or iMac. There is nothing new to set up on the Device.</li>
           <li>Every patient with a date of birth and a phone number gets one, whatever their case status, on the day of their birthday (Feb 29 birthdays get it on Feb 28 in years with no Feb 29).</li>
           <li>Never patients marked &quot;no text reminders&quot; or who replied STOP. Each patient gets at most one birthday text a year.</li>
-          <li>If the phone fetches a birthday text and does not send it, the same day is tried again the next time Send Reminders runs. A birthday from an earlier day is not sent late.</li>
+          <li>If the Device fetches a birthday text and does not send it, the same day is tried again the next time Send Reminders runs. A birthday from an earlier day is not sent late.</li>
           <li>Test mode applies here too: nothing is texted, it only shows below what would have gone out.</li>
         </ul>
       </details>
