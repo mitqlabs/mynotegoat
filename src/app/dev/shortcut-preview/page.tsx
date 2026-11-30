@@ -7,6 +7,7 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { ShortcutsSection } from "@/components/create-shortcut-section";
 import { SmsTemplatesSection } from "@/components/sms-templates-section";
 import { BRAND_STORAGE_KEY, TONE_STORAGE_KEY } from "@/lib/brand";
 import { defaultSmsReminderSettings, SMS_REMINDER_SETTINGS_KEY, type SmsReminderSettings } from "@/lib/sms-reminders";
@@ -49,16 +50,20 @@ function Preview() {
   if (!ready) return null;
 
   const savedCode = params.get("code") === "0" ? null : `ngr_${"ab".repeat(32)}`;
+  const step = params.get("step");
+  const forcedStep = step === "template" || step === "when" ? step : "list";
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] px-4 py-6 text-[var(--text-main)]">
       <div className="mx-auto grid w-full max-w-3xl gap-5">
-        <SmsTemplatesSection
+        <SmsTemplatesSection initialOpenId={params.get("edit") === "1" ? "SMS-auto-reminder" : null} onToggle={() => {}} open settings={settings} />
+        <ShortcutsSection
           devices={params.get("device") === "0" ? [] : [{ id: "office-device", kind: "iphone", revoked_at: null }]}
-          initialOpenId={params.get("edit") === "1" ? "SMS-auto-reminder" : null}
+          forcedStep={forcedStep}
+          howOpen={params.get("how") === "1"}
+          messages={TEMPLATES}
           onToggle={() => {}}
           open
-          howOpen={params.get("how") === "1"}
           savedCode={savedCode}
           settings={settings}
           update={(patch) => setSettings((current) => ({ ...current, ...patch }))}
