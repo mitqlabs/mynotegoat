@@ -312,8 +312,10 @@ export function ShortcutsSection({
 
   const begin = () => {
     if (saved.length === 0) {
-      window.dispatchEvent(new Event("notegoat:new-text-template"));
-      document.querySelector("[data-testid='section-templates']")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      window.dispatchEvent(new Event("notegoat:open-sms-templates"));
+      document.getElementById("settings-sms-templates")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      // Wait for the SMS / Text Templates section to open and mount before creating a message.
+      window.setTimeout(() => window.dispatchEvent(new Event("notegoat:new-text-template")), 100);
       return;
     }
     setTemplateId("");

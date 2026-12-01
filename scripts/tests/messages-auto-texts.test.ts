@@ -128,7 +128,7 @@ const server = readFileSync("src/lib/reminder-server.ts", "utf8");
 assert.ok(/resolveReminderMessage\(settings, templates\)/.test(server) && /resolveBirthdayMessage\(settings, templates\)/.test(server), "queue picks messages with the shared resolver");
 assert.ok(/birthdayBody/.test(server) && /body: birthdayBody/.test(readFileSync("src/app/api/reminders/queue/route.ts", "utf8")), "queue sends the attached birthday message");
 const panel = readFileSync("src/components/text-reminders-settings-panel.tsx", "utf8");
-assert.ok(/planAutoTextMigration/.test(panel) && !/<MessagesLibraryPanel/.test(panel) && /<SmsTemplatesSection/.test(panel) && /Edit messages in SMS \/ Text Templates/.test(panel));
+assert.ok(/planAutoTextMigration/.test(panel) && !/<MessagesLibraryPanel/.test(panel) && !/<SmsTemplatesSection/.test(panel) && /Edit messages in SMS \/ Text Templates/.test(panel));
 assert.match(readFileSync("src/components/create-shortcut-section.tsx", "utf8"), /Create Shortcut/);
 assert.doesNotMatch(readFileSync("src/components/sms-templates-section.tsx", "utf8"), /Create Shortcut/);
 const lib = readFileSync("src/components/messages-library-panel.tsx", "utf8");
