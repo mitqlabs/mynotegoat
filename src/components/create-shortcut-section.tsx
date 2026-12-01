@@ -10,6 +10,7 @@ import { CollapsibleSection } from "@/components/collapsible-section";
 import { appConfirm } from "@/components/app-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
+import { copyTextNow } from "@/lib/copy-text-now";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, readSetupPlatform } from "@/lib/iphone-setup";
 import { legacyRules, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
 import type { SmsTemplate } from "@/lib/sms-template-core";
@@ -204,7 +205,7 @@ export function ShortcutAddRow({
   onNewCode,
   onCopy,
   onDelete,
-  copied,
+  copyStatus,
 }: {
   templateName: string;
   rule: TextRule;
@@ -215,7 +216,7 @@ export function ShortcutAddRow({
   onNewCode: () => void;
   onCopy: () => void;
   onDelete: () => void;
-  copied: boolean;
+  copyStatus: "idle" | "copied" | "failed";
 }) {
   return (
     <div className="grid gap-2 border-b border-[var(--line-soft)] pb-3" data-testid="shortcut-row">
@@ -233,7 +234,7 @@ export function ShortcutAddRow({
             {MASKED_DEVICE_CODE}
           </code>
           <button className={quietButton} data-testid="copy-device-code" onClick={onCopy} type="button">
-            {copied ? "Copied" : "Copy Code"}
+            {copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Couldn't copy" : "Copy Code"}
           </button>
         </>
       ) : ready ? (
@@ -245,6 +246,11 @@ export function ShortcutAddRow({
         Delete
       </button>
       </div>
+      {copyStatus === "failed" ? (
+        <p className="font-semibold text-[var(--text-main)]" data-testid="copy-device-code-error">
+          Couldn't copy the code. Try again.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -298,7 +304,7 @@ export function ShortcutsSection({
   const [templateId, setTemplateId] = useState(forcedStep === "when" ? (saved[0]?.id ?? "") : "");
   const [kind, setKind] = useState<TextWhenKind>("day-before");
   const [hour, setHour] = useState(8);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const copiedTimer = useRef<number | null>(null);
   const code = useSavedDeviceCode({ devices, workspaceId, savedCode, onChanged });
 
@@ -333,13 +339,24 @@ export function ShortcutsSection({
     saveRules(rules.filter((item) => item.id !== rule.id));
   };
 
+  const finishCopy = (ok: boolean) => {
+    if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
+    if (ok) {
+      setCopyStatus("copied");
+      copiedTimer.current = window.setTimeout(() => setCopyStatus("idle"), 1500);
+    } else {
+      setCopyStatus("failed");
+      copiedTimer.current = window.setTimeout(() => setCopyStatus("idle"), 2500);
+    }
+  };
+
   const copyCode = () => {
-    if (!code.code) return;
-    void navigator.clipboard?.writeText(code.code).then(() => {
-      setCopied(true);
-      if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
-      copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
-    });
+    // Copy in this tap. Do not await or fetch first: iOS Safari drops the gesture.
+    if (!code.code) {
+      finishCopy(false);
+      return;
+    }
+    finishCopy(copyTextNow(code.code));
   };
 
   const nameOf = (id: string) => saved.find((message) => message.id === id)?.name ?? "Template";
@@ -401,7 +418,7 @@ export function ShortcutsSection({
           <ShortcutAddRow
             busy={code.busy}
             code={code.code}
-            copied={copied}
+            copyStatus={copyStatus}
             key={rule.id}
             onCopy={copyCode}
             onDelete={() => void remove(rule)}
