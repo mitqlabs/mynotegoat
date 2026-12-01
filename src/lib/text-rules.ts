@@ -28,6 +28,41 @@ export function ruleWhen(rule: TextRule): string {
   return `Day before the visit, ${time}`;
 }
 
+function joinPlain(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? "";
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+}
+
+/** Quiet hours in plain words. Same start and end means they are off. */
+export function quietHoursWords(startHour: number, endHour: number): string {
+  if (startHour === endHour) return "Quiet hours are off.";
+  return `Nothing sends during quiet hours, ${clockWords(startHour)} to ${clockWords(endHour)}.`;
+}
+
+/** The saved send times, from each on rule, or the older send/birthday hours. */
+export function chosenSendTimes(settings: SmsReminderSettings): string {
+  const rules = settings.rules ?? legacyRules(settings);
+  const on = rules.filter((rule) => rule.on);
+  const list = on.length ? on : rules;
+  if (!list.length) return clockWords(settings.sendHour);
+  return joinPlain(
+    list.map((rule) => {
+      const time = clockWords(rule.hour);
+      if (rule.kind === "birthday") return `${time} for birthdays`;
+      if (rule.kind === "open-day") return `${time} on days the office is open`;
+      if (rule.kind === "hours-before") return `${time} for 24 hours before the visit`;
+      return `${time} for the day-before reminder`;
+    }),
+  );
+}
+
+/** One short How it works line. Times always come from the saved rules. */
+export function howItWorksLine(settings: SmsReminderSettings): string {
+  return `How it works: choose a template and when it sends, add the shortcut to your Device, then set a Shortcuts automation to run it at those times. Right now that is ${chosenSendTimes(settings)}. ${quietHoursWords(settings.quietStartHour, settings.quietEndHour)}`;
+}
+
+
 /** Rows for an office that has not saved the new list yet. Nothing is turned on that was off. */
 export function legacyRules(settings: SmsReminderSettings): TextRule[] {
   const rules: TextRule[] = [];

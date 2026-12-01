@@ -118,8 +118,11 @@ assert.ok(!panel.slice(iSetup, iTexts).includes('data-testid="opt-out-list"'), "
 assert.ok(!panel.includes('testId="section-library"') && !panel.includes("<MessagesLibraryPanel"), "no duplicate Messages section");
 assert.ok(!panel.includes("<AutoTextRows"), "Auto Texts is not a separate section");
 const inMore = panel.slice(iMore, iTexts);
-for (const needle of ["How it works", "Send Reminders Now</b> (Device shortcut)", 'data-testid="opt-out-settings"', 'data-testid="iphone-steps"', 'data-testid="mac-steps"', "Edit messages in SMS / Text Templates", "Test mode (nothing is texted)", "Send time", "run-days-help", 'data-testid="birthday-log"'])
+for (const needle of ['data-testid="opt-out-settings"', 'data-testid="mac-steps"', "Edit messages in SMS / Text Templates", "Test mode (nothing is texted)", "Send time", "Quiet hours from", 'data-testid="quiet-start"', 'data-testid="quiet-end"', "run-days-help", 'data-testid="birthday-log"'])
   assert.ok(inMore.includes(needle), `More contains ${needle}`);
+assert.ok(!inMore.includes("Device setup (Shortcuts app)"), "Device setup box is gone");
+assert.ok(!inMore.includes('data-testid="iphone-steps"'), "iPhone setup steps are gone");
+assert.ok(!inMore.includes("How birthday texts work"), "separate birthday how-it-works is gone");
 assert.match(panel, /title="Broadcast"/);
 assert.match(panel, /sectionOpen\(settings\.sections, "more", false\)/, "More starts closed");
 assert.match(panel, /sectionOpen\(settings\.sections, "devices", false\)/, "Phones and Macs starts closed");
@@ -169,13 +172,19 @@ assert.equal(imacStatus([named({ kind: "mac", last_seen_at: "2026-10-28T17:41:00
 const cardSections = normalizeSmsReminderSettings({ sections: { steps: false, devices: true, how: false, optout: true, iphone: false, imac: true, nope: true } });
 assert.deepEqual(cardSections.sections, { steps: false, devices: true, how: false, optout: true, iphone: false, imac: true });
 assert.equal(sectionOpen({}, "how", false), false);
-for (const id of ["section-devices", "section-how", "section-optout", "section-iphone", "section-imac"]) assert.match(panel, new RegExp(`testId="${id}"`));
-assert.match(panel, /setSection\("how", next\)/);
-assert.match(panel, /sectionOpen\(settings\.sections, "how", false\)/, "How it works starts closed");
-for (const k of ["optout", "iphone", "imac"]) assert.match(panel, new RegExp(`sectionOpen\\(settings\\.sections, "${k}", false\\)`), `${k} starts closed`);
-// No duplicated "Two shortcuts" block; the shortcut notes live in How it works.
+for (const id of ["section-devices", "section-optout", "section-imac"]) assert.match(panel, new RegExp(`testId="${id}"`));
+assert.doesNotMatch(panel, /testId="section-iphone"/);
+assert.doesNotMatch(panel, /testId="section-how"/);
+assert.doesNotMatch(panel, /Device setup \(Shortcuts app\)/);
+for (const k of ["optout", "imac"]) assert.match(panel, new RegExp(`sectionOpen\\(settings\\.sections, "${k}", false\\)`), `${k} starts closed`);
 assert.doesNotMatch(panel, /Two shortcuts on the iPhone/);
-assert.equal((panel.match(/How it works/g) ?? []).length >= 1, true);
+const shortcuts = readFileSync("src/components/create-shortcut-section.tsx", "utf8");
+assert.match(shortcuts, /howItWorksLine\(settings\)/);
+assert.match(shortcuts, /data-testid="how-it-works"/);
+assert.match(shortcuts, /data-testid="automation-how"/);
+assert.match(panel, /update\(\{ quietStartHour:/);
+assert.match(panel, /update\(\{ quietEndHour:/);
+
 // Device token: shown only after creating one, with Copy, Hide and a don't-share note.
 assert.match(panel, /\{newToken && \(/);
 for (const needle of ['data-testid="copy-device-token"', 'data-testid="hide-device-token"', "Do not share this setup code", "It will not be shown again"]) assert.ok(panel.includes(needle), needle);

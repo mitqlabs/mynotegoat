@@ -12,7 +12,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
 import { copyTextNow } from "@/lib/copy-text-now";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, readSetupPlatform } from "@/lib/iphone-setup";
-import { legacyRules, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
+import { howItWorksLine, legacyRules, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
 import type { SmsTemplate } from "@/lib/sms-template-core";
 import type { SmsReminderSettings, TextRule, TextWhenKind } from "@/lib/sms-reminders";
 
@@ -174,24 +174,32 @@ export function useSavedDeviceCode({
   return { code, ready, busy, note, needsCode: frozen ? savedCode === null : needsCode, openShortcut, getNewCode, hasDevice: Boolean(deviceId) };
 }
 
-export function AutomationHint({ hasDevice, startOpen = false }: { hasDevice: boolean; startOpen?: boolean }) {
+export function HowItWorksLine({
+  settings,
+  hasDevice,
+  startOpen = false,
+}: {
+  settings: SmsReminderSettings;
+  hasDevice: boolean;
+  startOpen?: boolean;
+}) {
   const [open, setOpen] = useState(startOpen);
-  const line = hasDevice
-    ? "A NoteGoat automation is already on this Device. Don't make another."
-    : "Make one Shortcuts automation that runs NoteGoat daily.";
   const press = deviceKind() === "mac" ? "Click" : "Tap";
   return (
-    <p className="text-base font-semibold text-[var(--text-main)]" data-testid="automation-line">
-      {line}{" "}
-      <button className="font-semibold underline" data-testid="automation-how" onClick={() => setOpen((value) => !value)} type="button">
-        How?
-      </button>
+    <div data-testid="how-it-works">
+      <p className="text-base font-semibold text-[var(--text-main)]" data-testid="automation-line">
+        {howItWorksLine(settings)}{" "}
+        <button className="font-semibold underline" data-testid="automation-how" onClick={() => setOpen((value) => !value)} type="button">
+          How?
+        </button>
+      </p>
       {open ? (
         <span className="mt-1 block" data-testid="automation-how-text">
+          {hasDevice ? "A NoteGoat automation is already on this Device. Don't make another. " : ""}
           {press} the Run Shortcut menu at the top. Choose the one that runs without asking. If one is already there, {press.toLowerCase()} Search at the bottom, type Run Shortcut, and pick NoteGoat.
         </span>
       ) : null}
-    </p>
+    </div>
   );
 }
 
@@ -441,7 +449,7 @@ export function ShortcutsSection({
   return (
     <CollapsibleSection onToggle={onToggle} open={open} testId="section-shortcuts" title="Shortcuts">
       <div className="grid gap-3">
-        <AutomationHint hasDevice={code.hasDevice} startOpen={howOpen} />
+        <HowItWorksLine hasDevice={code.hasDevice} settings={settings} startOpen={howOpen} />
         {body}
         {code.note ? <p className="font-semibold text-[var(--text-main)]">{code.note}</p> : null}
       </div>

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, macSetupSteps, phoneStepsForClocks, pickedIphoneAllowed, readSetupPlatform } from "../../src/lib/iphone-setup";
 import { defaultSmsReminderSettings, normalizeSmsReminderSettings } from "../../src/lib/sms-reminders";
-import { automationClocks, clockWords, dueScope, legacyRules, ruleWhen, withRules } from "../../src/lib/text-rules";
+import { automationClocks, chosenSendTimes, clockWords, dueScope, howItWorksLine, legacyRules, quietHoursWords, ruleWhen, withRules } from "../../src/lib/text-rules";
 
 const base = defaultSmsReminderSettings();
 
@@ -221,5 +221,22 @@ const queue = readFileSync("src/app/api/reminders/queue/route.ts", "utf8");
 assert.match(queue, /dueScope/);
 assert.match(queue, /notAfter/);
 assert.match(readFileSync("src/lib/reminder-automation.ts", "utf8"), /notAfter/);
+
+
+assert.equal(quietHoursWords(21, 8), "Nothing sends during quiet hours, 9:00 PM to 8:00 AM.");
+assert.equal(quietHoursWords(8, 8), "Quiet hours are off.");
+assert.equal(chosenSendTimes(saved), "8:00 AM for the day-before reminder and 9:00 AM for birthdays");
+const eight = withRules(base, [
+  { id: "a", templateId: "rem", on: true, kind: "day-before", hour: 8 },
+  { id: "b", templateId: "bday", on: true, kind: "birthday", hour: 8 },
+]);
+assert.equal(chosenSendTimes(eight), "8:00 AM for the day-before reminder and 8:00 AM for birthdays");
+const how = howItWorksLine(saved);
+assert.match(how, /^How it works: choose a template and when it sends, add the shortcut to your Device, then set a Shortcuts automation/);
+assert.match(how, /Right now that is 8:00 AM for the day-before reminder and 9:00 AM for birthdays/);
+assert.match(how, /Nothing sends during quiet hours, 9:00 PM to 8:00 AM/);
+assert.match(howItWorksLine(eight), /Right now that is 8:00 AM for the day-before reminder and 8:00 AM for birthdays/);
+assert.doesNotMatch(howItWorksLine(eight), /9:00 AM/);
+assert.match(howItWorksLine({ ...eight, quietStartHour: 22, quietEndHour: 7 }), /10:00 PM to 7:00 AM/);
 
 console.log("text-rules: all checks passed");
