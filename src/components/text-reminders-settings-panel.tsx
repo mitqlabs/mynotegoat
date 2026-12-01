@@ -23,22 +23,19 @@ import {
   type SmsReminderSettings,
 } from "@/lib/sms-reminders";
 import {
-  autoRunDays,
-  effectiveRunDays,
   generateDeviceToken,
   hashDeviceToken,
   localNow,
   optOutHowLabel,
   phoneMatchKey,
   searchPatientsToOptOut,
-  WEEKDAY_SHORT,
 } from "@/lib/reminder-automation";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { useSimpleConfirm } from "@/components/fill-confirm-dialog";
 import { getActiveWorkspaceIdSync } from "@/lib/workspace-storage";
 import { patients as patientDirectory } from "@/lib/mock-data";
 import { appConfirm, appPrompt } from "@/components/app-dialog";
-import { MessagePatientsComposer, SendFromIphoneButton, type MessagePatientsPrefill } from "@/components/message-patients-composer";
+import { MessagePatientsComposer, type MessagePatientsPrefill } from "@/components/message-patients-composer";
 import { AutomationWarning } from "@/components/reminder-setup-checklist";
 import { InnerFold, SetupCard } from "@/components/setup-card";
 import { CollapsibleSection } from "@/components/collapsible-section";
@@ -116,8 +113,7 @@ export function TextRemindersSettingsPanel() {
     });
   };
 
-  const autoDays = useMemo(() => autoRunDays(scheduleSettings.officeHours), [scheduleSettings.officeHours]);
-  const runDays = effectiveRunDays(settings, scheduleSettings.officeHours);
+  const runDays = [0, 1, 2, 3, 4, 5, 6];
   // One-time tidy-up for offices that set up texts before Messages existed: attach the wording they
   // already use (and save it as a message if needed). Waits a moment so the cloud copy arrives first;
   // never switches anything on or off. Same ids on every computer, so two computers do not make two copies.
@@ -353,13 +349,6 @@ export function TextRemindersSettingsPanel() {
     const { error } = await client.from("reminder_devices").update({ is_primary: true }).eq("id", id);
     if (error) setMessage(`Couldn't change the main sender: ${error.message}`);
     void refresh();
-  };
-
-  const toggleDay = (dow: number) => {
-    const current = new Set(runDays);
-    if (current.has(dow)) current.delete(dow);
-    else current.add(dow);
-    update({ runDays: Array.from(current).sort((a, b) => a - b) });
   };
 
   const activeDevices = devices.filter((d) => !d.revoked_at);
@@ -621,10 +610,6 @@ export function TextRemindersSettingsPanel() {
       </p>
 
       <div className="flex flex-wrap items-end gap-4">
-        <label className="inline-flex h-[42px] items-center gap-2 text-sm font-semibold">
-          <input checked={settings.dryRun} onChange={(e) => update({ dryRun: e.target.checked })} type="checkbox" />
-          Test mode (nothing is texted)
-        </label>
         <label className="grid gap-1">
           <span className={label}>Send time</span>
           <select className={input} onChange={(e) => update({ sendHour: Number(e.target.value) })} value={settings.sendHour}>
@@ -655,7 +640,6 @@ export function TextRemindersSettingsPanel() {
             ))}
           </select>
         </label>
-        <SendFromIphoneButton />
       </div>
       <p className="text-sm text-[var(--text-muted)]" data-testid="quiet-hours-help">
         {settings.quietStartHour === settings.quietEndHour
@@ -663,35 +647,16 @@ export function TextRemindersSettingsPanel() {
           : `Nothing is texted from ${hourLabel(settings.quietStartHour)} to ${hourLabel(settings.quietEndHour)}, even if you run the shortcut. Pick the same time for both to turn quiet hours off.`}
       </p>
 
-      <div className="grid gap-1">
-        <span className={label}>Run days</span>
-        <div className="flex flex-wrap items-center gap-2">
-          {WEEKDAY_SHORT.map((day, dow) => (
-            <button
-              className={`h-[42px] rounded-xl border px-3 text-sm font-semibold ${
-                runDays.includes(dow)
-                  ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--on-brand)]"
-                  : "border-[var(--line-soft)] bg-[var(--bg-panel)] text-[var(--text-main)]"
-              }`}
-              key={day}
-              onClick={() => toggleDay(dow)}
-              type="button"
-            >
-              {day}
-            </button>
-          ))}
-          {settings.runDays === null ? (
-            <span className="text-sm text-[var(--text-muted)]">Automatic: the day before each open office day.</span>
-          ) : (
-            <button className="text-sm font-semibold text-[var(--brand-primary)]" onClick={() => update({ runDays: null })} type="button">
-              Reset to automatic ({autoDays.map((d) => WEEKDAY_SHORT[d]).join(", ") || "none"})
-            </button>
-          )}
-        </div>
-        <p className="text-sm text-[var(--text-muted)]" data-testid="run-days-help">
-          Pick the days the Device sends texts. Each day it texts the patients who have a visit the <b>next</b> day. For example, if Thursday is picked, patients booked Friday get a text on Thursday.
+      <details className="text-sm" data-testid="test-mode" open={settings.dryRun}>
+        <summary className="cursor-pointer font-semibold text-[var(--text-main)]">Test mode</summary>
+        <label className="mt-2 inline-flex h-[42px] items-center gap-2 text-sm font-semibold">
+          <input checked={settings.dryRun} onChange={(e) => update({ dryRun: e.target.checked })} type="checkbox" />
+          Test mode (nothing is texted)
+        </label>
+        <p className="text-[var(--text-muted)]">
+          Test mode logs what would go out and does not text anyone. Leave it off for normal sending. Turn it on only when you want to check a run without a patient getting a text.
         </p>
-      </div>
+      </details>
 
           {birthdayLog.some((row) => birthdayLogLabel(row.status, row.error, row.claimed_at, localNow(new Date(), settings.timeZone).iso, settings.timeZone) === "Not sent (too late)") ? (
             <p className="text-sm font-semibold text-[var(--text-main)]" data-testid="birthday-late">

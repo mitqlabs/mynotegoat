@@ -118,8 +118,9 @@ assert.ok(!panel.slice(iSetup, iTexts).includes('data-testid="opt-out-list"'), "
 assert.ok(!panel.includes('testId="section-library"') && !panel.includes("<MessagesLibraryPanel"), "no duplicate Messages section");
 assert.ok(!panel.includes("<AutoTextRows"), "Auto Texts is not a separate section");
 const inMore = panel.slice(iMore, iTexts);
-for (const needle of ['data-testid="opt-out-settings"', 'data-testid="mac-steps"', "Edit messages in SMS / Text Templates", "Test mode (nothing is texted)", "Send time", "Quiet hours from", 'data-testid="quiet-start"', 'data-testid="quiet-end"', "run-days-help", 'data-testid="birthday-log"'])
+for (const needle of ['data-testid="opt-out-settings"', 'data-testid="mac-steps"', "Edit messages in SMS / Text Templates", 'data-testid="test-mode"', "Test mode (nothing is texted)", "Send time", "Quiet hours from", 'data-testid="quiet-start"', 'data-testid="quiet-end"', 'data-testid="birthday-log"'])
   assert.ok(inMore.includes(needle), `More contains ${needle}`);
+assert.ok(!inMore.includes("run-days-help") && !inMore.includes("Run days"), "Run days picker is gone");
 assert.ok(!inMore.includes("Device setup (Shortcuts app)"), "Device setup box is gone");
 assert.ok(!inMore.includes('data-testid="iphone-steps"'), "iPhone setup steps are gone");
 assert.ok(!inMore.includes("How birthday texts work"), "separate birthday how-it-works is gone");
@@ -181,7 +182,13 @@ assert.doesNotMatch(panel, /Two shortcuts on the iPhone/);
 const shortcuts = readFileSync("src/components/create-shortcut-section.tsx", "utf8");
 assert.match(shortcuts, /howItWorksLine\(settings\)/);
 assert.match(shortcuts, /data-testid="how-it-works"/);
-assert.match(shortcuts, /data-testid="automation-how"/);
+assert.match(shortcuts, /data-testid="automation-once"/);
+assert.match(shortcuts, /Automation: Do These Steps Once!/);
+assert.doesNotMatch(shortcuts, /already on this Device/);
+assert.doesNotMatch(shortcuts, /data-testid="automation-how"/);
+assert.match(shortcuts, /data-testid="home-screen-tip"/);
+assert.doesNotMatch(panel, /SendFromIphoneButton/);
+assert.doesNotMatch(panel, /Send now from this device/);
 assert.match(panel, /update\(\{ quietStartHour:/);
 assert.match(panel, /update\(\{ quietEndHour:/);
 

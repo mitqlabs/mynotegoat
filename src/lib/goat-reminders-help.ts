@@ -99,7 +99,7 @@ export function reminderPageHelp(question: string, opts: { canSeeSettings?: bool
     text: [
       "Settings → Text Reminders has three sections: Set up, Auto Texts and Broadcast. Tap a heading to open or close it; NoteGoat remembers it for the whole office.",
       "• Set up: five cards, each with a Done / To do / Optional tag and a one-line summary. Tap a card to open it. The cards are Sending devices (+ Add iPhone / + Add Mac, Main sender or Backup sender, last checked, last run), Opt-out (STOP) and iMac setup. How it works sits with Shortcuts and shows the times you picked, plus quiet hours. The whole Set up section starts closed once the 8 AM automation box is checked and a device has run. A red \"automation may not be set up\" warning stays at the top even when Set up is closed.",
-      "• Auto Texts: a row for Reminders and a row for Birthday, each with an On/Off switch and a menu to pick the message it sends. Test mode, send time and run days are under the rows.",
+      "• Auto Texts: a row for Reminders and a row for Birthday, each with an On/Off switch and a menu to pick the message it sends. Quiet hours and Test mode are under More. The automation runs daily at the times on each shortcut.",
       "• Saved messages live in Settings → Templates → SMS / Text Templates (add, edit or delete there), then pick one for each Auto Text. Broadcast: send one text to many patients, plus Recent sends.",
       "• Texts: Message patients and Recent sends. It starts open. Recent messages and Recent sends can each be closed too.",
       "Every date on the page is mm/dd/yy. A device's last run shows the day's running total, for example \"10/29/26: 14 sent\" (everything logged for that day, not just the last batch).",

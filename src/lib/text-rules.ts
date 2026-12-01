@@ -62,6 +62,45 @@ export function howItWorksLine(settings: SmsReminderSettings): string {
   return `How it works: choose a template and when it sends, add the shortcut to your Device, then set a Shortcuts automation to run it at those times. Right now that is ${chosenSendTimes(settings)}. ${quietHoursWords(settings.quietStartHour, settings.quietEndHour)}`;
 }
 
+/**
+ * Short iOS steps for the one Time of Day automation.
+ * Times come from the saved rules, plus the catch-up hour when there is one.
+ */
+export function automationOnceSteps(settings: SmsReminderSettings): string[] {
+  const rules = (settings.rules ?? legacyRules(settings)).filter((rule) => rule.on);
+  const sendHours = [...new Set(rules.map((rule) => rule.hour))].sort((a, b) => a - b);
+  const sendTimes = (sendHours.length ? sendHours : [settings.sendHour]).map((hour) => clockWords(hour));
+  const first = sendTimes[0];
+  const more = sendTimes.slice(1);
+  const catchUp = automationClocks(
+    rules.length
+      ? rules
+      : [{ id: "send", templateId: "", on: true, kind: "day-before", hour: settings.sendHour }],
+  )
+    .map((clock) => clockWords(clock.hour, clock.minute))
+    .filter((time) => !sendTimes.includes(time));
+  const addNew =
+    "Add every new shortcut to the automation like this: open the automation, tap **Search** at the bottom, type Run Shortcut, and pick the new shortcut.";
+  const last = [
+    more.length ? `For ${joinPlain(more)}, make another Time of Day automation the same way and pick **NoteGoat** again. ` : "",
+    addNew,
+    catchUp.length
+      ? ` Also add one at ${joinPlain(catchUp)}, an hour after the last send, so anything still waiting can go out.`
+      : "",
+  ].join("");
+  return [
+    "Open **Shortcuts**. Tap **Automation** at the bottom. You're in the right place when you see your automations list, or a blank list if this is the first one.",
+    "Tap **+** at the top right, then tap **Time of Day**. You're done with this step when the time screen opens.",
+    `Set **${first}**. Tap **Daily**, then tap **Next**. You're done when you see the actions screen.`,
+    "Tap **Run Shortcut**, then pick **NoteGoat**. If you don't see Run Shortcut, tap **Search** at the bottom, type Run Shortcut, and pick it. You're done when NoteGoat is in the list.",
+    "Tap the **Run Shortcut** menu at the top. Choose the one that runs without asking. Tap **Done**, or the back arrow at the top right, to save. You're finished when this automation is in your list.",
+    last,
+  ];
+}
+
+/** One line under the automation steps. iOS cannot pin an automation to the Home Screen. */
+export const HOME_SCREEN_TIP =
+  "Helpful tip: add the NoteGoat shortcut to the Home Screen so you can tap it if the automation didn't run. In **Shortcuts**, press and hold **NoteGoat**, tap **Share**, then **Add to Home Screen**, then **Add**. iOS can't put the automation itself on the Home Screen, which is why this uses the shortcut.";
 
 /** Rows for an office that has not saved the new list yet. Nothing is turned on that was off. */
 export function legacyRules(settings: SmsReminderSettings): TextRule[] {

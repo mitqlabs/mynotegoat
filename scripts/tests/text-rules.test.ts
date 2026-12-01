@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, macSetupSteps, phoneStepsForClocks, pickedIphoneAllowed, readSetupPlatform } from "../../src/lib/iphone-setup";
 import { defaultSmsReminderSettings, normalizeSmsReminderSettings } from "../../src/lib/sms-reminders";
-import { automationClocks, chosenSendTimes, clockWords, dueScope, howItWorksLine, legacyRules, quietHoursWords, ruleWhen, withRules } from "../../src/lib/text-rules";
+import { automationClocks, automationOnceSteps, chosenSendTimes, clockWords, dueScope, HOME_SCREEN_TIP, howItWorksLine, legacyRules, quietHoursWords, ruleWhen, withRules } from "../../src/lib/text-rules";
 
 const base = defaultSmsReminderSettings();
 
@@ -238,5 +238,22 @@ assert.match(how, /Nothing sends during quiet hours, 9:00 PM to 8:00 AM/);
 assert.match(howItWorksLine(eight), /Right now that is 8:00 AM for the day-before reminder and 8:00 AM for birthdays/);
 assert.doesNotMatch(howItWorksLine(eight), /9:00 AM/);
 assert.match(howItWorksLine({ ...eight, quietStartHour: 22, quietEndHour: 7 }), /10:00 PM to 7:00 AM/);
+
+
+const once = automationOnceSteps(saved);
+assert.equal(once.length, 6);
+assert.match(once[0], /Open \*\*Shortcuts\*\*/);
+assert.match(once[2], /Set \*\*8:00 AM\*\*/);
+assert.match(once[5], /Add every new shortcut to the automation like this/);
+assert.match(once[5], /9:00 AM/);
+assert.match(once[5], /10:00 AM/, "catch-up hour is included");
+const onlyEight = automationOnceSteps(eight);
+assert.match(onlyEight[2], /Set \*\*8:00 AM\*\*/);
+assert.doesNotMatch(onlyEight[2], /9:00 AM/);
+assert.match(onlyEight[5], /9:00 AM/, "catch-up after a single 8:00 AM send");
+
+assert.match(HOME_SCREEN_TIP, /Helpful tip/);
+assert.match(HOME_SCREEN_TIP, /Add to Home Screen/);
+assert.match(HOME_SCREEN_TIP, /can't put the automation itself on the Home Screen/);
 
 console.log("text-rules: all checks passed");

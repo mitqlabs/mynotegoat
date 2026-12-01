@@ -12,7 +12,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
 import { copyTextNow } from "@/lib/copy-text-now";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, readSetupPlatform } from "@/lib/iphone-setup";
-import { howItWorksLine, legacyRules, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
+import { automationOnceSteps, HOME_SCREEN_TIP, howItWorksLine, legacyRules, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
 import type { SmsTemplate } from "@/lib/sms-template-core";
 import type { SmsReminderSettings, TextRule, TextWhenKind } from "@/lib/sms-reminders";
 
@@ -174,31 +174,40 @@ export function useSavedDeviceCode({
   return { code, ready, busy, note, needsCode: frozen ? savedCode === null : needsCode, openShortcut, getNewCode, hasDevice: Boolean(deviceId) };
 }
 
-export function HowItWorksLine({
-  settings,
-  hasDevice,
-  startOpen = false,
-}: {
-  settings: SmsReminderSettings;
-  hasDevice: boolean;
-  startOpen?: boolean;
-}) {
-  const [open, setOpen] = useState(startOpen);
-  const press = deviceKind() === "mac" ? "Click" : "Tap";
+function BoldLine({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return (
-    <div data-testid="how-it-works">
-      <p className="text-base font-semibold text-[var(--text-main)]" data-testid="automation-line">
-        {howItWorksLine(settings)}{" "}
-        <button className="font-semibold underline" data-testid="automation-how" onClick={() => setOpen((value) => !value)} type="button">
-          How?
-        </button>
+    <>
+      {parts.map((part, index) => {
+        const bold = part.match(/^\*\*([^*]+)\*\*$/);
+        return bold ? <b key={index}>{bold[1]}</b> : <span key={index}>{part}</span>;
+      })}
+    </>
+  );
+}
+
+export function HowItWorksLine({ settings }: { settings: SmsReminderSettings }) {
+  return (
+    <p className="text-base font-semibold text-[var(--text-main)]" data-testid="how-it-works">
+      {howItWorksLine(settings)}
+    </p>
+  );
+}
+
+export function AutomationOnceSteps({ settings }: { settings: SmsReminderSettings }) {
+  return (
+    <div className="grid gap-2" data-testid="automation-once">
+      <p className="text-lg font-bold text-[var(--text-main)]">Automation: Do These Steps Once!</p>
+      <ol className="list-decimal space-y-2 pl-5 text-base font-semibold text-[var(--text-main)]">
+        {automationOnceSteps(settings).map((step) => (
+          <li key={step}>
+            <BoldLine text={step} />
+          </li>
+        ))}
+      </ol>
+      <p className="text-base font-semibold text-[var(--text-main)]" data-testid="home-screen-tip">
+        <BoldLine text={HOME_SCREEN_TIP} />
       </p>
-      {open ? (
-        <span className="mt-1 block" data-testid="automation-how-text">
-          {hasDevice ? "A NoteGoat automation is already on this Device. Don't make another. " : ""}
-          {press} the Run Shortcut menu at the top. Choose the one that runs without asking. If one is already there, {press.toLowerCase()} Search at the bottom, type Run Shortcut, and pick NoteGoat.
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -290,7 +299,6 @@ export function ShortcutsSection({
   open,
   onToggle,
   savedCode,
-  howOpen = false,
   forcedStep,
 }: {
   settings: SmsReminderSettings;
@@ -449,8 +457,9 @@ export function ShortcutsSection({
   return (
     <CollapsibleSection onToggle={onToggle} open={open} testId="section-shortcuts" title="Shortcuts">
       <div className="grid gap-3">
-        <HowItWorksLine hasDevice={code.hasDevice} settings={settings} startOpen={howOpen} />
+        <HowItWorksLine settings={settings} />
         {body}
+        <AutomationOnceSteps settings={settings} />
         {code.note ? <p className="font-semibold text-[var(--text-main)]">{code.note}</p> : null}
       </div>
     </CollapsibleSection>
