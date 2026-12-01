@@ -38,6 +38,12 @@ export function MessagesLibraryPanel({ settings }: { settings?: Pick<SmsReminder
     setOpenId(created.id);
   };
 
+  useEffect(() => {
+    const onNew = () => add();
+    window.addEventListener("notegoat:new-text-template", onNew);
+    return () => window.removeEventListener("notegoat:new-text-template", onNew);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- bind once on mount
+
   const remove = async (id: string, name: string) => {
     // Re-read: another computer may have attached it a moment ago.
     if (autoTextsUsing(id, { ...loadSmsReminderSettings(), ...(settings ?? {}) }).length) return;

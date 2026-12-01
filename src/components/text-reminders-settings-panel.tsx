@@ -12,7 +12,6 @@ import { markLocalWrite, notifyChange } from "@/lib/local-sync";
 import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { planAutoTextMigration } from "@/lib/message-library";
 import { ensureShortcutNames, legacyRules, withRules } from "@/lib/text-rules";
-import { SmsTemplatesSection } from "@/components/sms-templates-section";
 import { ShortcutsSection } from "@/components/create-shortcut-section";
 import {
   buildReminderQueue,
@@ -399,11 +398,16 @@ export function TextRemindersSettingsPanel() {
       <AutomationWarning hasIphone={hasIphone} settings={settings} warning={missedAutoRuns} />
 
       <div data-testid="section-setup">
-        <SmsTemplatesSection
-          onToggle={(next) => setSection("templates", next)}
-          open={sectionOpen(settings.sections, "templates", true)}
-          settings={settings}
-        />
+        <p className="text-sm">
+          <button
+            className="font-semibold text-[var(--brand-primary)] underline"
+            data-testid="edit-messages-link-top"
+            onClick={() => window.dispatchEvent(new Event("notegoat:open-sms-templates"))}
+            type="button"
+          >
+            Edit messages in SMS / Text Templates
+          </button>
+        </p>
         <ShortcutsSection
           devices={devices}
           messages={smsTemplates}
