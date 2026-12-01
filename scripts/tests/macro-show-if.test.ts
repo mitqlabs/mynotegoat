@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   answersOmittingHidden,
+  applyEmergencyVisitShowIf,
+  emergencyVisitSeenAnswers,
   isMacroQuestionVisible,
+  mergeEmergencyVisitShowIf,
   questionsHaveShowIf,
   sanitizeMacroShowIf,
   templateOmittingHidden,
@@ -223,6 +226,183 @@ test("the editor, the fill-out popup, and the cloud save all use the rule", () =
   assert.match(encounter, /macroInsertParts\(macro\.body, macro\.questions, answers\)/);
   assert.match(encounter, /Insert Into SOAP/);
   assert.match(save, /dualWriteKv\(STORAGE_KEY, "macros", config\)/);
+});
+
+
+const mvcQuestions: MacroQuestion[] = [
+  {
+    id: "seen_urgent_care",
+    label: "Were you seen at emergency/urgent care?",
+    options: ["was not seen at an emergency/urgent care.", "was seen at an emergency/urgent care,"],
+    multiSelect: false,
+  },
+  {
+    id: "taken_ambulance",
+    label: "Were you taken by ambulance?",
+    options: ["DELETE", "were self admitted at a later time.", "were taken by the ambulance from the scene of the accident."],
+    multiSelect: false,
+  },
+  {
+    id: "medications_prescribed",
+    label: "Were medications prescribed?",
+    options: ["DELETE", "prescribed during the hospital visit.", "not prescribed during the hospital visit."],
+    multiSelect: false,
+  },
+  {
+    id: "diagnostic_imaging_taken",
+    label: "Was diagnostic imaging taken?",
+    options: ["has not yet been taken.", "was taken at the time of their visit."],
+    multiSelect: false,
+  },
+];
+
+const mvcBody =
+  "{{MR_MRS_MS_LAST_NAME}} [[seen_urgent_care]] They [[taken_ambulance]] Medications were [[medications_prescribed]] Diagnostic imaging [[diagnostic_imaging_taken]]";
+
+const slipQuestions: MacroQuestion[] = [
+  {
+    id: "were_you_seen_at_an_emergency_urgent_care",
+    label: "Were you seen at an emergency/urgent care?",
+    options: ["was not seen at an emergency/urgent care", "was seen at an emergency/urgent care ER/URGENT CARE NAME"],
+  },
+  {
+    id: "were_you_taken_by_ambulance",
+    label: "Were you taken by ambulance?",
+    options: ["were taken by ambulance from the scene of the accident", "were self-admitted at a later time", "DELETE"],
+  },
+  {
+    id: "were_medications_prescribed",
+    label: "Were medications prescribed?",
+    options: ["prescribed during the hospital visit", "not prescribed during the hospital visit", "DELETE"],
+  },
+  {
+    id: "was_diagnostic_imaging_taken",
+    label: "Was diagnostic imaging taken?",
+    options: ["has not yet been taken"],
+  },
+];
+
+const slipBody =
+  "{{MR_MRS_MS_LAST_NAME}} [[were_you_seen_at_an_emergency_urgent_care]]. They [[were_you_taken_by_ambulance]]. Medications were [[were_medications_prescribed]]. Diagnostic imaging [[was_diagnostic_imaging_taken]].";
+
+test("saved MVC and S&F questions get a was-seen gate, and DELETE options stay put", () => {
+  const mvc = applyEmergencyVisitShowIf(mvcQuestions);
+  const seen = "was seen at an emergency/urgent care,";
+  assert.deepEqual(emergencyVisitSeenAnswers(mvcQuestions[0]), [seen]);
+  assert.deepEqual(mvc[1].showIf, { questionId: "seen_urgent_care", answers: [seen] });
+  assert.deepEqual(mvc[2].showIf, { questionId: "seen_urgent_care", answers: [seen] });
+  assert.equal(mvc[3].showIf, undefined);
+  assert.deepEqual(mvc[1].options, mvcQuestions[1].options);
+  assert.deepEqual(mvc[2].options, mvcQuestions[2].options);
+
+  const slip = applyEmergencyVisitShowIf(slipQuestions);
+  const slipSeen = "was seen at an emergency/urgent care ER/URGENT CARE NAME";
+  assert.deepEqual(slip[1].showIf, { questionId: "were_you_seen_at_an_emergency_urgent_care", answers: [slipSeen] });
+  assert.deepEqual(slip[2].showIf, { questionId: "were_you_seen_at_an_emergency_urgent_care", answers: [slipSeen] });
+  assert.equal(slip[3].showIf, undefined);
+});
+
+test("an already saved show-if rule is not overwritten, and empty options get no rule", () => {
+  const custom: MacroQuestion[] = [
+    mvcQuestions[0],
+    { ...mvcQuestions[1], showIf: { questionId: "seen_urgent_care", answers: ["was not seen at an emergency/urgent care."] } },
+    mvcQuestions[2],
+  ];
+  const next = applyEmergencyVisitShowIf(custom);
+  assert.deepEqual(next[1].showIf, custom[1].showIf);
+  assert.ok(next[2].showIf);
+  const empty = applyEmergencyVisitShowIf([
+    { id: "seen_urgent_care", label: "Were you seen at emergency/urgent care?", options: [] },
+    { id: "taken_ambulance", label: "Were you taken by ambulance?", options: [] },
+  ]);
+  assert.equal(empty[1].showIf, undefined);
+});
+
+test("not seen hides ambulance and meds and drops their lead-in words; imaging stays", () => {
+  const questions = applyEmergencyVisitShowIf(mvcQuestions);
+  const answers = {
+    seen_urgent_care: "was not seen at an emergency/urgent care.",
+    taken_ambulance: "DELETE",
+    medications_prescribed: "prescribed during the hospital visit.",
+    diagnostic_imaging_taken: "was taken at the time of their visit.",
+  };
+  assert.deepEqual(
+    visibleMacroQuestions(questions, answers).map((question) => question.id),
+    ["seen_urgent_care", "diagnostic_imaging_taken"],
+  );
+  const parts = macroInsertParts(mvcBody, questions, answers);
+  const text = renderMacroTemplate(parts.template, parts.answers, { MR_MRS_MS_LAST_NAME: "Ms. Rivera" });
+  assert.match(text, /Ms\. Rivera was not seen at an emergency\/urgent care\./);
+  assert.match(text, /Diagnostic imaging was taken at the time of their visit/);
+  assert.doesNotMatch(text, /They/);
+  assert.doesNotMatch(text, /Medications were/);
+  assert.doesNotMatch(text, /ambulance/i);
+  assert.doesNotMatch(text, /DELETE|prescribed during the hospital visit/);
+});
+
+test("was seen keeps ambulance and meds, including a leftover DELETE when still visible", () => {
+  const questions = applyEmergencyVisitShowIf(mvcQuestions);
+  const answers = {
+    seen_urgent_care: "was seen at an emergency/urgent care,",
+    taken_ambulance: "were taken by the ambulance from the scene of the accident.",
+    medications_prescribed: "not prescribed during the hospital visit.",
+    diagnostic_imaging_taken: "has not yet been taken.",
+  };
+  assert.deepEqual(
+    visibleMacroQuestions(questions, answers).map((question) => question.id),
+    ["seen_urgent_care", "taken_ambulance", "medications_prescribed", "diagnostic_imaging_taken"],
+  );
+  const parts = macroInsertParts(mvcBody, questions, answers);
+  const text = renderMacroTemplate(parts.template, parts.answers, { MR_MRS_MS_LAST_NAME: "Ms. Rivera" });
+  assert.match(text, /was seen at an emergency\/urgent care,/);
+  assert.match(text, /They were taken by the ambulance from the scene of the accident/);
+  assert.match(text, /Medications were not prescribed during the hospital visit/);
+});
+
+test("S&F not-seen drops the They and Medications were sentences cleanly", () => {
+  const questions = applyEmergencyVisitShowIf(slipQuestions);
+  const answers = {
+    were_you_seen_at_an_emergency_urgent_care: "was not seen at an emergency/urgent care",
+    were_you_taken_by_ambulance: "DELETE",
+    were_medications_prescribed: "DELETE",
+    was_diagnostic_imaging_taken: "has not yet been taken",
+  };
+  const parts = macroInsertParts(slipBody, questions, answers);
+  const text = renderMacroTemplate(parts.template, parts.answers, { MR_MRS_MS_LAST_NAME: "Mr. Cole" });
+  assert.match(text, /Mr\. Cole was not seen at an emergency\/urgent care\./);
+  assert.match(text, /Diagnostic imaging has not yet been taken\./);
+  assert.doesNotMatch(text, /They/);
+  assert.doesNotMatch(text, /Medications were/);
+  assert.doesNotMatch(text, /\.\s*\./);
+});
+
+test("normalize leaves saved questions without a rule; merge adds it at load", () => {
+  const library = normalizeMacroLibrary({
+    setName: "Office",
+    templates: [
+      {
+        id: "macro-objective-mvc-hx",
+        section: "objective",
+        buttonName: "MVC HX",
+        body: mvcBody,
+        questions: mvcQuestions,
+      },
+    ],
+  });
+  assert.equal(library.templates[0].questions[1].showIf, undefined);
+  const merged = mergeEmergencyVisitShowIf(library);
+  assert.deepEqual(merged.templates[0].questions[1].showIf, {
+    questionId: "seen_urgent_care",
+    answers: ["was seen at an emergency/urgent care,"],
+  });
+  assert.equal(library.templates[0].questions[1].showIf, undefined);
+});
+
+test("the loader applies the emergency-visit rule without rewriting saved JSON itself", () => {
+  const source = readFileSync(new URL("../../src/lib/macro-templates.ts", import.meta.url), "utf8");
+  assert.match(source, /mergeEmergencyVisitShowIf\(normalizeMacroLibrary/);
+  assert.match(source, /mergeEmergencyVisitShowIf\(getDefaultMacroLibrary/);
+  assert.doesNotMatch(source, /saveMacroLibrary\(mergeEmergencyVisitShowIf/);
 });
 
 console.log(`macro-show-if ok (${passed})`);

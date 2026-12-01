@@ -94,10 +94,56 @@ export function templateOmittingHidden(
   let next = template;
   for (const question of questions) {
     if (isMacroQuestionVisible(question, questions, answers)) continue;
-    next = next.replace(new RegExp(`\\[\\[\\s*${escapeRegExp(question.id)}\\s*\\]\\]`, "g"), "");
+    next = omitHiddenMacroToken(next, question.id);
   }
   if (next === template) return template;
   return tidyOmittedMacroTemplate(next);
+}
+
+/**
+ * Remove a hidden [[token]] and the short lead-in that only exists to
+ * introduce it ("They", "Medications were", "Taken by ambulance:").
+ * Stops at the previous token, auto-field, tag, or sentence end so the
+ * rest of the paragraph is left alone. A leftover period after that
+ * lead-in is removed too.
+ */
+function omitHiddenMacroToken(template: string, questionId: string): string {
+  const token = new RegExp(`\\[\\[\\s*${escapeRegExp(questionId)}\\s*\\]\\]`, "g");
+  let out = "";
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = token.exec(template))) {
+    const tokenStart = match.index;
+    const tokenEnd = tokenStart + match[0].length;
+    const prefixStart = hiddenTokenPrefixStart(template, last, tokenStart);
+    const beforePrefix = prefixStart > 0 ? template[prefixStart - 1] : "";
+    const startedAfterBreak = prefixStart === 0 || /[.!?>]/.test(beforePrefix);
+    let end = tokenEnd;
+    const trailing = template.slice(tokenEnd).match(/^\s*\./);
+    if (trailing && startedAfterBreak) {
+      end = tokenEnd + trailing[0].length;
+    }
+    out += template.slice(last, prefixStart);
+    last = end;
+  }
+  return out + template.slice(last);
+}
+
+/** First character of a short word prefix immediately before a hidden token. */
+function hiddenTokenPrefixStart(template: string, floor: number, tokenStart: number): number {
+  const gap = template.slice(floor, tokenStart);
+  const markers = ["]]", "}}", ">", ".", "!", "?"];
+  let cut = -1;
+  for (const marker of markers) {
+    const at = gap.lastIndexOf(marker);
+    if (at > cut) cut = at + marker.length - 1;
+  }
+  const lead = gap.slice(cut + 1);
+  if (lead.length > 80) return tokenStart;
+  if (!/^\s*(?:[A-Za-z0-9'’&/:,-]+(?:\s+[A-Za-z0-9'’&/:,-]+)*:?\s*)?$/.test(lead)) {
+    return tokenStart;
+  }
+  return floor + cut + 1;
 }
 
 /** Remove the empty blocks left behind when a hidden token was the whole line. */
@@ -169,4 +215,87 @@ export function readMacroShowIf(value: unknown): MacroShowIf | undefined {
   }
   if (!answers.length) return undefined;
   return { questionId, answers };
+}
+
+const EMERGENCY_VISIT_LABEL = /seen at (?:an )?emergency\s*\/\s*urgent care/i;
+const AMBULANCE_LABEL = /taken by ambulance/i;
+const MEDICATIONS_LABEL = /medications prescribed/i;
+
+function isEmergencyVisitQuestion(question: MacroQuestion): boolean {
+  return (
+    EMERGENCY_VISIT_LABEL.test(question.label) ||
+    /seen_urgent_care|seen_at_an_emergency/i.test(question.id)
+  );
+}
+
+function isAmbulanceQuestion(question: MacroQuestion): boolean {
+  return AMBULANCE_LABEL.test(question.label) || /(?:^|_)(?:taken_)?ambulance$/i.test(question.id);
+}
+
+function isMedicationsQuestion(question: MacroQuestion): boolean {
+  return MEDICATIONS_LABEL.test(question.label) || /medications_prescribed/i.test(question.id);
+}
+
+/**
+ * Options that mean the patient was seen at emergency or urgent care.
+ * "was not seen" is excluded. A plain Yes counts when the question is Yes/No.
+ */
+export function emergencyVisitSeenAnswers(question: Pick<MacroQuestion, "options">): string[] {
+  const options = question.options.map((option) => option.trim()).filter((option) => option.length > 0);
+  const hasYes = options.some((option) => /^yes$/i.test(option));
+  const hasNo = options.some((option) => /^no$/i.test(option));
+  const seen: string[] = [];
+  const used = new Set<string>();
+  for (const option of options) {
+    if (used.has(option)) continue;
+    const notSeen = /\bnot\s+seen\b/i.test(option);
+    const wasSeen = /\b(?:was|were)\s+seen\b/i.test(option);
+    if (wasSeen && !notSeen) {
+      used.add(option);
+      seen.push(option);
+      continue;
+    }
+    if (hasYes && hasNo && /^yes$/i.test(option)) {
+      used.add(option);
+      seen.push(option);
+    }
+  }
+  return seen;
+}
+
+/**
+ * Show ambulance and medications questions only when an earlier
+ * emergency/urgent care question is answered with a "was seen" option
+ * (or Yes). Existing show-if rules are left alone. Option text is not
+ * rewritten. Questions with no matching "was seen" option stay as they are.
+ */
+export function applyEmergencyVisitShowIf(questions: MacroQuestion[]): MacroQuestion[] {
+  const erIndex = questions.findIndex(isEmergencyVisitQuestion);
+  if (erIndex < 0) return questions;
+  const er = questions[erIndex];
+  const answers = emergencyVisitSeenAnswers(er);
+  if (!answers.length) return questions;
+  let changed = false;
+  const next = questions.map((question, index) => {
+    if (index <= erIndex) return question;
+    if (question.showIf) return question;
+    if (!isAmbulanceQuestion(question) && !isMedicationsQuestion(question)) return question;
+    changed = true;
+    return { ...question, showIf: { questionId: er.id, answers: [...answers] } };
+  });
+  return changed ? next : questions;
+}
+
+/** Apply the emergency-visit rule on every macro. Unchanged libraries are returned as-is. */
+export function mergeEmergencyVisitShowIf<T extends { templates: Array<{ questions: MacroQuestion[] }> }>(
+  library: T,
+): T {
+  let changed = false;
+  const templates = library.templates.map((template) => {
+    const questions = applyEmergencyVisitShowIf(template.questions);
+    if (questions === template.questions) return template;
+    changed = true;
+    return { ...template, questions };
+  });
+  return changed ? { ...library, templates } : library;
 }

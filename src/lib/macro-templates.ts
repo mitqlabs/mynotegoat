@@ -1,6 +1,7 @@
 import {
   answersOmittingHidden,
   isMacroQuestionVisible,
+  mergeEmergencyVisitShowIf,
   questionsHaveShowIf,
   readMacroShowIf,
   sanitizeMacroShowIf,
@@ -459,16 +460,16 @@ export function normalizeMacroLibrary(value: unknown): MacroLibraryConfig {
 
 export function loadMacroLibrary(): MacroLibraryConfig {
   if (typeof window === "undefined") {
-    return getDefaultMacroLibrary();
+    return mergeEmergencyVisitShowIf(getDefaultMacroLibrary());
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return getDefaultMacroLibrary();
+      return mergeEmergencyVisitShowIf(getDefaultMacroLibrary());
     }
-    return normalizeMacroLibrary(JSON.parse(raw));
+    return mergeEmergencyVisitShowIf(normalizeMacroLibrary(JSON.parse(raw)));
   } catch {
-    return getDefaultMacroLibrary();
+    return mergeEmergencyVisitShowIf(getDefaultMacroLibrary());
   }
 }
 
