@@ -29,8 +29,13 @@ export function autoRunDays(officeHours: OfficeHoursDay[]): number[] {
   return [0, 1, 2, 3, 4, 5, 6].filter((dow) => open.has((dow + 1) % 7));
 }
 
-export function effectiveRunDays(settings: SmsReminderSettings, officeHours: OfficeHoursDay[]): number[] {
-  return settings.runDays ?? autoRunDays(officeHours);
+/**
+ * The automation runs every day. Saved runDays (and the old "day before
+ * open office days" list) are ignored so they cannot block a day a rule
+ * would send. The stored setting is not rewritten.
+ */
+export function effectiveRunDays(_settings?: SmsReminderSettings, _officeHours?: OfficeHoursDay[]): number[] {
+  return [0, 1, 2, 3, 4, 5, 6];
 }
 
 export function addDaysIso(iso: string, days: number): string {
@@ -376,7 +381,7 @@ export interface CatchUpPlan {
 /**
  * "Send Reminders Now" = catch-up backup (e.g. the phone was dead at 8 AM).
  * Sends TODAY's reminders that never went out (only visits still ahead),
- * plus TOMORROW's when they are due (a run day, at/after the send hour).
+ * plus TOMORROW's when they are due (at/after the send hour).
  * Quiet hours and Key Dates closures still apply; duplicates are removed
  * later by the sent log and claims.
  */

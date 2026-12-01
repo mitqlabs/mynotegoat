@@ -23,28 +23,25 @@ import {
   type SmsReminderSettings,
 } from "@/lib/sms-reminders";
 import {
-  autoRunDays,
-  effectiveRunDays,
   generateDeviceToken,
   hashDeviceToken,
   localNow,
   optOutHowLabel,
   phoneMatchKey,
   searchPatientsToOptOut,
-  WEEKDAY_SHORT,
 } from "@/lib/reminder-automation";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { useSimpleConfirm } from "@/components/fill-confirm-dialog";
 import { getActiveWorkspaceIdSync } from "@/lib/workspace-storage";
 import { patients as patientDirectory } from "@/lib/mock-data";
 import { appConfirm, appPrompt } from "@/components/app-dialog";
-import { MessagePatientsComposer, SendFromIphoneButton, type MessagePatientsPrefill } from "@/components/message-patients-composer";
+import { MessagePatientsComposer, type MessagePatientsPrefill } from "@/components/message-patients-composer";
 import { AutomationWarning } from "@/components/reminder-setup-checklist";
 import { InnerFold, SetupCard } from "@/components/setup-card";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { birthdayLogLabel } from "@/lib/birthday-texts";
 import { lastRunRejectedText } from "@/lib/device-token";
-import { devicesStatus, fmtDate, plainResult, senderRole, fmtDateTime, imacStatus, iphoneStatus, lastCheckedText, lastRunText, officeMacSeen, optOutSummary, optedOutSummary, sectionOpen, type ReminderSection } from "@/lib/reminder-format";
+import { devicesStatus, fmtDate, plainResult, senderRole, fmtDateTime, imacStatus, lastCheckedText, lastRunText, officeMacSeen, optOutSummary, optedOutSummary, sectionOpen, type ReminderSection } from "@/lib/reminder-format";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { automationHealth, AUTO_RUN_LOOKBACK_DAYS } from "@/lib/reminder-automation-health";
 
@@ -116,8 +113,7 @@ export function TextRemindersSettingsPanel() {
     });
   };
 
-  const autoDays = useMemo(() => autoRunDays(scheduleSettings.officeHours), [scheduleSettings.officeHours]);
-  const runDays = effectiveRunDays(settings, scheduleSettings.officeHours);
+  const runDays = [0, 1, 2, 3, 4, 5, 6];
   // One-time tidy-up for offices that set up texts before Messages existed: attach the wording they
   // already use (and save it as a message if needed). Waits a moment so the cloud copy arrives first;
   // never switches anything on or off. Same ids on every computer, so two computers do not make two copies.
@@ -355,16 +351,8 @@ export function TextRemindersSettingsPanel() {
     void refresh();
   };
 
-  const toggleDay = (dow: number) => {
-    const current = new Set(runDays);
-    if (current.has(dow)) current.delete(dow);
-    else current.add(dow);
-    update({ runDays: Array.from(current).sort((a, b) => a - b) });
-  };
-
   const activeDevices = devices.filter((d) => !d.revoked_at);
   const devicesCard = devicesStatus(devices, settings.timeZone);
-  const iphoneCard = iphoneStatus(devices);
   const imacCard = imacStatus(devices);
   const hasIphone = activeDevices.some((d) => d.kind === "iphone");
 
@@ -520,38 +508,6 @@ export function TextRemindersSettingsPanel() {
         title="More"
       >
       <SetupCard
-        onToggle={(next) => setSection("how", next)}
-        open={sectionOpen(settings.sections, "how", false)}
-        summary={`Who sends the texts, and when. Runs ${hourLabel(settings.sendHour)} on ${runDays.map((d) => WEEKDAY_SHORT[d]).join(", ") || "no days"}.`}
-        testId="section-how"
-        title="How it works"
-      >
-        <ul className="list-disc space-y-1.5 pl-5" data-testid="how-it-works">
-          <li>
-            On each run day at {hourLabel(settings.sendHour)}, your main sender (the iPhone or iMac) texts each patient with a visit the next day, one at a time, from the Messages app. Run days: {runDays.map((d) => WEEKDAY_SHORT[d]).join(", ") || "none"}.
-          </li>
-          <li>
-            Who does not get a text: closed days (Key Dates), canceled and no-show visits, patients marked &quot;no text reminders&quot;, patients with no
-            phone, and anyone who replied STOP.
-          </li>
-          <li>
-            Nobody gets two texts. It is one text per patient per day. The backup sender only sends what is still unsent 30 minutes later.
-          </li>
-          <li>
-            <b>NoteGoat</b> on the iPhone texts 5 patients, then asks for the next 5. It also catches a reply of STOP. It runs at each time in the steps, and once more an hour after the last one. That later run sends anything still waiting.
-          </li>
-          <li>
-            <b>Send Reminders Now</b> (Device shortcut) is the backup. Use it if the device was off or dead. It sends today&apos;s missed
-            reminders (only visits still ahead, worded &quot;today&quot;), tomorrow&apos;s if due, and any Message patients texts that are waiting to go out.
-            Anyone already texted is skipped.
-          </li>
-          <li>The iMac looks for texts to send every 10 minutes by itself, so it needs no button. It also notices STOP replies by itself.</li>
-          <li>Test mode means nothing is texted. It only shows in Recent sends what would have gone out. Turn it off when Recent sends looks right.</li>
-        </ul>
-        <SendFromIphoneButton />
-      </SetupCard>
-
-      <SetupCard
         onToggle={(next) => setSection("optout", next)}
         open={sectionOpen(settings.sections, "optout", false)}
         summary={optOutSummary(settings.optOutLine, optOuts.length)}
@@ -582,19 +538,6 @@ export function TextRemindersSettingsPanel() {
         <InnerFold testId="optout-iphone-steps" title="STOP replies">
           <p>The same NoteGoat shortcut catches STOP. Follow the steps at the top. You do not add a second shortcut.</p>
         </InnerFold>
-      </SetupCard>
-
-      <SetupCard
-        onToggle={(next) => setSection("iphone", next)}
-        open={sectionOpen(settings.sections, "iphone", false)}
-        status={iphoneCard.status}
-        summary={iphoneCard.summary}
-        testId="section-iphone"
-        title="Device setup (Shortcuts app)"
-      >
-        <div className="space-y-3" data-testid="iphone-steps">
-          <p>On each template, use Add to iPhone/iMac. One shortcut, named <b>NoteGoat</b>, sends the texts.</p>
-        </div>
       </SetupCard>
 
       <SetupCard
@@ -667,10 +610,6 @@ export function TextRemindersSettingsPanel() {
       </p>
 
       <div className="flex flex-wrap items-end gap-4">
-        <label className="inline-flex h-[42px] items-center gap-2 text-sm font-semibold">
-          <input checked={settings.dryRun} onChange={(e) => update({ dryRun: e.target.checked })} type="checkbox" />
-          Test mode (nothing is texted)
-        </label>
         <label className="grid gap-1">
           <span className={label}>Send time</span>
           <select className={input} onChange={(e) => update({ sendHour: Number(e.target.value) })} value={settings.sendHour}>
@@ -681,48 +620,44 @@ export function TextRemindersSettingsPanel() {
             ))}
           </select>
         </label>
+        <label className="grid gap-1">
+          <span className={label}>Quiet hours from</span>
+          <select className={input} data-testid="quiet-start" onChange={(e) => update({ quietStartHour: Number(e.target.value) })} value={settings.quietStartHour}>
+            {Array.from({ length: 24 }, (_, h) => (
+              <option key={`qs-${h}`} value={h}>
+                {hourLabel(h)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="grid gap-1">
+          <span className={label}>Quiet hours until</span>
+          <select className={input} data-testid="quiet-end" onChange={(e) => update({ quietEndHour: Number(e.target.value) })} value={settings.quietEndHour}>
+            {Array.from({ length: 24 }, (_, h) => (
+              <option key={`qe-${h}`} value={h}>
+                {hourLabel(h)}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+      <p className="text-sm text-[var(--text-muted)]" data-testid="quiet-hours-help">
+        {settings.quietStartHour === settings.quietEndHour
+          ? "Quiet hours are off, so a run can send at any time."
+          : `Nothing is texted from ${hourLabel(settings.quietStartHour)} to ${hourLabel(settings.quietEndHour)}, even if you run the shortcut. Pick the same time for both to turn quiet hours off.`}
+      </p>
 
-      <div className="grid gap-1">
-        <span className={label}>Run days</span>
-        <div className="flex flex-wrap items-center gap-2">
-          {WEEKDAY_SHORT.map((day, dow) => (
-            <button
-              className={`h-[42px] rounded-xl border px-3 text-sm font-semibold ${
-                runDays.includes(dow)
-                  ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-[var(--on-brand)]"
-                  : "border-[var(--line-soft)] bg-[var(--bg-panel)] text-[var(--text-main)]"
-              }`}
-              key={day}
-              onClick={() => toggleDay(dow)}
-              type="button"
-            >
-              {day}
-            </button>
-          ))}
-          {settings.runDays === null ? (
-            <span className="text-sm text-[var(--text-muted)]">Automatic: the day before each open office day.</span>
-          ) : (
-            <button className="text-sm font-semibold text-[var(--brand-primary)]" onClick={() => update({ runDays: null })} type="button">
-              Reset to automatic ({autoDays.map((d) => WEEKDAY_SHORT[d]).join(", ") || "none"})
-            </button>
-          )}
-        </div>
-        <p className="text-sm text-[var(--text-muted)]" data-testid="run-days-help">
-          Pick the days the Device sends texts. Each day it texts the patients who have a visit the <b>next</b> day. For example, if Thursday is picked, patients booked Friday get a text on Thursday.
+      <details className="text-sm" data-testid="test-mode" open={settings.dryRun}>
+        <summary className="cursor-pointer font-semibold text-[var(--text-main)]">Test mode</summary>
+        <label className="mt-2 inline-flex h-[42px] items-center gap-2 text-sm font-semibold">
+          <input checked={settings.dryRun} onChange={(e) => update({ dryRun: e.target.checked })} type="checkbox" />
+          Test mode (nothing is texted)
+        </label>
+        <p className="text-[var(--text-muted)]">
+          Test mode logs what would go out and does not text anyone. Leave it off for normal sending. Turn it on only when you want to check a run without a patient getting a text.
         </p>
-      </div>
-
-      <details className="text-sm" data-testid="birthday-how">
-        <summary className="cursor-pointer font-semibold text-[var(--brand-primary)]">How birthday texts work</summary>
-        <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[var(--text-muted)]">
-          <li>It goes out with the {hourLabel(settings.sendHour)} reminders, from the same iPhone shortcut or iMac. There is nothing new to set up on the Device.</li>
-          <li>Every patient with a date of birth and a phone number gets one, whatever their case status, on the day of their birthday (Feb 29 birthdays get it on Feb 28 in years with no Feb 29).</li>
-          <li>Never patients marked &quot;no text reminders&quot; or who replied STOP. Each patient gets at most one birthday text a year.</li>
-          <li>If the Device fetches a birthday text and does not send it, the same day is tried again the next time Send Reminders runs. A birthday from an earlier day is not sent late.</li>
-          <li>Test mode applies here too: nothing is texted, it only shows below what would have gone out.</li>
-        </ul>
       </details>
+
           {birthdayLog.some((row) => birthdayLogLabel(row.status, row.error, row.claimed_at, localNow(new Date(), settings.timeZone).iso, settings.timeZone) === "Not sent (too late)") ? (
             <p className="text-sm font-semibold text-[var(--text-main)]" data-testid="birthday-late">
               Some birthday texts were not sent (too late).

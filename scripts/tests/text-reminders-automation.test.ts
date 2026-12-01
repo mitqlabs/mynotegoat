@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   autoRunDays,
+  effectiveRunDays,
   backupWaitReason,
   broadcastBackupHold,
   buildDeviceQueue,
@@ -36,6 +37,8 @@ const hours = (open: number[]) => [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dayOfWeek:
 const monWedThu = hours([1, 3, 4]);
 assert.deepEqual(autoRunDays(monWedThu), [0, 2, 3], "Mon/Wed/Thu office → Sun/Tue/Wed runs");
 assert.deepEqual(autoRunDays(hours([1, 2, 3, 4, 5])), [0, 1, 2, 3, 4]);
+assert.deepEqual(effectiveRunDays({ ...defaultSmsReminderSettings(), runDays: [1] }, monWedThu), [0, 1, 2, 3, 4, 5, 6], "saved Run days cannot block a day");
+assert.deepEqual(effectiveRunDays(defaultSmsReminderSettings(), monWedThu), [0, 1, 2, 3, 4, 5, 6]);
 
 const s = { ...defaultSmsReminderSettings(), enabled: true, optOutLine: false };
 assert.equal(s.sendHour, 8);
@@ -46,15 +49,15 @@ let plan = planReminderRun({ now: sun8, settings: s, officeHours: monWedThu, clo
 assert.equal(plan.run, true);
 assert.equal(plan.visitDate, "2026-10-19", "Sunday's run covers Monday");
 plan = planReminderRun({ now: new Date("2026-10-19T15:05:00Z"), settings: s, officeHours: monWedThu, closedIsoDates: new Set() });
-assert.equal(plan.run, false, "Monday is not a run day");
+assert.equal(plan.run, true, "every day can run; the rule decides what goes out");
 plan = planReminderRun({ now: new Date("2026-10-18T14:05:00Z"), settings: s, officeHours: monWedThu, closedIsoDates: new Set() });
 assert.equal(plan.run, false, "07:05 is before the 8 AM send time");
 plan = planReminderRun({ now: sun8, settings: s, officeHours: monWedThu, closedIsoDates: new Set(["2026-10-19"]) });
 assert.equal(plan.run, false, "closed tomorrow → no run");
 plan = planReminderRun({ now: sun8, settings: { ...s, enabled: false }, officeHours: monWedThu, closedIsoDates: new Set() });
 assert.equal(plan.run, false);
-plan = planReminderRun({ now: new Date("2026-10-19T15:05:00Z"), settings: { ...s, runDays: [1] }, officeHours: monWedThu, closedIsoDates: new Set() });
-assert.equal(plan.run, true, "manual run days override");
+plan = planReminderRun({ now: new Date("2026-10-18T15:05:00Z"), settings: { ...s, runDays: [1] }, officeHours: monWedThu, closedIsoDates: new Set() });
+assert.equal(plan.run, true, "a saved Run days list cannot block another day");
 // Send Now (force): skips run day + send hour, still needs enabled.
 plan = planReminderRun({ now: new Date("2026-10-19T22:00:00Z"), settings: s, officeHours: monWedThu, closedIsoDates: new Set(), force: true });
 assert.equal(plan.run, true, "force runs on a non-run day");
@@ -148,9 +151,12 @@ void (async () => {
   c = planCatchUp({ now: new Date("2026-10-19T15:10:00Z"), settings: { ...on, sendHour: 10 }, officeHours: allOpen, closedIsoDates: new Set() });
   assert.deepEqual(c.dates.map((d) => d.mode), ["today"]);
   assert.match(c.reason, /10:00/);
-  // Not a run day for tomorrow (Mon/Wed/Thu office; Monday → Tuesday closed).
+  // Saved office hours no longer drop tomorrow: the automation runs daily.
   c = planCatchUp({ now: new Date("2026-10-19T15:10:00Z"), settings: on, officeHours: monWedThu, closedIsoDates: new Set() });
-  assert.deepEqual(c.dates.map((d) => d.mode), ["today"]);
+  assert.deepEqual(c.dates.map((d) => d.mode), ["today", "tomorrow"]);
+  // A leftover Run days list cannot block tomorrow either.
+  c = planCatchUp({ now: new Date("2026-10-19T15:10:00Z"), settings: { ...on, runDays: [2] }, officeHours: monWedThu, closedIsoDates: new Set() });
+  assert.deepEqual(c.dates.map((d) => d.mode), ["today", "tomorrow"]);
   // Closures (Key Dates) skip that day.
   c = planCatchUp({ now: new Date("2026-10-19T15:10:00Z"), settings: on, officeHours: allOpen, closedIsoDates: new Set(["2026-10-19"]) });
   assert.deepEqual(c.dates.map((d) => d.visitDate), ["2026-10-20"]);
