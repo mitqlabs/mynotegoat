@@ -1,6 +1,7 @@
 "use client";
 
 import { CaseNumberFormatField } from "@/components/case-number-format-field";
+import { NON_PI_LABEL } from "@/lib/case-kind";
 import { NumberInput } from "@/components/number-input";
 import { TimeInput12h } from "@/components/time-input-12h";
 import Link from "next/link";
@@ -3919,7 +3920,7 @@ export default function SettingsPage() {
                             onChange={(event) => updateAppointmentType(entry.id, { patientTypes: { cash: event.target.checked, pi: event.target.checked ? pi : true } })}
                             type="checkbox"
                           />
-                          Non-PI
+                          {NON_PI_LABEL}
                         </label>
                         <label className="inline-flex items-center gap-1">
                           <input
