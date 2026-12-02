@@ -1,6 +1,7 @@
 "use client";
 
 import { joinCaseNumberPrefix } from "@/lib/file-naming";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { caseNamePrefixFor } from "@/lib/file-storage";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
@@ -187,18 +188,17 @@ export default function MyFilesPage() {
 
   // Derived data
   const isSearching = searchQuery.trim().length > 0;
-  const searchLower = searchQuery.trim().toLowerCase();
 
   // When searching, find all matching folders and files across the entire tree
   const searchMatchFolders = useMemo(() => {
     if (!isSearching) return [];
-    return state.folders.filter((f) => !f.deleted && f.name.toLowerCase().includes(searchLower));
-  }, [state.folders, isSearching, searchLower]);
+    return state.folders.filter((f) => !f.deleted && matchesSearchQuery(searchQuery, [f.name]));
+  }, [state.folders, isSearching, searchQuery]);
 
   const searchMatchFiles = useMemo(() => {
     if (!isSearching) return [];
-    return state.files.filter((f) => !f.deleted && f.name.toLowerCase().includes(searchLower));
-  }, [state.files, isSearching, searchLower]);
+    return state.files.filter((f) => !f.deleted && matchesSearchQuery(searchQuery, [f.name]));
+  }, [state.files, isSearching, searchQuery]);
 
   const subfoldersRaw = useMemo(
     () => (isSearching ? searchMatchFolders : getFoldersInParent(state, currentFolderId)),

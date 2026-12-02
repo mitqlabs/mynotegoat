@@ -1,7 +1,7 @@
 "use client";
 
 import { maritalStatusOptions, type MaritalStatus } from "@/lib/marital-status";
-import { matchesPatientListQuery } from "@/lib/patient-name-match";
+import { matchesPatientListQuery, matchesSearchQuery } from "@/lib/patient-name-match";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
 import { useScheduleSettings } from "@/hooks/use-schedule-settings";
@@ -1958,8 +1958,8 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       if (taskStatusFilter === "Open" && task.done) return false;
       if (taskPriorityFilter !== "All" && task.priority !== taskPriorityFilter) return false;
       if (!query) return true;
-      const dueDateUs = formatUsDateFromIso(task.dueDate).toLowerCase();
-      return task.title.toLowerCase().includes(query) || dueDateUs.includes(query);
+      const dueDateUs = formatUsDateFromIso(task.dueDate);
+      return matchesSearchQuery(taskSearch, [task.title, dueDateUs]);
     });
   }, [tasks, taskSearch, taskStatusFilter, taskPriorityFilter, clearedIds]);
 

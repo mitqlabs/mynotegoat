@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { useGoatTerms } from "@/hooks/use-goat-terms";
 import { groupsInQuestion, parseTermList, type GoatTermGroup } from "@/lib/goat-terms";
 import { appConfirm } from "@/components/app-dialog";
@@ -109,8 +110,9 @@ export function GoatSettingsPanel() {
   const [tryQuestion, setTryQuestion] = useState("");
 
   const visible = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    return q ? groups.filter((g) => g.terms.some((t) => t.toLowerCase().includes(q))) : groups;
+    return filter.trim()
+      ? groups.filter((g) => matchesSearchQuery(filter, g.terms))
+      : groups;
   }, [groups, filter]);
   const tried = useMemo(() => (tryQuestion.trim() ? groupsInQuestion(tryQuestion, groups) : []), [tryQuestion, groups]);
 

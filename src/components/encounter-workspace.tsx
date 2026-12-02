@@ -1,6 +1,7 @@
 "use client";
 
 import { ageTokenOn } from "@/lib/age";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { NumberInput } from "@/components/number-input";
 import { NoteOpenTag, useCheckoutNoteGuard } from "@/components/checkout-note-guard";
 import { toInlineMacroHtml } from "@/lib/macro-inline";
@@ -910,17 +911,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       (p) => p.fullName.toLowerCase() === rawQuery,
     );
     if (exactMatchedPatient) return [];
-    const queryWords = rawQuery
-      .replace(/[,.:;]/g, " ")
-      .split(/\s+/)
-      .filter(Boolean);
-    if (queryWords.length === 0) return [];
     return patients
-      .filter((p) => {
-        if (p.deleted) return false;
-        const haystack = p.fullName.toLowerCase().replace(/[,.:;]/g, " ");
-        return queryWords.every((word) => haystack.includes(word));
-      })
+      .filter((p) => !p.deleted && matchesSearchQuery(encounterSearch, [p.fullName]))
       .slice(0, 12);
   }, [encounterSearch]);
 
@@ -1466,16 +1458,12 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
   );
 
   const filteredActiveTreatments = useMemo(() => {
-    const query = chargeSearch.trim().toLowerCase();
-    if (!query) {
+    if (!chargeSearch.trim()) {
       return activeTreatments;
     }
-    return activeTreatments.filter((entry) => {
-      return (
-        entry.name.toLowerCase().includes(query) ||
-        entry.procedureCode.toLowerCase().includes(query)
-      );
-    });
+    return activeTreatments.filter((entry) =>
+      matchesSearchQuery(chargeSearch, [entry.name, entry.procedureCode]),
+    );
   }, [activeTreatments, chargeSearch]);
 
   const runMacro = useMemo(

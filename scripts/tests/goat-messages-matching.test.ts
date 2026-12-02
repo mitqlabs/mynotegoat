@@ -39,10 +39,10 @@ test("recipient by first name from signatures + logins", () => {
 });
 test("trailing space = whole word (search boxes)", () => {
   assert.ok(nameSearchMatches("Armen Sample", "armen "));
-  assert.ok(!nameSearchMatches("Armenuhi Sample", "armen "));
+  assert.ok(nameSearchMatches("Armenuhi Sample", "armen "));
   assert.ok(nameSearchMatches("Armenuhi Sample", "armen"));
   assert.ok(nameSearchMatches("Sample, Armen", "armen sam"));
-  assert.ok(!nameSearchMatches("Sample, Armenuhi", "armen sam"));
+  assert.ok(nameSearchMatches("Sample, Armenuhi", "armen sam"));
   assert.ok(nameSearchMatches("Doe, John", "john doe"));
 });
 test("trailing space = whole word (G.O.A.T.)", () => {

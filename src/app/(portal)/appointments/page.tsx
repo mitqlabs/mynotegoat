@@ -1,6 +1,7 @@
 "use client";
 
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { NumberInput } from "@/components/number-input";
 import { TimeInput12h } from "@/components/time-input-12h";
 import { SmsRemindersPanel } from "@/components/sms-reminders-panel";
@@ -743,7 +744,7 @@ export default function AppointmentsPage() {
     if (!q) return [];
     const attys = contacts.filter((c) => c.category.toLowerCase() === "attorney");
     if (attys.some((c) => c.name.trim().toLowerCase() === q)) return [];
-    return attys.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 6);
+    return attys.filter((c) => matchesSearchQuery(newPtDraft.attorney, [c.name])).slice(0, 6);
   }, [contacts, newPtDraft.attorney]);
   const switchPatientMode = (mode: "existing" | "new") => {
     setPatientMode(mode);

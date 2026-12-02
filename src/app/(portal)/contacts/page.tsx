@@ -1,6 +1,7 @@
 "use client";
 
 import { withMainFirst } from "@/lib/contact-email";
+import { matchesSearchQuery } from "@/lib/search-match";
 
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import { logActivity } from "@/lib/activity-log";
@@ -313,10 +314,9 @@ export default function ContactsPage() {
               normalizeLookupValue(contact.subCategory ?? "") ===
               normalizeLookupValue(resolvedSelectedSubCategory),
           );
-    const query = normalizeLookupValue(contactSearch);
-    const searched = query
-      ? list.filter((contact) => {
-          const haystack = [
+    const searched = contactSearch.trim()
+      ? list.filter((contact) =>
+          matchesSearchQuery(contactSearch, [
             contact.name,
             contact.category,
             // Sub-category is how a specialist is actually found ("pain
@@ -328,11 +328,8 @@ export default function ContactsPage() {
               .map((e) => `${e.name} ${e.label} ${e.email}`)
               .join(" "),
             contact.address ?? "",
-          ]
-            .join(" ")
-            .toLowerCase();
-          return haystack.includes(query);
-        })
+          ]),
+        )
       : list;
     return sortContacts(searched, sort);
   }, [contacts, resolvedSelectedCategory, resolvedSelectedSubCategory, contactSearch, sort]);

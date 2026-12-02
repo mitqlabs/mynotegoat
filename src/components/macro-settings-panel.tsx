@@ -1,6 +1,7 @@
 "use client";
 
 import { isDecompressionSinglePick } from "@/lib/treatment-plans";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { useRef, useMemo, useState } from "react";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
@@ -1174,12 +1175,9 @@ export function MacroSettingsPanel() {
                                 />
                                 <div className="max-h-40 overflow-y-auto rounded-lg border border-[var(--line-soft)]">
                                   {(() => {
-                                    const q = chargePickerSearch.trim().toLowerCase();
-                                    const filtered = q
-                                      ? activeTreatments.filter(
-                                          (t) =>
-                                            t.name.toLowerCase().includes(q) ||
-                                            t.procedureCode.toLowerCase().includes(q),
+                                    const filtered = chargePickerSearch.trim()
+                                      ? activeTreatments.filter((t) =>
+                                          matchesSearchQuery(chargePickerSearch, [t.name, t.procedureCode]),
                                         )
                                       : activeTreatments;
                                     if (!filtered.length) {

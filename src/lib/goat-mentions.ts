@@ -5,6 +5,7 @@
  *  - "@Hannah @Greg <text>" = one confirm card to both.
  */
 import { matchRecipient, type TeamPerson } from "@/lib/goat-message";
+import { matchesSearchQuery } from "@/lib/search-match";
 
 /** The active @token up to the caret, like the Messages composer ("@Dr. A" keeps the title). */
 export function mentionQueryAt(value: string, caret: number): { at: number; query: string } | null {
@@ -14,11 +15,10 @@ export function mentionQueryAt(value: string, caret: number): { at: number; quer
 
 /** Roster rows for a picker query (label or email contains it; "dr. a" also matches doctors by first name). */
 export function filterMentionPeople<T extends { userId: string; label: string; email: string }>(people: T[], query: string, selfId: string | null): T[] {
-  const q = query.toLowerCase().trim();
-  const bare = q.replace(/^dr\.?\s*/, "");
+  const q = query.trim();
   return people
     .filter((p) => p.userId !== selfId)
-    .filter((p) => !q || p.label.toLowerCase().includes(q) || p.email.toLowerCase().includes(q) || (bare && p.label.toLowerCase().replace(/^dr\.?\s*/, "").split(/\s+/).some((w) => w.startsWith(bare))));
+    .filter((p) => !q || matchesSearchQuery(query, [p.label, p.email]));
 }
 
 /** What a picked person inserts: "@Leilani Duque " (the roster label). */

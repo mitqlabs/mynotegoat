@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { patients } from "@/lib/mock-data";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { useWorkspaceMessages, type WorkspaceMessage } from "@/hooks/use-workspace-messages";
 import { useWorkspacePeople, type WorkspacePerson } from "@/hooks/use-workspace-people";
@@ -172,14 +173,13 @@ export function MessagesWorkspace() {
   }, [messages]);
 
   const visibleConversations = useMemo(() => {
-    const term = search.trim().toLowerCase();
     return conversations.filter((c) => {
       if (filterKey !== "all" && c.key !== filterKey) return false;
-      if (!term) return true;
-      if (c.name.toLowerCase().includes(term)) return true;
-      return c.messages.some(
-        (m) => m.body.toLowerCase().includes(term) || m.authorLabel.toLowerCase().includes(term),
-      );
+      if (!search.trim()) return true;
+      return matchesSearchQuery(search, [
+        c.name,
+        ...c.messages.flatMap((m) => [m.body, m.authorLabel]),
+      ]);
     });
   }, [conversations, filterKey, search]);
 
@@ -196,7 +196,7 @@ export function MessagesWorkspace() {
     const q = mentionQuery.query.toLowerCase();
     return people
       .filter((p) => p.userId !== currentUserId)
-      .filter((p) => !q || p.label.toLowerCase().includes(q) || p.email.toLowerCase().includes(q));
+      .filter((p) => !q || matchesSearchQuery(mentionQuery.query, [p.label, p.email]));
     // No cap: the list was cut to 6, so anyone past the sixth teammate only
     // appeared if you typed their name. The dropdown scrolls instead.
   }, [mentionQuery, people, currentUserId]);

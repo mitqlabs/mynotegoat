@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { matchesSearchQuery } from "@/lib/search-match";
 import {
   RichTextTemplateEditor,
   type RichTextTemplateEditorHandle,
@@ -674,26 +675,20 @@ export function ReportTemplateSettingsPanel() {
             />
 
             {(() => {
-              const q = autoFieldSearch.trim().toLowerCase();
-
               const filteredCategories = autoFieldCategories
                 .map((cat) => {
                   const matchingTokens = cat.tokens.filter((token) => {
-                    if (!q) return true;
-                    const label = (tokenLabelMap[token] ?? token).toLowerCase();
-                    return token.toLowerCase().includes(q) || label.includes(q) || cat.label.toLowerCase().includes(q);
+                    if (!autoFieldSearch.trim()) return true;
+                    const label = tokenLabelMap[token] ?? token;
+                    return matchesSearchQuery(autoFieldSearch, [token, label, cat.label]);
                   });
                   return { ...cat, tokens: matchingTokens };
                 })
                 .filter((cat) => cat.tokens.length > 0);
 
-              const filteredPrompts = selectedTemplate.prompts.filter((prompt) => {
-                if (!q) return true;
-                return (
-                  prompt.token.toLowerCase().includes(q) ||
-                  prompt.label.toLowerCase().includes(q)
-                );
-              });
+              const filteredPrompts = selectedTemplate.prompts.filter((prompt) =>
+                matchesSearchQuery(autoFieldSearch, [prompt.token, prompt.label]),
+              );
 
               if (filteredCategories.length === 0 && filteredPrompts.length === 0) {
                 return (

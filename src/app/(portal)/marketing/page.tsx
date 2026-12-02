@@ -1,6 +1,7 @@
 "use client";
 
 import { withMainFirst } from "@/lib/contact-email";
+import { matchesSearchQuery } from "@/lib/search-match";
 
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import { logActivity } from "@/lib/activity-log";
@@ -135,7 +136,6 @@ export default function MarketingPage() {
   };
 
   const rows = useMemo<Row[]>(() => {
-    const q = normalizeName(search);
     return attorneys
       .map((contact) => {
         const counts = casesByName.get(normalizeName(contact.name)) ?? { active: 0, total: 0 };
@@ -148,14 +148,12 @@ export default function MarketingPage() {
         };
       })
       .filter((r) => {
-        if (!q) return true;
-        if (normalizeName(r.contact.name).includes(q)) return true;
+        if (!search.trim()) return true;
         // Also match who went and the notes on any logged activity.
-        return r.activities.some(
-          (a) =>
-            normalizeName(a.repName ?? "").includes(q) ||
-            normalizeName(a.notes ?? "").includes(q),
-        );
+        return matchesSearchQuery(search, [
+          r.contact.name,
+          ...r.activities.flatMap((a) => [a.repName ?? "", a.notes ?? ""]),
+        ]);
       })
       .sort((a, b) => {
         const byName = a.contact.name.localeCompare(b.contact.name);
@@ -197,14 +195,14 @@ export default function MarketingPage() {
       const firmName = nameById.get(contactId) ?? "Unknown firm";
       for (const activity of list) items.push({ activity, firmName });
     }
-    const q = normalizeName(search);
-    const filtered = q
-      ? items.filter(
-          ({ activity, firmName }) =>
-            normalizeName(firmName).includes(q) ||
-            normalizeName(activity.repName ?? "").includes(q) ||
-            normalizeName(activity.notes ?? "").includes(q) ||
-            activity.types.some((t) => normalizeName(t).includes(q)),
+    const filtered = search.trim()
+      ? items.filter(({ activity, firmName }) =>
+          matchesSearchQuery(search, [
+            firmName,
+            activity.repName ?? "",
+            activity.notes ?? "",
+            ...activity.types,
+          ]),
         )
       : items;
     return filtered.sort((a, b) => isoKey(b.activity.date).localeCompare(isoKey(a.activity.date)));
