@@ -68,12 +68,15 @@ export function PackageBuilderSettingsPanel() {
     addPackage,
     updatePackage,
     removePackage,
+    duplicatePackage,
     reorderPackages,
     renamePackageFamily,
     setPackageFamily,
     addPackageTreatment,
     updatePackageTreatmentVisits,
     removePackageTreatment,
+    reorderPackageTreatments,
+    shiftPackageTreatment,
   } = useBillingMacros();
 
   // Per-family draft for the inline "Add Tier" form. Keyed by family
@@ -84,13 +87,9 @@ export function PackageBuilderSettingsPanel() {
   const [packageTreatmentDrafts, setPackageTreatmentDrafts] = useState<
     Record<string, { treatmentId: string; visits: number }>
   >({});
-  // Top-level "Add Family" inline form.
-  const [newFamilyDraft, setNewFamilyDraft] = useState({
-    family: "",
-    tierName: "",
-    totalVisits: 12,
-    discountedPrice: 0,
-  });
+  // Top-level "Add New Package" form — name only. A starter tier is
+  // created so the new family has a cloud-backed row to open and edit.
+  const [newPackageName, setNewPackageName] = useState("");
   // Collapsed/expanded state per family — default-collapsed so a long
   // list of families isn't an overwhelming wall of forms.
   const [openFamilies, setOpenFamilies] = useState<Set<string>>(new Set());
@@ -108,6 +107,8 @@ export function PackageBuilderSettingsPanel() {
   // the same family value moves together.
   const [familyDragKey, setFamilyDragKey] = useState<string | null>(null);
   const [familyDragOverKey, setFamilyDragOverKey] = useState<string | null>(null);
+  const [lineDrag, setLineDrag] = useState<{ packageId: string; treatmentId: string } | null>(null);
+  const [lineDragOver, setLineDragOver] = useState<{ packageId: string; treatmentId: string } | null>(null);
 
   const activeTreatments = useMemo(
     () => billingMacros.treatments.filter((entry) => entry.active),
@@ -169,29 +170,44 @@ export function PackageBuilderSettingsPanel() {
     setOpenFamilies((current) => new Set([...current, familyKeyValue]));
   };
 
-  const handleAddFamily = () => {
-    const familyName = newFamilyDraft.family.trim();
-    if (!familyName) {
-      setError("Family name is required.");
+  const handleAddPackage = () => {
+    const packageName = newPackageName.trim();
+    if (!packageName) {
+      setError("Package name is required.");
       return;
     }
-    if (!newFamilyDraft.tierName.trim()) {
-      setError("First tier name is required.");
+    const exists = billingMacros.packages.some(
+      (entry) => (entry.family ?? "").trim().toLowerCase() === packageName.toLowerCase(),
+    );
+    if (exists) {
+      setError(`A package named "${packageName}" already exists.`);
       return;
     }
+    // A family only exists as a tag on its tiers, so a starter tier is
+    // created and saved with the rest of the library. Treatments and
+    // more tiers are added inside the package, same as the others.
     const ok = addPackage({
-      name: newFamilyDraft.tierName,
-      totalVisits: newFamilyDraft.totalVisits,
-      discountedPrice: newFamilyDraft.discountedPrice,
-      family: familyName,
+      name: "New Tier",
+      totalVisits: 12,
+      discountedPrice: 0,
+      family: packageName,
     });
     if (!ok) {
-      setError(`A tier named "${newFamilyDraft.tierName}" already exists in family "${familyName}".`);
+      setError(`Could not add package "${packageName}".`);
       return;
     }
     setError("");
-    setNewFamilyDraft({ family: "", tierName: "", totalVisits: 12, discountedPrice: 0 });
-    setOpenFamilies((current) => new Set([...current, familyName]));
+    setNewPackageName("");
+    setOpenFamilies((current) => new Set([...current, packageName]));
+  };
+
+  const handleCopyTier = (packageId: string) => {
+    const ok = duplicatePackage(packageId);
+    if (!ok) {
+      setError("Could not copy that tier.");
+      return;
+    }
+    setError("");
   };
 
   // Tier drag: reorders within the source family OR moves to a target
@@ -289,11 +305,6 @@ export function PackageBuilderSettingsPanel() {
 
       <article className="rounded-xl border border-[var(--line-soft)] bg-white p-4">
         <h4 className="text-lg font-semibold">Package Library</h4>
-        <p className="mt-1 text-sm text-[var(--text-muted)]">
-          Group tiers (Gold / Silver / Bronze) under a family (e.g. Spinal
-          Decompression). Drag the family header to reorder families; drag a
-          tier row to reorder within or across families.
-        </p>
 
         <div className="mt-3 space-y-2">
           {groups.length === 0 && (
@@ -317,13 +328,12 @@ export function PackageBuilderSettingsPanel() {
                       ? "border-[var(--brand-primary)] bg-[color-mix(in_srgb,var(--brand-primary)_6%,transparent)]"
                       : "border-[var(--line-soft)] bg-[var(--bg-soft)]"
                 }`}
+                data-family-card={group.key}
                 key={group.key}
               >
                 {/* Family header — drag handle, expand toggle, rename, count */}
                 <div
                   className="flex flex-wrap items-center gap-2 px-3 py-2"
-                  draggable={editingFamily?.key !== group.key}
-                  onDragStart={() => setFamilyDragKey(group.key)}
                   onDragOver={(event) => {
                     if (familyDragKey && familyDragKey !== group.key) {
                       event.preventDefault();
@@ -337,14 +347,24 @@ export function PackageBuilderSettingsPanel() {
                     event.preventDefault();
                     handleFamilyDrop(group.key);
                   }}
-                  onDragEnd={() => {
-                    setFamilyDragKey(null);
-                    setFamilyDragOverKey(null);
-                  }}
                 >
                   <span
-                    aria-hidden="true"
-                    className="cursor-grab text-[var(--text-muted)] select-none"
+                    aria-label="Drag to reorder family"
+                    className="cursor-grab text-[var(--text-muted)] select-none active:cursor-grabbing"
+                    draggable
+                    onDragEnd={() => {
+                      setFamilyDragKey(null);
+                      setFamilyDragOverKey(null);
+                    }}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("text/plain", group.key);
+                      const card = event.currentTarget.closest("[data-family-card]");
+                      if (card instanceof HTMLElement) {
+                        event.dataTransfer.setDragImage(card, 24, 16);
+                      }
+                      setFamilyDragKey(group.key);
+                    }}
                     title="Drag to reorder family"
                   >
                     ⋮⋮
@@ -400,7 +420,8 @@ export function PackageBuilderSettingsPanel() {
                 </div>
 
                 {open && (
-                  <div className="space-y-3 border-t border-[var(--line-soft)] bg-white p-3">
+                  <div className="@container border-t border-[var(--line-soft)] bg-[var(--bg-panel)] p-3">
+                    <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-2">
                     {group.packages.map((entry) => {
                       const assignedVisits = entry.items.reduce(
                         (sum, item) => sum + item.visits,
@@ -437,9 +458,8 @@ export function PackageBuilderSettingsPanel() {
                                 ? "border-[var(--brand-primary)] bg-[color-mix(in_srgb,var(--brand-primary)_6%,transparent)]"
                                 : "border-[var(--line-soft)] bg-[var(--bg-soft)]"
                           }`}
-                          draggable
+                          data-tier-card={entry.id}
                           key={entry.id}
-                          onDragStart={() => setTierDragId(entry.id)}
                           onDragOver={(event) => {
                             if (tierDragId && tierDragId !== entry.id) {
                               event.preventDefault();
@@ -453,16 +473,26 @@ export function PackageBuilderSettingsPanel() {
                             event.preventDefault();
                             handleTierDrop(entry.id);
                           }}
-                          onDragEnd={() => {
-                            setTierDragId(null);
-                            setTierDragOverId(null);
-                          }}
                         >
                           <div className="grid grid-cols-12 gap-3">
-                            <div className="col-span-12 flex items-end gap-2 lg:col-span-5">
+                            <div className="col-span-12 flex items-end gap-2">
                               <span
-                                aria-hidden="true"
-                                className="cursor-grab pb-2 text-[var(--text-muted)] select-none"
+                                aria-label="Drag to reorder tier"
+                                className="cursor-grab pb-2 text-[var(--text-muted)] select-none active:cursor-grabbing"
+                                draggable
+                                onDragEnd={() => {
+                                  setTierDragId(null);
+                                  setTierDragOverId(null);
+                                }}
+                                onDragStart={(event) => {
+                                  event.dataTransfer.effectAllowed = "move";
+                                  event.dataTransfer.setData("text/plain", entry.id);
+                                  const card = event.currentTarget.closest("[data-tier-card]");
+                                  if (card instanceof HTMLElement) {
+                                    event.dataTransfer.setDragImage(card, 24, 16);
+                                  }
+                                  setTierDragId(entry.id);
+                                }}
                                 title="Drag to reorder"
                               >
                                 ⋮⋮
@@ -519,8 +549,8 @@ export function PackageBuilderSettingsPanel() {
                                 value={entry.discountedPrice}
                               />
                             </label>
-                            <div className="col-span-6 flex items-end lg:col-span-1">
-                              <label className="inline-flex h-[34px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--line-soft)] bg-white px-3 text-sm font-semibold">
+                            <div className="col-span-12 grid grid-cols-3 gap-2 sm:col-span-12">
+                              <label className="inline-flex h-[34px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 text-sm font-semibold">
                                 <input
                                   checked={entry.active}
                                   onChange={(event) =>
@@ -532,10 +562,15 @@ export function PackageBuilderSettingsPanel() {
                                 />
                                 Active
                               </label>
-                            </div>
-                            <div className="col-span-6 flex items-end lg:col-span-2">
                               <button
-                                className="h-[34px] w-full rounded-lg border border-[var(--line-soft)] bg-white px-3 py-1 text-sm font-semibold"
+                                className="h-[34px] w-full rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-1 text-sm font-semibold"
+                                onClick={() => handleCopyTier(entry.id)}
+                                type="button"
+                              >
+                                Copy Tier
+                              </button>
+                              <button
+                                className="h-[34px] w-full rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-1 text-sm font-semibold"
                                 onClick={async () => {
                                   if (
                                     (await appConfirm(`Remove tier "${entry.name}" from family "${group.label}"?`))
@@ -623,8 +658,9 @@ export function PackageBuilderSettingsPanel() {
                           </div>
 
                           <div className="mt-2 overflow-x-auto">
-                            <div className="min-w-[640px] space-y-1">
-                              <div className="grid grid-cols-[1.5fr_110px_130px_90px] gap-2 border-b border-[var(--line-soft)] pb-1 text-xs font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                            <div className="space-y-1">
+                              <div className="grid grid-cols-[16px_minmax(0,1.5fr)_64px_88px_auto] gap-2 border-b border-[var(--line-soft)] pb-1 text-xs font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                                <span />
                                 <span>Treatment</span>
                                 <span>Visits</span>
                                 <span>Line Total</span>
@@ -635,19 +671,89 @@ export function PackageBuilderSettingsPanel() {
                                   No treatment lines yet.
                                 </p>
                               )}
-                              {entry.items.map((item) => {
+                              {entry.items.map((item, itemIndex) => {
                                 const treatment = treatmentById.get(item.treatmentId);
                                 if (!treatment) return null;
+                                const isLineDragging =
+                                  lineDrag?.packageId === entry.id &&
+                                  lineDrag.treatmentId === item.treatmentId;
+                                const isLineDragOver =
+                                  lineDragOver?.packageId === entry.id &&
+                                  lineDragOver.treatmentId === item.treatmentId &&
+                                  lineDrag?.treatmentId !== item.treatmentId;
                                 return (
                                   <div
-                                    className="grid grid-cols-[1.5fr_110px_130px_90px] items-center gap-2"
+                                    className={`grid grid-cols-[16px_minmax(0,1.5fr)_64px_88px_auto] items-center gap-2 ${
+                                      isLineDragging
+                                        ? "opacity-50"
+                                        : isLineDragOver
+                                          ? "rounded-md outline outline-1 outline-[var(--brand-primary)]"
+                                          : ""
+                                    }`}
                                     key={`${entry.id}-${item.treatmentId}`}
+                                    onDragLeave={() => {
+                                      if (
+                                        lineDragOver?.packageId === entry.id &&
+                                        lineDragOver.treatmentId === item.treatmentId
+                                      ) {
+                                        setLineDragOver(null);
+                                      }
+                                    }}
+                                    onDragOver={(event) => {
+                                      if (
+                                        lineDrag &&
+                                        lineDrag.packageId === entry.id &&
+                                        lineDrag.treatmentId !== item.treatmentId
+                                      ) {
+                                        event.preventDefault();
+                                        setLineDragOver({
+                                          packageId: entry.id,
+                                          treatmentId: item.treatmentId,
+                                        });
+                                      }
+                                    }}
+                                    onDrop={(event) => {
+                                      event.preventDefault();
+                                      if (
+                                        lineDrag &&
+                                        lineDrag.packageId === entry.id &&
+                                        lineDrag.treatmentId !== item.treatmentId
+                                      ) {
+                                        reorderPackageTreatments(
+                                          entry.id,
+                                          lineDrag.treatmentId,
+                                          item.treatmentId,
+                                        );
+                                      }
+                                      setLineDrag(null);
+                                      setLineDragOver(null);
+                                    }}
                                   >
-                                    <p className="text-sm font-semibold">
+                                    <span
+                                      aria-label="Drag to reorder treatment line"
+                                      className="cursor-grab text-[var(--text-muted)] select-none active:cursor-grabbing"
+                                      draggable
+                                      onDragEnd={() => {
+                                        setLineDrag(null);
+                                        setLineDragOver(null);
+                                      }}
+                                      onDragStart={(event) => {
+                                        event.dataTransfer.effectAllowed = "move";
+                                        event.dataTransfer.setData("text/plain", item.treatmentId);
+                                        setLineDrag({
+                                          packageId: entry.id,
+                                          treatmentId: item.treatmentId,
+                                        });
+                                      }}
+                                      title="Drag to reorder"
+                                    >
+                                      ⋮⋮
+                                    </span>
+                                    <p className="min-w-0 text-sm font-semibold">
                                       {treatment.name} ({treatment.procedureCode})
                                     </p>
                                     <NumberInput
-                                      className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
+                                      className="rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-2 py-1"
                                       min={1}
                                       onChange={(n) =>
                                         updatePackageTreatmentVisits(
@@ -666,18 +772,42 @@ export function PackageBuilderSettingsPanel() {
                                           item.visits,
                                       )}
                                     </p>
-                                    <button
-                                      className="btn btn-secondary btn-sm"
-                                      onClick={async () => {
-                                        if (
-                                          (await appConfirm("Remove this treatment from the package?"))
-                                        )
-                                          removePackageTreatment(entry.id, item.treatmentId);
-                                      }}
-                                      type="button"
-                                    >
-                                      Remove
-                                    </button>
+                                    <div className="flex items-center justify-end gap-1">
+                                      <button
+                                        aria-label="Move treatment up"
+                                        className="grid h-7 w-7 place-items-center rounded-md border border-[var(--line-soft)] bg-[var(--bg-panel)] text-xs font-semibold disabled:opacity-40"
+                                        disabled={itemIndex === 0}
+                                        onClick={() =>
+                                          shiftPackageTreatment(entry.id, item.treatmentId, -1)
+                                        }
+                                        type="button"
+                                      >
+                                        ↑
+                                      </button>
+                                      <button
+                                        aria-label="Move treatment down"
+                                        className="grid h-7 w-7 place-items-center rounded-md border border-[var(--line-soft)] bg-[var(--bg-panel)] text-xs font-semibold disabled:opacity-40"
+                                        disabled={itemIndex === entry.items.length - 1}
+                                        onClick={() =>
+                                          shiftPackageTreatment(entry.id, item.treatmentId, 1)
+                                        }
+                                        type="button"
+                                      >
+                                        ↓
+                                      </button>
+                                      <button
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={async () => {
+                                          if (
+                                            (await appConfirm("Remove this treatment from the package?"))
+                                          )
+                                            removePackageTreatment(entry.id, item.treatmentId);
+                                        }}
+                                        type="button"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
                                   </div>
                                 );
                               })}
@@ -703,7 +833,7 @@ export function PackageBuilderSettingsPanel() {
                     })}
 
                     {/* Add-tier inline form, scoped to this family */}
-                    <div className="rounded-xl border border-dashed border-[var(--line-soft)] bg-white p-3">
+                    <div className="rounded-xl border border-dashed border-[var(--line-soft)] bg-[var(--bg-panel)] p-3 @4xl:col-span-2">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                         Add Tier to {group.label}
                       </p>
@@ -768,6 +898,7 @@ export function PackageBuilderSettingsPanel() {
                         </div>
                       </div>
                     </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -776,91 +907,33 @@ export function PackageBuilderSettingsPanel() {
         </div>
       </article>
 
-      {/* Add Family form — bottom of the panel. Family exists the
-          moment the first tier in it is created. */}
-      <article className="rounded-xl border border-dashed border-[var(--line-soft)] bg-white p-4">
-        <h4 className="text-base font-semibold">Add New Family</h4>
-        <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Create a new family by adding its first tier. You can add more tiers
-          inside the family afterward.
-        </p>
-        <div className="mt-3 grid grid-cols-12 gap-3">
-          <label className="col-span-12 grid min-w-0 gap-1 lg:col-span-4">
+      <article className="rounded-xl border border-dashed border-[var(--line-soft)] bg-[var(--bg-panel)] p-4">
+        <h4 className="text-base font-semibold">Add New Package</h4>
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="grid min-w-[16rem] flex-1 gap-1">
             <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              Family Name
+              Package Name
             </span>
             <input
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2"
-              onChange={(event) =>
-                setNewFamilyDraft((current) => ({
-                  ...current,
-                  family: event.target.value,
-                }))
-              }
+              className="rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-2"
+              onChange={(event) => setNewPackageName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  handleAddPackage();
+                }
+              }}
               placeholder="e.g. Spinal Decompression"
-              value={newFamilyDraft.family}
+              value={newPackageName}
             />
           </label>
-          <label className="col-span-12 grid min-w-0 gap-1 lg:col-span-3">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              First Tier Name
-            </span>
-            <input
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2"
-              onChange={(event) =>
-                setNewFamilyDraft((current) => ({
-                  ...current,
-                  tierName: event.target.value,
-                }))
-              }
-              placeholder="e.g. Gold"
-              value={newFamilyDraft.tierName}
-            />
-          </label>
-          <label className="col-span-6 grid min-w-0 gap-1 lg:col-span-1">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              Visits
-            </span>
-            <NumberInput
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2"
-              min={1}
-              onChange={(n) =>
-                setNewFamilyDraft((current) => ({
-                  ...current,
-                  totalVisits: Math.max(1, n),
-                }))
-              }
-              fallback={1}
-              value={newFamilyDraft.totalVisits}
-            />
-          </label>
-          <label className="col-span-6 grid min-w-0 gap-1 lg:col-span-2">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              Price ($)
-            </span>
-            <NumberInput
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2"
-              min={0}
-              onChange={(n) =>
-                setNewFamilyDraft((current) => ({
-                  ...current,
-                  discountedPrice: Math.max(0, n),
-                }))
-              }
-              step="0.01"
-              fallback={0}
-              value={newFamilyDraft.discountedPrice}
-            />
-          </label>
-          <div className="col-span-12 flex items-end lg:col-span-2">
-            <button
-              className="h-[42px] w-full rounded-xl bg-[var(--brand-primary)] px-4 py-2 font-semibold text-white transition-all active:scale-[0.97] active:brightness-90"
-              onClick={handleAddFamily}
-              type="button"
-            >
-              Add Family
-            </button>
-          </div>
+          <button
+            className="h-[42px] rounded-xl bg-[var(--brand-primary)] px-4 py-2 font-semibold text-white transition-all active:scale-[0.97] active:brightness-90"
+            onClick={handleAddPackage}
+            type="button"
+          >
+            Add New Package
+          </button>
         </div>
       </article>
     </div>

@@ -576,3 +576,48 @@ export function saveBillingMacroLibrary(config: BillingMacroLibraryConfig) {
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   void import("@/lib/kv-cloud").then((m) => m.dualWriteKv(STORAGE_KEY, "macros", config));
 }
+
+
+/** Name for a copied tier, unique among the names already in that family. */
+export function nextCopiedTierName(existingNames: string[], sourceName: string): string {
+  const trimmed = (sourceName || "").trim() || "Tier";
+  const base = `${trimmed} Copy`;
+  const taken = new Set(existingNames.map((name) => name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (taken.has(`${base} ${n}`.toLowerCase())) n += 1;
+  return `${base} ${n}`;
+}
+
+/** Move the item with `fromId` to the current position of `toId`. */
+export function moveItemInOrder<T>(
+  items: T[],
+  getId: (item: T) => string,
+  fromId: string,
+  toId: string,
+): T[] {
+  if (fromId === toId) return items;
+  const fromIndex = items.findIndex((item) => getId(item) === fromId);
+  const toIndex = items.findIndex((item) => getId(item) === toId);
+  if (fromIndex < 0 || toIndex < 0) return items;
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+/** Shift an item one slot up (-1) or down (+1). No-op at the ends. */
+export function shiftItemInOrder<T>(
+  items: T[],
+  getId: (item: T) => string,
+  id: string,
+  direction: -1 | 1,
+): T[] {
+  const index = items.findIndex((item) => getId(item) === id);
+  const nextIndex = index + direction;
+  if (index < 0 || nextIndex < 0 || nextIndex >= items.length) return items;
+  const next = [...items];
+  const [moved] = next.splice(index, 1);
+  next.splice(nextIndex, 0, moved);
+  return next;
+}

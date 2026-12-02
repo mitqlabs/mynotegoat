@@ -6,7 +6,10 @@ import {
   GENERAL_DIAGNOSIS_FOLDER_ID,
   getDefaultBillingMacroLibrary,
   loadBillingMacroLibrary,
+  moveItemInOrder,
+  nextCopiedTierName,
   saveBillingMacroLibrary,
+  shiftItemInOrder,
   type BillingMacroLibraryConfig,
   type DiagnosisFolder,
   type DiagnosisMacro,
@@ -657,6 +660,76 @@ export function useBillingMacros() {
     [updateLibrary],
   );
 
+  const duplicatePackage = useCallback(
+    (packageId: string) => {
+      let ok = false;
+      updateLibrary((current) => {
+        const index = current.packages.findIndex((entry) => entry.id === packageId);
+        if (index < 0) return current;
+        const source = current.packages[index];
+        const family = (source.family ?? "").trim();
+        const existingNames = current.packages
+          .filter((entry) => (entry.family ?? "").trim().toLowerCase() === family.toLowerCase())
+          .map((entry) => entry.name);
+        const copy: TreatmentPackage = {
+          id: createId("package"),
+          name: nextCopiedTierName(existingNames, source.name),
+          totalVisits: source.totalVisits,
+          discountedPrice: source.discountedPrice,
+          active: source.active,
+          items: source.items.map((item) => ({ ...item })),
+          ...(family ? { family } : {}),
+        };
+        const packages = [...current.packages];
+        packages.splice(index + 1, 0, copy);
+        ok = true;
+        return { ...current, packages };
+      });
+      return ok;
+    },
+    [updateLibrary],
+  );
+
+  const reorderPackageTreatments = useCallback(
+    (packageId: string, fromTreatmentId: string, toTreatmentId: string) => {
+      updateLibrary((current) => ({
+        ...current,
+        packages: current.packages.map((entry) => {
+          if (entry.id !== packageId) return entry;
+          const items = moveItemInOrder(
+            entry.items,
+            (item) => item.treatmentId,
+            fromTreatmentId,
+            toTreatmentId,
+          );
+          if (items === entry.items) return entry;
+          return { ...entry, items };
+        }),
+      }));
+    },
+    [updateLibrary],
+  );
+
+  const shiftPackageTreatment = useCallback(
+    (packageId: string, treatmentId: string, direction: -1 | 1) => {
+      updateLibrary((current) => ({
+        ...current,
+        packages: current.packages.map((entry) => {
+          if (entry.id !== packageId) return entry;
+          const items = shiftItemInOrder(
+            entry.items,
+            (item) => item.treatmentId,
+            treatmentId,
+            direction,
+          );
+          if (items === entry.items) return entry;
+          return { ...entry, items };
+        }),
+      }));
+    },
+    [updateLibrary],
+  );
+
   const resetToDefaults = useCallback(() => {
     const previous = loadBillingMacroLibrary();
     const defaults = getDefaultBillingMacroLibrary();
@@ -687,12 +760,15 @@ export function useBillingMacros() {
     addPackage,
     updatePackage,
     removePackage,
+    duplicatePackage,
     reorderPackages,
     renamePackageFamily,
     setPackageFamily,
     addPackageTreatment,
     updatePackageTreatmentVisits,
     removePackageTreatment,
+    reorderPackageTreatments,
+    shiftPackageTreatment,
     resetToDefaults,
   };
 }
