@@ -1,8 +1,8 @@
 "use client";
 
-import { caseNamePrefixFor } from "@/lib/file-storage";
-import { joinCaseNumberPrefix, splitCaseNumberPrefix } from "@/lib/file-naming";
 import { mainEmailOf } from "@/lib/contact-email";
+import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
+import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
 import { normalizeReferralDates, normalizeReferralList } from "@/lib/imaging-dates";
 
@@ -165,18 +165,12 @@ import {
   loadFileManagerState,
   saveFileManagerState,
   addFileRecord,
-  removeFileRecord,
-  renameFileRecord,
   syncPatientFolders,
 } from "@/lib/file-manager";
 import {
   formatFileSize,
-  getSignedUrl,
-  downloadFile,
   uploadFileToStorage,
-  deleteFileFromStorage,
 } from "@/lib/file-storage";
-import { loadEmailSettings, renderEmailTemplate } from "@/lib/email-settings";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { checkOfficeDeletePassword, ensureDeleteAllowed } from "@/lib/delete-guard";
 import { usePlanTier } from "@/lib/plan-context";
@@ -1983,114 +1977,28 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     [patientFolderId],
   );
 
-  const handlePatientFileDelete = useCallback(
-    async (file: FileRecord) => {
-      if (
-        !(await appConfirm(`Permanently delete "${file.name}"?\n\nThis file will be removed from the cloud forever and cannot be recovered.`))
-      ) {
-        return;
-      }
-      setFileManagerState((current) => {
-        const result = removeFileRecord(current, file.id);
-        saveFileManagerState(result.state);
-        return result.state;
-      });
-      await deleteFileFromStorage(file.storagePath);
-    },
-    [],
-  );
-
-  const handlePatientFilePreview = useCallback(async (file: FileRecord) => {
-    const { url, error } = await getSignedUrl(file.storagePath);
-    if (!error && url) {
-      window.open(url, "_blank");
-    }
-  }, []);
-
-  const [renamingFileId, setRenamingFileId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
-  const [renamePrefix, setRenamePrefix] = useState<string | null>(null);
-
-  const startRenameFile = useCallback((file: FileRecord) => {
-    setRenamingFileId(file.id);
-    const split = caseNamePrefixFor(file.folderId, file.name) ?? splitCaseNumberPrefix(file.name, caseNumber, `${lastName}, ${firstName}`);
-    setRenamePrefix(split ? split.prefix : null);
-    setRenameDraft(split ? split.label : file.name);
-  }, []);
-
-  const commitRenameFile = useCallback(() => {
-    const trimmed = renamePrefix ? joinCaseNumberPrefix(renamePrefix, renameDraft) : renameDraft.trim();
-    if (!renamingFileId || !trimmed) {
-      setRenamingFileId(null);
-      return;
-    }
-    setFileManagerState((current) => {
-      const next = renameFileRecord(current, renamingFileId, trimmed);
-      saveFileManagerState(next);
-      return next;
-    });
-    setRenamingFileId(null);
-  }, [renamingFileId, renameDraft, renamePrefix]);
-
-  const [emailingFileId, setEmailingFileId] = useState<string | null>(null);
-  const [emailToast, setEmailToast] = useState("");
-
-  const handleEmailPatientFile = useCallback(async (file: FileRecord) => {
-    setEmailingFileId(file.id);
-    try {
-      const settings = loadEmailSettings();
-      const today = new Date().toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", year: "numeric" });
-      const [ptLastName = "", ptFirstName = ""] = patient.fullName.split(",").map((s) => s.trim());
-      const ctx: Record<string, string> = {
-        FILE_NAME: file.name,
-        TODAY: today,
-        OFFICE_NAME: loadOfficeSettings().officeName || "",
-        FIRST_NAME: ptFirstName,
-        LAST_NAME: ptLastName,
-        FULL_NAME: `${ptFirstName} ${ptLastName}`.trim(),
-        DOB: toUsDate(patient.dob ?? ""),
-        INJURY_DATE: toUsDate(patient.dateOfLoss ?? ""),
-      };
-      const subject = encodeURIComponent(renderEmailTemplate(settings.subjectTemplate, ctx));
-      const body = encodeURIComponent(renderEmailTemplate(settings.bodyTemplate, ctx));
-
-      await downloadFile(file.storagePath, file.name);
-
-      setEmailToast(`"${file.name}" downloaded — check your Downloads folder to attach it.`);
-      setTimeout(() => setEmailToast(""), 6000);
-
-      setTimeout(() => {
-        window.location.href = `mailto:?subject=${subject}&body=${body}`;
-      }, 600);
-    } finally {
-      setTimeout(() => setEmailingFileId(null), 1500);
-    }
-  }, [patient]);
-
-  const canShare = typeof navigator !== "undefined" && !!navigator.share;
-  const [sharingFileId, setSharingFileId] = useState<string | null>(null);
-
-  const handleSharePatientFile = useCallback(async (file: FileRecord) => {
-    setSharingFileId(file.id);
-    try {
-      const { url, error } = await getSignedUrl(file.storagePath);
-      if (error || !url) return;
-      const response = await fetch(url);
-      const blob = await response.blob();
-      const shareFile = new File([blob], file.name, { type: file.mimeType });
-      const shareData: ShareData = { title: file.name, files: [shareFile] };
-      if (navigator.canShare && navigator.canShare(shareData)) {
-        await navigator.share(shareData);
-      } else {
-        await navigator.share({ title: file.name, text: `File: ${file.name}`, url });
-      }
-    } catch (err: unknown) {
-      if (err instanceof Error && err.name === "AbortError") return;
-    } finally {
-      setSharingFileId(null);
-    }
-  }, []);
-
+  const fileActions = usePatientFileActions({
+    patient,
+    onStateChange: setFileManagerState,
+  });
+  const {
+    renamingFileId,
+    renameDraft,
+    setRenameDraft,
+    renamePrefix,
+    startRenameFile,
+    commitRenameFile,
+    cancelRenameFile,
+    emailingFileId,
+    emailToast,
+    handleEmailPatientFile,
+    canShare,
+    sharingFileId,
+    handleSharePatientFile,
+    handlePatientFileDelete,
+    handlePatientFilePreview,
+    downloadPatientFile,
+  } = fileActions;
 
   const availableImagingRegions = useMemo(() => {
     if (!activeRegionModal) {
@@ -7783,27 +7691,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       >
                         <td className="max-w-[260px] py-2.5 pr-3 font-medium">
                           {renamingFileId === file.id ? (
-                            <span className="flex items-center gap-1.5">
-                                {renamePrefix ? (
-                                  <span
-                                    className="shrink-0 select-none whitespace-nowrap rounded bg-[var(--bg-soft)] px-1.5 py-0.5 text-sm text-[var(--text-muted)]"
-                                    title="Added automatically — not editable"
-                                  >
-                                    {renamePrefix}
-                                  </span>
-                                ) : null}
-                                <input
-                              autoFocus
-                              className="min-w-0 flex-1 w-full rounded border border-[var(--brand-primary)] px-1.5 py-0.5 text-sm focus:outline-none"
+                            <PatientFileRenameEditor
+                              onCancel={cancelRenameFile}
+                              onChange={setRenameDraft}
+                              onCommit={commitRenameFile}
+                              prefix={renamePrefix}
                               value={renameDraft}
-                              onChange={(e) => setRenameDraft(e.target.value)}
-                              onBlur={commitRenameFile}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") commitRenameFile();
-                                if (e.key === "Escape") setRenamingFileId(null);
-                              }}
                             />
-</span>
                           ) : (
                             <span className="block break-words line-clamp-2" title={file.name}>{file.name}</span>
                           )}
@@ -7815,83 +7709,18 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                           {new Date(file.createdAt).toLocaleDateString()}
                         </td>
                         <td className="py-2.5 text-right">
-                          <div className="inline-flex items-center gap-1">
-                            {/* Preview */}
-                            <button
-                              className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 transition-colors"
-                              onClick={() => handlePatientFilePreview(file)}
-                              title="Preview"
-                              type="button"
-                            >
-                              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                                <circle cx="11" cy="11" r="8" />
-                                <path d="m21 21-4.35-4.35" strokeLinecap="round" />
-                              </svg>
-                            </button>
-                            {/* Rename */}
-                            <button
-                              className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 transition-colors"
-                              onClick={() => startRenameFile(file)}
-                              title="Rename"
-                              type="button"
-                            >
-                              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                                <path d="M17 3a2.83 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>
-                            {/* Download */}
-                            <button
-                              className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 transition-colors"
-                              onClick={() => downloadFile(file.storagePath, file.name)}
-                              title="Download"
-                              type="button"
-                            >
-                              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                                <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>
-                            {/* Email */}
-                            <button
-                              className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 transition-colors disabled:opacity-40"
-                              disabled={emailingFileId === file.id}
-                              onClick={() => handleEmailPatientFile(file)}
-                              title="Email (download + open email)"
-                              type="button"
-                            >
-                              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                                <rect height="16" rx="2" width="20" x="2" y="4" />
-                                <path d="m22 7-8.97 5.7a1.94 1.94 0 01-2.06 0L2 7" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>
-                            {/* Share (mobile only) */}
-                            {canShare && (
-                              <button
-                                className="rounded-lg p-1.5 text-purple-600 hover:bg-purple-50 transition-colors disabled:opacity-40"
-                                disabled={sharingFileId === file.id}
-                                onClick={() => handleSharePatientFile(file)}
-                                title="Share"
-                                type="button"
-                              >
-                                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                                  <circle cx="18" cy="5" r="3" />
-                                  <circle cx="6" cy="12" r="3" />
-                                  <circle cx="18" cy="19" r="3" />
-                                  <path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98" strokeLinecap="round" />
-                                </svg>
-                              </button>
-                            )}
-                            {/* Delete */}
-                            <button
-                              className="rounded-lg p-1.5 text-red-500 hover:bg-[color-mix(in_srgb,var(--status-alert)_14%,transparent)] transition-colors"
-                              onClick={() => handlePatientFileDelete(file)}
-                              title="Delete"
-                              type="button"
-                            >
-                              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                                <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v13a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6h12Z" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                            </button>
-                          </div>
+                          <PatientFileActionButtons
+                            canShare={canShare}
+                            emailing={emailingFileId === file.id}
+                            file={file}
+                            onDelete={handlePatientFileDelete}
+                            onDownload={downloadPatientFile}
+                            onEmail={handleEmailPatientFile}
+                            onPreview={handlePatientFilePreview}
+                            onRename={startRenameFile}
+                            onShare={handleSharePatientFile}
+                            sharing={sharingFileId === file.id}
+                          />
                         </td>
                       </tr>
                     ))}
