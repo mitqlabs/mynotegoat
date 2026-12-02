@@ -1,7 +1,7 @@
 /**
- * iOS 26 drops a bare If input and a raw Dictionary Value in Send Message.
- * Every opening If must carry a WFConditions row, and Send Message must
- * name the Text and Phone variables.
+ * Every opening If must carry a WFConditions row. Send Message names the
+ * Messages app and takes the Get Dictionary Value text and the Phone Number
+ * straight from the actions, like the old manual steps that worked.
  * Run: npx tsx scripts/tests/shortcut-ios26-actions.test.ts
  */
 import assert from "node:assert/strict";
@@ -58,9 +58,10 @@ for path in files:
             rec = recipients.get("Value") or {}
             sends.append({
                 "contentType": content.get("WFSerializationType"),
-                "contentNames": [item.get("VariableName") for item in body.values() if isinstance(item, dict)],
+                "contentSources": [item.get("OutputName") for item in body.values() if isinstance(item, dict)],
                 "recipientType": recipients.get("WFSerializationType"),
-                "recipientName": rec.get("VariableName"),
+                "recipientSource": rec.get("OutputName"),
+                "messagesApp": (params.get("IntentAppDefinition") or {}).get("BundleIdentifier"),
             })
     out.append({"name": p.get("WFWorkflowName"), "ifs": ifs, "sends": sends})
 print(json.dumps(out))
@@ -69,7 +70,7 @@ assert.equal(parsed.status, 0, parsed.stderr);
 const files = JSON.parse(parsed.stdout) as Array<{
   name: string;
   ifs: Array<{ top: boolean; serial: string; rows: Array<{ code: number; compare?: string; inputType: string; hasVariable: boolean; valueType?: string; varName?: string }> }>;
-  sends: Array<{ contentType: string; contentNames: string[]; recipientType: string; recipientName: string }>;
+  sends: Array<{ contentType: string; contentSources: string[]; recipientType: string; recipientSource: string; messagesApp: string }>;
 }>;
 assert.equal(files.length, 2);
 for (const file of files) {
@@ -96,9 +97,11 @@ for (const file of files) {
   assert.equal(file.sends.length, 1);
   const send = file.sends[0];
   assert.equal(send.contentType, "WFTextTokenString");
-  assert.deepEqual(send.contentNames, ["Text"]);
+  // Same as the old manual steps: the Get Dictionary Value text goes straight in.
+  assert.deepEqual(send.contentSources, ["Dictionary Value"]);
   assert.equal(send.recipientType, "WFTextTokenAttachment");
-  assert.equal(send.recipientName, "Phone");
+  assert.equal(send.recipientSource, "Phone Numbers");
+  assert.equal(send.messagesApp, "com.apple.MobileSMS", "Send Message names the Messages app");
 }
 
 console.log("shortcut-ios26-actions: all checks passed");
