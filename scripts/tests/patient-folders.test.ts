@@ -20,6 +20,7 @@ import {
   phoneKey,
   proveFolderNumbers,
   resolveCaseMoney,
+  sortFolderCasesNewestFirst,
 } from "../../src/lib/patient-folders";
 import { clampSquareCrop, initialPortraitCrop, initialSquareCrop, isPatientPhotoDataUrl, isPatientPhotoPath, movePhotoCrop, moveSquareCrop, resizePhotoCrop } from "../../src/lib/patient-photo";
 import { normalizeFolderCloud } from "../../src/lib/patient-folder-store";
@@ -331,5 +332,29 @@ assert.equal(isIdDocumentName("Handle notes.txt"), false);
 assert.equal(isChoosableIdFile({ name: "ID.pdf", mimeType: "application/pdf" }), true);
 assert.equal(isChoosableIdFile({ name: "Video of ID card.mp4", mimeType: "video/mp4" }), false);
 assert.equal(isChoosableIdFile({ name: "notes.txt", mimeType: "text/plain" }), false);
+
+const caseOrder = sortFolderCasesNewestFirst([
+  { id: "older", dateOfInjury: "06/01/2024" },
+  { id: "oldest", dateOfInjury: "12/23/2023" },
+  { id: "newest", dateOfInjury: "11/30/2026" },
+  { id: "blank", dateOfInjury: "—" },
+  { id: "empty", dateOfInjury: "" },
+]);
+assert.deepEqual(
+  caseOrder.map((row) => row.id),
+  ["newest", "older", "oldest", "blank", "empty"],
+  "Cases box lists the newest date first; rows with no date stay last",
+);
+const original = [
+  { id: "a", dateOfInjury: "01/01/2020" },
+  { id: "b", dateOfInjury: "01/01/2024" },
+];
+const sorted = sortFolderCasesNewestFirst(original);
+assert.deepEqual(original.map((row) => row.id), ["a", "b"], "sorting does not change the stored list");
+assert.deepEqual(sorted.map((row) => row.id), ["b", "a"]);
+const views = readFileSync("src/components/patient-folder-views.tsx", "utf8");
+const casesBox = views.slice(views.indexOf('data-testid="patient-cases"'), views.indexOf("<PatientFolderFiles"));
+assert.match(casesBox, /sortFolderCasesNewestFirst\(folder\.cases\)/);
+assert.doesNotMatch(casesBox, /folder\.cases\.map\(/);
 
 console.log("patient folders OK");

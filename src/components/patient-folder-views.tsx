@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { softPillStyle } from "@/lib/color-utils";
 import { ageOn } from "@/lib/age";
 import { PatientPhotoControl } from "@/components/patient-photo-cropper";
-import { formatDobDisplay, formatFolderMoney, formatPhoneDisplay, splitFullName } from "@/lib/patient-folders";
+import { formatDobDisplay, formatFolderMoney, formatPhoneDisplay, sortFolderCasesNewestFirst, splitFullName } from "@/lib/patient-folders";
 import { PatientFolderFiles } from "@/components/patient-folder-files";
 import { PatientTodoList, type PatientTodoDraft, type PatientTodoItem } from "@/components/patient-todo-list";
 import { normalizeMaritalStatus, type MaritalStatus } from "@/lib/marital-status";
@@ -514,7 +514,7 @@ export function PatientFolderPageView({
           <section className="panel-card min-w-0 p-3 xl:col-span-2" data-testid="patient-cases">
             <h3 className="mb-2 font-semibold">Cases</h3>
             <ul className="grid max-h-64 gap-1 overflow-y-auto">
-              {folder.cases.map((row) => {
+              {sortFolderCasesNewestFirst(folder.cases).map((row) => {
                 const cash = row.kind === "cash";
                 return (
                   <li key={row.id}>
