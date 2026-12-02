@@ -19,15 +19,96 @@ export function questionsHaveShowIf(questions: readonly Pick<MacroQuestion, "sho
   return questions.some((question) => (question.showIf?.answers.length ?? 0) > 0);
 }
 
-/** True when the stored answer is exactly one of the rule's option labels. */
+/**
+ * Option text used for tying, plus a copy without trailing punctuation
+ * so "was seen at an emergency/urgent care Adventist" still matches
+ * an option that ends with a comma.
+ */
+function optionMatchStems(option: string): string[] {
+  const trimmed = option.trim();
+  if (!trimmed) return [];
+  const stripped = trimmed.replace(/[\s,.;:!?]+$/g, "");
+  return stripped && stripped !== trimmed ? [trimmed, stripped] : [trimmed];
+}
+
+/**
+ * True when `text` is the option, starts with it, or contains it.
+ * A match must land on a non-letter boundary so "Yes" does not
+ * latch onto "Yesterday".
+ */
+export function textMatchesMacroOption(text: string, option: string): boolean {
+  const haystack = text.trim();
+  if (!haystack) return false;
+  for (const stem of optionMatchStems(option)) {
+    if (haystack === stem) return true;
+    let from = 0;
+    while (from <= haystack.length - stem.length) {
+      const index = haystack.indexOf(stem, from);
+      if (index < 0) break;
+      const beforeOk = index === 0 || !/[A-Za-z0-9]/.test(haystack[index - 1]);
+      const afterOk =
+        index + stem.length === haystack.length || !/[A-Za-z0-9]/.test(haystack[index + stem.length]);
+      if (beforeOk && afterOk) return true;
+      from = index + 1;
+    }
+  }
+  return false;
+}
+
+/**
+ * Which option an Other / edit answer is still tied to. Exact or
+ * longest start/contains match wins, so typing a hospital name after
+ * "was seen at an emergency/urgent care," keeps that option. Empty
+ * text is tied to nothing.
+ */
+export function macroAnswerTiedOption(
+  value: MacroAnswerValue | undefined,
+  options: readonly string[],
+): string | undefined {
+  const picks = Array.isArray(value)
+    ? value
+    : typeof value === "string"
+      ? [value]
+      : [];
+  const pool = options.map((option) => option.trim()).filter((option) => option.length > 0);
+  const ranked = [...pool].sort((left, right) => right.length - left.length);
+  for (const pick of picks) {
+    const text = pick.trim();
+    if (!text) continue;
+    const exact = pool.find((option) => option === text);
+    if (exact) return exact;
+    const tied = ranked.find((option) => textMatchesMacroOption(text, option));
+    if (tied) return tied;
+  }
+  return undefined;
+}
+
+/**
+ * True when the stored answer is still one of the rule's option labels,
+ * including an Other / edit that starts with or contains a label.
+ * When `options` is passed (the parent question's options), the answer
+ * is tied to the longest matching option first, then checked against
+ * the rule, so "was not seen..." is not treated as "was seen...".
+ */
 export function answerMatchesShowIf(
   value: MacroAnswerValue | undefined,
   expected: readonly string[],
+  options?: readonly string[],
 ): boolean {
   const wanted = new Set(expected.map((entry) => entry.trim()).filter((entry) => entry.length > 0));
   if (!wanted.size) return false;
+  const pool = (options?.length ? options : expected)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
   const picks = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
-  return picks.some((pick) => wanted.has(pick.trim()));
+  return picks.some((pick) => {
+    const text = pick.trim();
+    if (!text) return false;
+    if (wanted.has(text)) return true;
+    const tied = macroAnswerTiedOption(text, pool);
+    if (tied) return wanted.has(tied);
+    return [...wanted].some((label) => textMatchesMacroOption(text, label));
+  });
 }
 
 /**
@@ -52,7 +133,7 @@ export function isMacroQuestionVisible(
   const nextSeen = new Set(seen);
   nextSeen.add(question.id);
   if (!isMacroQuestionVisible(parent, questions, answers, nextSeen)) return false;
-  return answerMatchesShowIf(answers[parent.id], rule.answers);
+  return answerMatchesShowIf(answers[parent.id], rule.answers, parent.options);
 }
 
 export function visibleMacroQuestions(

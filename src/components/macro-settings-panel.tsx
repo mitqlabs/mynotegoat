@@ -5,7 +5,7 @@ import { useRef, useMemo, useState } from "react";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { RichTextTemplateEditor, type RichTextTemplateEditorHandle } from "@/components/rich-text-template-editor";
-import { isMacroQuestionVisible } from "@/lib/macro-show-if";
+import { isMacroQuestionVisible, macroAnswerTiedOption } from "@/lib/macro-show-if";
 import {
   createQuestionId,
   getQuestionIdsFromBody,
@@ -1336,7 +1336,6 @@ export function MacroSettingsPanel() {
                 .map((question) => {
                 const answerValue = answers[question.id];
                 const selectedOptions = Array.isArray(answerValue) ? answerValue : [];
-                const singleAnswer = typeof answerValue === "string" ? answerValue : "";
                 const freeTextValue = Array.isArray(answerValue) ? answerValue.join(", ") : answerValue ?? "";
                 return (
                   <div key={question.id} className="rounded-xl border border-[var(--line-soft)] bg-white p-3">
@@ -1354,6 +1353,7 @@ export function MacroSettingsPanel() {
                         const opts = question.options;
                         const colCount = opts.length >= 5 ? Math.ceil(opts.length / 5) : 1;
                         const perCol = Math.ceil(opts.length / colCount);
+                        const tiedOption = macroAnswerTiedOption(answerValue, opts);
                         const renderOpt = (option: string) => (
                           <label
                             key={`${question.id}-${option}`}
@@ -1361,7 +1361,7 @@ export function MacroSettingsPanel() {
                           >
                             {singlePick ? (
                               <input
-                                checked={selectedOptions.includes(option)}
+                                checked={tiedOption === option}
                                 onChange={() => setAnswers((current) => ({ ...current, [question.id]: [option] }))}
                                 type="radio"
                               />
@@ -1385,7 +1385,7 @@ export function MacroSettingsPanel() {
                               />
                             ) : (
                               <input
-                                checked={singleAnswer === option}
+                                checked={tiedOption === option}
                                 onChange={() =>
                                   setAnswers((current) => ({
                                     ...current,
