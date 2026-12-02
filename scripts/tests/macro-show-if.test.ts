@@ -9,6 +9,7 @@ import {
   applyEmergencyVisitShowIf,
   emergencyVisitSeenAnswers,
   isMacroQuestionVisible,
+  macroAnswerTiedOption,
   mergeEmergencyVisitShowIf,
   questionsHaveShowIf,
   sanitizeMacroShowIf,
@@ -131,7 +132,8 @@ test("several allowed answers, multi-select, and a typed edit that is not the op
     showIf: { questionId: "p", answers: ["Yes", "No"] },
   });
   assert.equal(isMacroQuestionVisible(child, [parent, child], { p: ["No"] }), true);
-  assert.equal(isMacroQuestionVisible(child, [parent, child], { p: "Yes - Glendale" }), false);
+  assert.equal(isMacroQuestionVisible(child, [parent, child], { p: "Yes - Glendale" }), true);
+  assert.equal(isMacroQuestionVisible(child, [parent, child], { p: "Glendale only" }), false);
   assert.equal(isMacroQuestionVisible(child, [parent, child], { p: "" }), false);
 });
 
@@ -396,6 +398,56 @@ test("normalize leaves saved questions without a rule; merge adds it at load", (
     answers: ["was seen at an emergency/urgent care,"],
   });
   assert.equal(library.templates[0].questions[1].showIf, undefined);
+});
+
+test("editing a was-seen answer keeps the option, the radio, and the follow-ups", () => {
+  const questions = applyEmergencyVisitShowIf(mvcQuestions);
+  const seen = "was seen at an emergency/urgent care,";
+  const notSeen = "was not seen at an emergency/urgent care.";
+  const edited = "was seen at an emergency/urgent care, Adventist";
+  const options = mvcQuestions[0].options;
+
+  assert.equal(macroAnswerTiedOption(edited, options), seen);
+  assert.equal(macroAnswerTiedOption("was seen at an emergency/urgent care Adventist", options), seen);
+  assert.equal(macroAnswerTiedOption(notSeen, options), notSeen);
+  assert.equal(macroAnswerTiedOption("", options), undefined);
+  assert.equal(macroAnswerTiedOption("Adventist Hospital", options), undefined);
+
+  const answers = {
+    seen_urgent_care: edited,
+    taken_ambulance: "were taken by the ambulance from the scene of the accident.",
+    medications_prescribed: "prescribed during the hospital visit.",
+    diagnostic_imaging_taken: "has not yet been taken.",
+  };
+  assert.deepEqual(
+    visibleMacroQuestions(questions, answers).map((question) => question.id),
+    ["seen_urgent_care", "taken_ambulance", "medications_prescribed", "diagnostic_imaging_taken"],
+  );
+  const parts = macroInsertParts(mvcBody, questions, answers);
+  const text = renderMacroTemplate(parts.template, parts.answers, { MR_MRS_MS_LAST_NAME: "Ms. Rivera" });
+  assert.match(text, /was seen at an emergency\/urgent care, Adventist/);
+  assert.match(text, /They were taken by the ambulance from the scene of the accident/);
+  assert.match(text, /Medications were prescribed during the hospital visit/);
+
+  assert.deepEqual(
+    visibleMacroQuestions(questions, { ...answers, seen_urgent_care: notSeen }).map((question) => question.id),
+    ["seen_urgent_care", "diagnostic_imaging_taken"],
+  );
+  assert.deepEqual(
+    visibleMacroQuestions(questions, { ...answers, seen_urgent_care: "" }).map((question) => question.id),
+    ["seen_urgent_care", "diagnostic_imaging_taken"],
+  );
+});
+
+test("the fill-out popup and settings radios stay on the edited option", () => {
+  const prompt = readFileSync(new URL("../../src/components/macro-prompt-question.tsx", import.meta.url), "utf8");
+  const panel = readFileSync(new URL("../../src/components/macro-settings-panel.tsx", import.meta.url), "utf8");
+  assert.match(prompt, /macroAnswerTiedOption/);
+  assert.match(prompt, /checked=\{tiedOption === option\}/);
+  assert.doesNotMatch(prompt, /selectedAnswer === option/);
+  assert.match(panel, /macroAnswerTiedOption/);
+  assert.match(panel, /checked=\{tiedOption === option\}/);
+  assert.doesNotMatch(panel, /singleAnswer === option/);
 });
 
 test("the loader applies the emergency-visit rule without rewriting saved JSON itself", () => {

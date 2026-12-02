@@ -8,6 +8,7 @@ import {
   toggleAllMacroCheckboxes,
   toggleMacroCheckbox,
 } from "@/lib/macro-multiselect";
+import { macroAnswerTiedOption } from "@/lib/macro-show-if";
 import type { MacroAnswerMap, MacroQuestion } from "@/lib/macro-templates";
 import { isDecompressionSinglePick } from "@/lib/treatment-plans";
 
@@ -32,12 +33,6 @@ export function MacroPromptQuestion({
     .map((option) => option.trim())
     .filter((option): option is string => Boolean(option));
   const answerValue = answers[question.id];
-  const selectedAnswers = Array.isArray(answerValue)
-    ? answerValue.map((option) => option.trim()).filter((option) => option.length > 0)
-    : typeof answerValue === "string" && answerValue.trim()
-      ? [answerValue.trim()]
-      : [];
-  const selectedAnswer = selectedAnswers[0] ?? "";
   // Decompression "Targeted Segment" / "Which program": one pick
   // per section even if the saved macro question is multi-select.
   const singlePick =
@@ -60,6 +55,9 @@ export function MacroPromptQuestion({
     ? numericOptions.slice(midPoint).map(String)
     : [];
   const selectableOptions = normalizedOptions.length > 0 ? normalizedOptions : question.options;
+  // Keep the radio tied to the option the Other / edit text came from,
+  // even after a hospital name or other detail is typed in.
+  const tiedOption = macroAnswerTiedOption(answerValue, selectableOptions);
   const useMultiColumn = !usePainScaleColumns && selectableOptions.length >= 5;
   // Hidden gesture: title tap selects every checkbox, or clears them when
   // they are already all on. The title keeps the same look as a static
@@ -72,7 +70,7 @@ export function MacroPromptQuestion({
     >
       {singlePick ? (
         <input
-          checked={selectedAnswers.includes(option)}
+          checked={tiedOption === option}
           onChange={() =>
             setAnswers((current) => ({ ...current, [question.id]: [option] }))
           }
@@ -91,7 +89,7 @@ export function MacroPromptQuestion({
         />
       ) : (
         <input
-          checked={selectedAnswer === option}
+          checked={tiedOption === option}
           onChange={() =>
             setAnswers((current) => ({
               ...current,
