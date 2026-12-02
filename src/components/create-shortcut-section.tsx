@@ -1,20 +1,19 @@
 "use client";
 
 /**
- * Text Reminders → the shortcut on a template.
+ * Text Reminders → the one prebuilt shortcut ("Appt. & Bday").
  * One button opens the signed shortcut. The saved Device code sits beside it.
  */
 
 import { useEffect, useRef, useState } from "react";
 import { CollapsibleSection } from "@/components/collapsible-section";
-import { appConfirm } from "@/components/app-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
 import { copyTextNow } from "@/lib/copy-text-now";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, readSetupPlatform } from "@/lib/iphone-setup";
-import { automationOnceSteps, HOME_SCREEN_TIP, howItWorksLine, legacyRules, newRuleId, ruleWhen, shortcutName, withRules } from "@/lib/text-rules";
+import { automationOnceSteps, HOME_SCREEN_TIP, howItWorksLine, legacyRules, ruleWhen } from "@/lib/text-rules";
 import type { SmsTemplate } from "@/lib/sms-template-core";
-import type { SmsReminderSettings, TextRule, TextWhenKind } from "@/lib/sms-reminders";
+import type { SmsReminderSettings, TextRule } from "@/lib/sms-reminders";
 
 /** Signed NoteGoat shortcut. Safari on iPhone, Shortcuts on a Mac. */
 export const SIGNED_SHORTCUT_HREF = "/api/shortcuts/NoteGoat.shortcut";
@@ -212,86 +211,76 @@ export function AutomationOnceSteps({ settings }: { settings: SmsReminderSetting
   );
 }
 
-export function ShortcutAddRow({
-  templateName,
-  rule,
+/** The one prebuilt shortcut. It sends visit reminders and birthday texts. */
+export const PRESET_SHORTCUT_NAME = "Appt. & Bday";
+
+export function PresetShortcutRow({
+  sends,
   code,
   ready,
   busy,
   onOpen,
   onNewCode,
   onCopy,
-  onDelete,
   copyStatus,
 }: {
-  templateName: string;
-  rule: TextRule;
+  /** What the saved texts send, in plain words ("Day before the visit, 8 AM"). */
+  sends: string[];
   code: string;
   ready: boolean;
   busy: boolean;
   onOpen: () => void;
   onNewCode: () => void;
   onCopy: () => void;
-  onDelete: () => void;
   copyStatus: "idle" | "copied" | "failed";
 }) {
   return (
-    <div className="grid gap-2 border-b border-[var(--line-soft)] pb-3" data-testid="shortcut-row">
-      <p className="text-lg font-bold text-[var(--text-main)]" data-testid="shortcut-template">
-        {templateName}
+    <div className="grid gap-2" data-testid="preset-shortcut">
+      <p className="text-lg font-bold text-[var(--text-main)]" data-testid="preset-shortcut-name">
+        {PRESET_SHORTCUT_NAME}
       </p>
-      <p className="text-lg font-bold text-[var(--text-main)]">{ruleWhen(rule)}</p>
-      <div className="flex flex-wrap items-center gap-3">
-      <button className={addButton} data-testid="add-to-device" disabled={busy} onClick={onOpen} type="button">
-        Add to iPhone/iMac
-      </button>
-      {code ? (
-        <>
-          <code className="font-mono text-sm text-[var(--text-main)]" data-testid="device-code">
-            {MASKED_DEVICE_CODE}
-          </code>
-          <button className={quietButton} data-testid="copy-device-code" onClick={onCopy} type="button">
-            {copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Couldn't copy" : "Copy Code"}
-          </button>
-        </>
-      ) : ready ? (
-        <button className={quietButton} data-testid="get-new-code" disabled={busy} onClick={onNewCode} type="button">
-          {busy ? "Saving…" : "Get a new code"}
-        </button>
+      {sends.length ? (
+        <ul className="grid gap-1 text-base font-semibold text-[var(--text-main)]" data-testid="preset-shortcut-sends">
+          {sends.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       ) : null}
-      <button className="text-base font-semibold text-[var(--text-main)]" onClick={onDelete} type="button">
-        Delete
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button className={addButton} data-testid="add-to-device" disabled={busy} onClick={onOpen} type="button">
+          Add to iPhone/iMac
+        </button>
+        {code ? (
+          <>
+            <code className="font-mono text-sm text-[var(--text-main)]" data-testid="device-code">
+              {MASKED_DEVICE_CODE}
+            </code>
+            <button className={quietButton} data-testid="copy-device-code" onClick={onCopy} type="button">
+              {copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Couldn't copy" : "Copy Code"}
+            </button>
+          </>
+        ) : ready ? (
+          <button className={quietButton} data-testid="get-new-code" disabled={busy} onClick={onNewCode} type="button">
+            {busy ? "Saving…" : "Get a new code"}
+          </button>
+        ) : null}
       </div>
       {copyStatus === "failed" ? (
         <p className="font-semibold text-[var(--text-main)]" data-testid="copy-device-code-error">
-          Couldn't copy the code. Try again.
+          {"Couldn't copy the code. Try again."}
         </p>
       ) : null}
     </div>
   );
 }
 
-const WHEN: { kind: TextWhenKind; label: string }[] = [
-  { kind: "day-before", label: "Day before the visit" },
-  { kind: "birthday", label: "Birthdays" },
-  { kind: "open-day", label: "Days the office is open" },
-  { kind: "hours-before", label: "24 hours before the visit" },
-];
-
-const HOURS = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
-
-function hourChoice(hour: number): string {
-  const shown = hour % 12 === 0 ? 12 : hour % 12;
-  return `${shown} ${hour >= 12 ? "PM" : "AM"}`;
-}
-
-const choiceButton = "rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-4 py-3 text-left text-lg font-bold text-[var(--text-main)]";
-const field = "h-[42px] rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 text-base font-semibold text-[var(--text-main)]";
-
+/**
+ * One prebuilt shortcut for every saved text. No per-text shortcuts: the
+ * NoteGoat shortcut already sends visit reminders and birthday texts. Saved
+ * rules are read, never changed here.
+ */
 export function ShortcutsSection({
   settings,
-  update,
   messages,
   devices = [],
   workspaceId = "",
@@ -299,10 +288,10 @@ export function ShortcutsSection({
   open,
   onToggle,
   savedCode,
-  forcedStep,
 }: {
   settings: SmsReminderSettings;
-  update: (patch: Partial<SmsReminderSettings>) => void;
+  /** Kept for callers. The preset does not change settings. */
+  update?: (patch: Partial<SmsReminderSettings>) => void;
   messages: SmsTemplate[];
   devices?: { id: string; kind: string | null; revoked_at: string | null }[];
   workspaceId?: string;
@@ -311,15 +300,11 @@ export function ShortcutsSection({
   onToggle: (next: boolean) => void;
   savedCode?: string | null;
   howOpen?: boolean;
-  /** Screenshot harness. */
+  /** Screenshot harness. Ignored: there is only the preset now. */
   forcedStep?: "list" | "template" | "when";
 }) {
   const saved = messages.filter((message) => !message.deleted);
-  const rules = settings.rules ?? legacyRules(settings);
-  const [step, setStep] = useState<"list" | "template" | "when">(forcedStep ?? "list");
-  const [templateId, setTemplateId] = useState(forcedStep === "when" ? (saved[0]?.id ?? "") : "");
-  const [kind, setKind] = useState<TextWhenKind>("day-before");
-  const [hour, setHour] = useState(8);
+  const rules = (settings.rules ?? legacyRules(settings)).filter((rule) => rule.on);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const copiedTimer = useRef<number | null>(null);
   const code = useSavedDeviceCode({ devices, workspaceId, savedCode, onChanged });
@@ -329,33 +314,6 @@ export function ShortcutsSection({
       if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
     };
   }, []);
-
-  const saveRules = (next: TextRule[]) => update(withRules(settings, next));
-
-  const begin = () => {
-    if (saved.length === 0) {
-      window.dispatchEvent(new Event("notegoat:open-sms-templates"));
-      document.getElementById("settings-sms-templates")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      // Wait for the SMS / Text Templates section to open and mount before creating a message.
-      window.setTimeout(() => window.dispatchEvent(new Event("notegoat:new-text-template")), 100);
-      return;
-    }
-    setTemplateId("");
-    setStep("template");
-  };
-
-  const create = () => {
-    if (!templateId) return;
-    const nextRule: TextRule = { id: newRuleId(), templateId, on: true, kind, hour };
-    nextRule.shortcutName = shortcutName(nextRule);
-    saveRules([...rules, nextRule]);
-    setStep("list");
-  };
-
-  const remove = async (rule: TextRule) => {
-    if (!(await appConfirm("Delete this shortcut?", { confirmLabel: "Delete", danger: true }))) return;
-    saveRules(rules.filter((item) => item.id !== rule.id));
-  };
 
   const finishCopy = (ok: boolean) => {
     if (copiedTimer.current != null) window.clearTimeout(copiedTimer.current);
@@ -378,87 +336,22 @@ export function ShortcutsSection({
   };
 
   const nameOf = (id: string) => saved.find((message) => message.id === id)?.name ?? "Template";
-
-  let body = null;
-  if (step === "template") {
-    body = (
-      <div className="grid gap-3" data-testid="shortcut-choose">
-        {saved.map((message) => (
-          <button
-            className={choiceButton}
-            key={message.id}
-            onClick={() => {
-              setTemplateId(message.id);
-              setKind(/birthday/i.test(message.name) ? "birthday" : "day-before");
-              setHour(8);
-              setStep("when");
-            }}
-            type="button"
-          >
-            {message.name}
-          </button>
-        ))}
-        <button className="text-base font-semibold text-[var(--text-main)]" onClick={() => setStep("list")} type="button">
-          Back
-        </button>
-      </div>
-    );
-  } else if (step === "when") {
-    body = (
-      <div className="grid gap-3" data-testid="shortcut-when">
-        <p className="text-lg font-bold text-[var(--text-main)]">{nameOf(templateId)}</p>
-        <select aria-label="Send when" className={field} onChange={(event) => setKind(event.target.value as TextWhenKind)} value={kind}>
-          {WHEN.map((choice) => (
-            <option key={choice.kind} value={choice.kind}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Time" className={field} onChange={(event) => setHour(Number(event.target.value))} value={hour}>
-          {HOURS.map((value) => (
-            <option key={value} value={value}>
-              {hourChoice(value)}
-            </option>
-          ))}
-        </select>
-        <button className={addButton} data-testid="create-shortcut" disabled={!templateId} onClick={create} type="button">
-          Create Shortcut
-        </button>
-        <button className="text-base font-semibold text-[var(--text-main)]" onClick={() => setStep("template")} type="button">
-          Back
-        </button>
-      </div>
-    );
-  } else {
-    body = (
-      <div className="grid gap-3" data-testid="shortcut-list">
-        {rules.map((rule) => (
-          <ShortcutAddRow
-            busy={code.busy}
-            code={code.code}
-            copyStatus={copyStatus}
-            key={rule.id}
-            onCopy={copyCode}
-            onDelete={() => void remove(rule)}
-            onNewCode={() => void code.getNewCode()}
-            onOpen={code.openShortcut}
-            ready={code.ready}
-            rule={rule}
-            templateName={nameOf(rule.templateId)}
-          />
-        ))}
-        <button className={`${addButton} justify-center`} data-testid="create-shortcut-start" onClick={begin} type="button">
-          Create Shortcut
-        </button>
-      </div>
-    );
-  }
+  const sends = rules.map((rule: TextRule) => `${nameOf(rule.templateId)}: ${ruleWhen(rule)}`);
 
   return (
     <CollapsibleSection onToggle={onToggle} open={open} testId="section-shortcuts" title="Shortcuts">
       <div className="grid gap-3">
         <HowItWorksLine settings={settings} />
-        {body}
+        <PresetShortcutRow
+          busy={code.busy}
+          code={code.code}
+          copyStatus={copyStatus}
+          onCopy={copyCode}
+          onNewCode={() => void code.getNewCode()}
+          onOpen={code.openShortcut}
+          ready={code.ready}
+          sends={sends}
+        />
         <AutomationOnceSteps settings={settings} />
         {code.note ? <p className="font-semibold text-[var(--text-main)]">{code.note}</p> : null}
       </div>

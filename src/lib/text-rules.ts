@@ -59,7 +59,7 @@ export function chosenSendTimes(settings: SmsReminderSettings): string {
 
 /** One short How it works line. Times always come from the saved rules. */
 export function howItWorksLine(settings: SmsReminderSettings): string {
-  return `How it works: choose a template and when it sends, add the shortcut to your Device, then set a Shortcuts automation to run it at those times. Right now that is ${chosenSendTimes(settings)}. ${quietHoursWords(settings.quietStartHour, settings.quietEndHour)}`;
+  return `How it works: choose a template and when it sends, add the Appt. & Bday shortcut to your Device, then set a Shortcuts automation to run it at those times. Right now that is ${chosenSendTimes(settings)}. ${quietHoursWords(settings.quietStartHour, settings.quietEndHour)}`;
 }
 
 /**
@@ -79,22 +79,19 @@ export function automationOnceSteps(settings: SmsReminderSettings): string[] {
   )
     .map((clock) => clockWords(clock.hour, clock.minute))
     .filter((time) => !sendTimes.includes(time));
-  const addNew =
-    "Add every new shortcut to the automation like this: open the automation, tap **Search** at the bottom, type Run Shortcut, and pick the new shortcut.";
   const last = [
     more.length ? `For ${joinPlain(more)}, make another Time of Day automation the same way and pick **NoteGoat** again. ` : "",
-    addNew,
     catchUp.length
-      ? ` Also add one at ${joinPlain(catchUp)}, an hour after the last send, so anything still waiting can go out.`
+      ? `Also add one at ${joinPlain(catchUp)}, an hour after the last send, so anything still waiting can go out.`
       : "",
   ].join("");
   return [
     "Open **Shortcuts**. Tap **Automation** at the bottom. You're in the right place when you see your automations list, or a blank list if this is the first one.",
     "Tap **+** at the top right, then tap **Time of Day**. You're done with this step when the time screen opens.",
     `Set **${first}**. Tap **Daily**, then tap **Next**. You're done when you see the actions screen.`,
-    "Tap **Run Shortcut**, then pick **NoteGoat**. If you don't see Run Shortcut, tap **Search** at the bottom, type Run Shortcut, and pick it. You're done when NoteGoat is in the list.",
+    "Tap **Run Shortcut**, then pick **NoteGoat** (the Appt. & Bday shortcut). If you don't see Run Shortcut, tap **Search** at the bottom, type Run Shortcut, and pick it. You're done when NoteGoat is in the list.",
     "Tap the **Run Shortcut** menu at the top. Choose the one that runs without asking. Tap **Done**, or the back arrow at the top right, to save. You're finished when this automation is in your list.",
-    last,
+    ...(last ? [last] : []),
   ];
 }
 

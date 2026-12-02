@@ -129,7 +129,7 @@ assert.ok(/resolveReminderMessage\(settings, templates\)/.test(server) && /resol
 assert.ok(/birthdayBody/.test(server) && /body: birthdayBody/.test(readFileSync("src/app/api/reminders/queue/route.ts", "utf8")), "queue sends the attached birthday message");
 const panel = readFileSync("src/components/text-reminders-settings-panel.tsx", "utf8");
 assert.ok(/planAutoTextMigration/.test(panel) && !/<MessagesLibraryPanel/.test(panel) && !/<SmsTemplatesSection/.test(panel) && /Edit messages in SMS \/ Text Templates/.test(panel));
-assert.match(readFileSync("src/components/create-shortcut-section.tsx", "utf8"), /Create Shortcut/);
+assert.match(readFileSync("src/components/create-shortcut-section.tsx", "utf8"), /Appt\. & Bday/);
 assert.doesNotMatch(readFileSync("src/components/sms-templates-section.tsx", "utf8"), /Create Shortcut/);
 const lib = readFileSync("src/components/messages-library-panel.tsx", "utf8");
 assert.ok(/message-delete-blocked/.test(lib) && /appConfirm/.test(lib), "delete asks first and is blocked while in use");
