@@ -232,7 +232,7 @@ const eight = withRules(base, [
 ]);
 assert.equal(chosenSendTimes(eight), "8:00 AM for the day-before reminder and 8:00 AM for birthdays");
 const how = howItWorksLine(saved);
-assert.match(how, /^How it works: choose a template and when it sends, add the shortcut to your Device, then set a Shortcuts automation/);
+assert.match(how, /^How it works: choose a template and when it sends, add the Appt. & Bday shortcut to your Device, then set a Shortcuts automation/);
 assert.match(how, /Right now that is 8:00 AM for the day-before reminder and 9:00 AM for birthdays/);
 assert.match(how, /Nothing sends during quiet hours, 9:00 PM to 8:00 AM/);
 assert.match(howItWorksLine(eight), /Right now that is 8:00 AM for the day-before reminder and 8:00 AM for birthdays/);
@@ -244,7 +244,7 @@ const once = automationOnceSteps(saved);
 assert.equal(once.length, 6);
 assert.match(once[0], /Open \*\*Shortcuts\*\*/);
 assert.match(once[2], /Set \*\*8:00 AM\*\*/);
-assert.match(once[5], /Add every new shortcut to the automation like this/);
+assert.doesNotMatch(once.join(" "), /Add every new shortcut/, "one shortcut, nothing new to add");
 assert.match(once[5], /9:00 AM/);
 assert.match(once[5], /10:00 AM/, "catch-up hour is included");
 const onlyEight = automationOnceSteps(eight);

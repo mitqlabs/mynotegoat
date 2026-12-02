@@ -312,7 +312,7 @@ async function main() {
   const panel = readFileSync("src/components/text-reminders-settings-panel.tsx", "utf8");
   const autoSrc = readFileSync("src/components/auto-texts-panel.tsx", "utf8");
   assert.ok(/Edit messages in SMS \/ Text Templates/.test(panel) && /birthdayTexts/.test(autoSrc) && /birthdayTemplateId/.test(autoSrc) && /birthday-preview/.test(autoSrc));
-  assert.match(readFileSync("src/components/create-shortcut-section.tsx", "utf8"), /Create Shortcut/);
+  assert.match(readFileSync("src/components/create-shortcut-section.tsx", "utf8"), /Appt\. & Bday/);
   assert.doesNotMatch(readFileSync("src/components/sms-templates-section.tsx", "utf8"), /Create Shortcut/);
   assert.ok(/kind === "birthday"/.test(readFileSync("src/lib/text-rules.ts", "utf8")));
   const handbook = readFileSync("src/lib/handbook-content.ts", "utf8");
