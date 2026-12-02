@@ -137,3 +137,65 @@ export function formatCashAmount(amount: number): string {
     minimumFractionDigits: 2,
   });
 }
+
+export const CASH_DISCOUNT_MODE_KEY = "casemate.cash-discount-mode.v1";
+
+/** How the Disc column is typed. Stored discount is always a percent of owed. */
+export type CashDiscountInputMode = "percent" | "amount";
+
+export function normalizeCashDiscountInputMode(value: unknown): CashDiscountInputMode {
+  return value === "amount" ? "amount" : "percent";
+}
+
+export function loadCashDiscountInputMode(): CashDiscountInputMode {
+  if (typeof window === "undefined") return "percent";
+  try {
+    return normalizeCashDiscountInputMode(window.localStorage.getItem(CASH_DISCOUNT_MODE_KEY));
+  } catch {
+    return "percent";
+  }
+}
+
+export function saveCashDiscountInputMode(mode: CashDiscountInputMode) {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(CASH_DISCOUNT_MODE_KEY, normalizeCashDiscountInputMode(mode));
+}
+
+export function roundCashCents(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round(value * 100) / 100;
+}
+
+/** Dollar amount taken off a visit from the stored percent. */
+export function discountDollarsFromPercent(owed: number, percent: number): number {
+  if (!(owed > 0) || !(percent > 0)) return 0;
+  return roundCashCents(owed * (percent / 100));
+}
+
+/** What the patient should pay after the stored percent, before any payment. */
+export function payAmountFromPercent(owed: number, percent: number): number {
+  if (!(owed > 0)) return 0;
+  if (!(percent > 0)) return roundCashCents(owed);
+  return roundCashCents(owed - discountDollarsFromPercent(owed, percent));
+}
+
+/** Convert "they should pay this much" into the percent field stored today. */
+export function percentFromPayAmount(owed: number, payAmount: number): number {
+  if (!(owed > 0)) return 0;
+  const pay = Math.min(Math.max(Number.isFinite(payAmount) ? payAmount : 0, 0), owed);
+  const off = owed - pay;
+  if (off <= 0) return 0;
+  return (off / owed) * 100;
+}
+
+export function formatDiscountPercentInput(percent: number): string {
+  if (!(percent > 0)) return "";
+  const rounded = Math.round(percent * 10000) / 10000;
+  return String(rounded);
+}
+
+export function formatPayAmountInput(amount: number): string {
+  if (!(amount > 0)) return "";
+  const cents = roundCashCents(amount);
+  return Number.isInteger(cents) ? String(cents) : cents.toFixed(2);
+}
