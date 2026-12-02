@@ -713,3 +713,16 @@ export function formatDobDisplay(dob: string): string {
   if (!iso) return dob.trim();
   return `${iso[2]}/${iso[3]}/${iso[1]}`;
 }
+
+
+/** Sort Cases-box rows by the date shown on the row, newest first. No date goes last. Does not mutate the input. */
+export function sortFolderCasesNewestFirst<T extends { dateOfInjury?: string }>(cases: readonly T[]): T[] {
+  return [...cases].sort((a, b) => {
+    const aDate = parseDateOnly((a.dateOfInjury ?? "").trim() === "—" ? "" : a.dateOfInjury);
+    const bDate = parseDateOnly((b.dateOfInjury ?? "").trim() === "—" ? "" : b.dateOfInjury);
+    if (!aDate && !bDate) return 0;
+    if (!aDate) return 1;
+    if (!bDate) return -1;
+    return bDate.getTime() - aDate.getTime();
+  });
+}
