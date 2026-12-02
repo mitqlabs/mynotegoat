@@ -70,13 +70,6 @@ function fields(items: [string, string][]): string {
   return `<dict><key>Value</key><dict><key>WFDictionaryFieldValueItems</key><array>${rows}</array></dict><key>WFSerializationType</key>${S("WFDictionaryFieldValue")}</dict>`;
 }
 
-function namedVar(name: string): string {
-  return dict([
-    ["Type", S("Variable")],
-    ["VariableName", S(name)],
-  ]);
-}
-
 /**
  * iOS 26 Condition field. A bare WFTextTokenAttachment imports as a blank
  * Condition. The input has to be a Type=Variable wrapper, inside WFConditions.
@@ -127,8 +120,6 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
   const dItems = U();
   const txt = U();
   const ph = U();
-  const textBody = U();
-  const phoneBody = U();
   const phoneNumbers = U();
   const sendBody = U();
   const actions = [
@@ -231,34 +222,28 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
       ],
       ph,
     ),
-    action(
-      "is.workflow.actions.gettext",
-      [["WFTextActionText", textToken("", output(txt, "Dictionary Value"))]],
-      textBody,
-    ),
-    action("is.workflow.actions.setvariable", [
-      ["WFVariableName", S("Text")],
-      ["WFInput", attachment(output(textBody, "Text"))],
-    ]),
-    action(
-      "is.workflow.actions.gettext",
-      [["WFTextActionText", textToken("", output(ph, "Dictionary Value"))]],
-      phoneBody,
-    ),
-    // iOS 26 Send Message can't use plain Text as a recipient.
+    // Phone Numbers from the raw phone value, so Send Message gets a real Phone Number.
     action(
       "is.workflow.actions.detect.phonenumber",
-      [["WFInput", attachment(output(phoneBody, "Text"))]],
+      [["WFInput", attachment(output(ph, "Dictionary Value"))]],
       phoneNumbers,
     ),
-    action("is.workflow.actions.setvariable", [
-      ["WFVariableName", S("Phone")],
-      ["WFInput", attachment(output(phoneNumbers, "Phone Numbers"))],
-    ]),
+    // Name the Messages app and point Recipients and Message straight at the
+    // action outputs, like Apple's own exports. Otherwise iOS 26 opens a blank
+    // compose sheet.
     action("is.workflow.actions.sendmessage", [
+      [
+        "IntentAppDefinition",
+        dict([
+          ["BundleIdentifier", S("com.apple.MobileSMS")],
+          ["IntentClassName", S("INSendMessageIntent")],
+          ["Name", S("Messages")],
+          ["TeamIdentifier", S("0000000000")],
+        ]),
+      ],
       ["ShowWhenRun", B(false)],
-      ["WFSendMessageContent", textToken("", namedVar("Text"))],
-      ["WFSendMessageActionRecipients", attachment(namedVar("Phone"))],
+      ["WFSendMessageContent", textToken("", output(txt, "Dictionary Value"))],
+      ["WFSendMessageActionRecipients", attachment(output(phoneNumbers, "Phone Numbers"))],
     ]),
     action("is.workflow.actions.downloadurl", [
       ["WFURL", S(ack)],

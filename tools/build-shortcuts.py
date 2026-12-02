@@ -33,8 +33,12 @@ def fields(items):
         {"WFItemType": 0, "WFKey": tstr(k), "WFValue": v} for k, v in items]},
         "WFSerializationType": "WFDictionaryFieldValue"}
 
-def named_var(name):
-    return {"Type": "Variable", "VariableName": name}
+MESSAGES_APP = {
+    "BundleIdentifier": "com.apple.MobileSMS",
+    "IntentClassName": "INSendMessageIntent",
+    "Name": "Messages",
+    "TeamIdentifier": "0000000000",
+}
 
 def condition_input(value):
     """iOS 26 If input. A bare token attachment imports as a blank Condition."""
@@ -84,6 +88,9 @@ def failed_fetch_notice():
             WFNotificationActionBody=tstr(SETUP_AGAIN)),
         act("is.workflow.actions.conditional", GroupingIdentifier=msg_if, WFControlFlowMode=2),
         act("is.workflow.actions.conditional", GroupingIdentifier=err_if, WFControlFlowMode=2),
+        # One notice is enough. Without this the loop asks again and shows the
+        # same quiet-hours notice up to 8 times.
+        act("is.workflow.actions.exit"),
     ]
 
 
@@ -95,8 +102,8 @@ def build(name, query, notify_on_stop=False):
     the error or message instead of exiting with nothing on screen.
     """
     auth = [("Authorization", tstr("Bearer ", var("Token")))]
-    loop, iff, rep = U(), U(), U()
-    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, text_id, phone_id, send_id, phnum_id = (U() for _ in range(12))
+    loop, iff, rep, guard = U(), U(), U(), U()
+    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, send_id, phnum_id = (U() for _ in range(10))
     acts = [
         act("is.workflow.actions.gettext", UUID=tk, WFTextActionText=""),  # index 0 = import question
         act("is.workflow.actions.setvariable", WFVariableName="Token",
@@ -131,24 +138,25 @@ def build(name, query, notify_on_stop=False):
             WFInput=att(var("Repeat Item"))),
         act("is.workflow.actions.getvalueforkey", UUID=ph, WFDictionaryKey="phone",
             WFInput=att(var("Repeat Item"))),
-        # Coerce each dictionary value through Text, then name it. iOS 26
-        # leaves Send Message blank when the content is a raw Dictionary Value.
-        act("is.workflow.actions.gettext", UUID=text_id,
-            WFTextActionText=tstr("", out(txt, "Dictionary Value"))),
-        act("is.workflow.actions.setvariable", WFVariableName="Text",
-            WFInput=att(out(text_id, "Text"))),
-        act("is.workflow.actions.gettext", UUID=phone_id,
-            WFTextActionText=tstr("", out(ph, "Dictionary Value"))),
-        # Send Message can't turn plain Text into a recipient on iOS 26
-        # ("couldn't convert from Text to Contact, Phone Number"). Get Phone
-        # Numbers from Input makes it a real Phone Number first.
+        # Same as the manual steps that worked: Get Dictionary Value text and
+        # phone from Repeat Item, then hand those straight to Send Message. The
+        # phone goes through Get Phone Numbers so Send Message gets a real
+        # Phone Number, not plain Text.
         act("is.workflow.actions.detect.phonenumber", UUID=phnum_id,
-            WFInput=att(out(phone_id, "Text"))),
-        act("is.workflow.actions.setvariable", WFVariableName="Phone",
-            WFInput=att(out(phnum_id, "Phone Numbers"))),
+            WFInput=att(out(ph, "Dictionary Value"))),
+        # Apple's own exports name the Messages app on Send Message
+        # (IntentAppDefinition) and point Recipients and Message straight at the
+        # action outputs. Without them iOS 26 opens a blank compose sheet. Never
+        # open Messages for a row that has no phone number.
+        if_open(guard, out(phnum_id, "Phone Numbers"), 100),
         act("is.workflow.actions.sendmessage", ShowWhenRun=False,
-            WFSendMessageContent=tstr("", named_var("Text")),
-            WFSendMessageActionRecipients=att(named_var("Phone"))),
+            IntentAppDefinition=MESSAGES_APP,
+            WFSendMessageContent=tstr("", out(txt, "Dictionary Value")),
+            WFSendMessageActionRecipients=att(out(phnum_id, "Phone Numbers"))),
+        act("is.workflow.actions.conditional", GroupingIdentifier=guard, WFControlFlowMode=1),
+        act("is.workflow.actions.notification", WFNotificationActionTitle="NoteGoat",
+            WFNotificationActionBody=tstr("A text had no phone number, so it was skipped.")),
+        act("is.workflow.actions.conditional", GroupingIdentifier=guard, WFControlFlowMode=2),
         act("is.workflow.actions.downloadurl", UUID=U(), WFURL=f"{ORIGIN}/api/reminders/ack",
             WFHTTPMethod="POST", ShowHeaders=True, WFHTTPHeaders=fields(auth), WFHTTPBodyType="JSON",
             WFJSONValues=fields([("visitDate", tstr("", var("VisitDate"))),
