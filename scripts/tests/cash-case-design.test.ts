@@ -51,7 +51,10 @@ const patientsPage = read("src/app/(portal)/patients/page.tsx");
 assert.equal(patientsPage.includes("isCashPatient: base.isCashPatient"), false);
 assert.match(patientsPage, /askKind=\{casePopup\.source === "add"\}/);
 assert.match(patientsPage, /const cash = draft\.kind === "cash"/);
-assert.match(patientsPage, /mode === "cases" && patient\.isCashPatient/);
+assert.doesNotMatch(patientsPage, /mode === "cases" && patient\.isCashPatient/);
+assert.match(patientsPage, /isNonPiPatient\(patient\)/);
+assert.match(patientsPage, /data-testid="case-list-non-pi-tab"/);
+assert.match(patientsPage, /NON_PI_LABEL/);
 assert.match(patientsPage, /data-testid="patient-list-type-filter"/);
 assert.match(patientsPage, /new-patient-kind/);
 

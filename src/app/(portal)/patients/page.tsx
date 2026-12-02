@@ -7,6 +7,9 @@ import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-ty
 import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { mdyToIso, reviewCasePopup, scheduleCaseLabel, takeNewPatientPrefill, type CasePopupConflict, type CasePopupDraft } from "@/lib/new-patient-intake";
 import { CaseKindChoice } from "@/components/case-kind-choice";
+import { NON_PI_LABEL, isNonPiPatient, nonPiExamOrFirstVisit, nonPiPackageBalance } from "@/lib/case-kind";
+import { usePatientPackages } from "@/hooks/use-patient-packages";
+import { formatCashAmount } from "@/lib/cash-payments";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
 import { isSelfRepresentedAttorney, SELF_ATTORNEY_VALUE } from "@/lib/attorney-picker";
 import { isoToUsDate } from "@/components/us-date-input";
@@ -604,6 +607,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   const { caseStatuses, lienLabel, lienOptions, complianceEnabled } = useCaseStatuses();
   const { allOptions: allComplianceOptions, options: complianceOptions, shownOptions: complianceShownOptions } = useComplianceOptions();
   const { scheduleAppointments, addAppointments } = useScheduleAppointments();
+  const { packagesByPatient } = usePatientPackages();
   const { appointmentTypes } = useScheduleAppointmentTypes();
   const { scheduleSettings: globalScheduleSettings } = useScheduleSettings();
   /** After Create Patient: booking result (shown in the form when the visit couldn't be booked). */
@@ -644,7 +648,8 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     return pending ?? defaultLienOption;
   }, [lienOptions, defaultLienOption]);
   const [view, setView] = useState<PatientView>("list");
-  // Patient List type filter. Case List stays PI and never includes cash cases.
+  // Patient List type filter. Case List List/Detail/Case Flow/To Do stay PI;
+  // the Non-PI tab uses section "cash".
   const [section, setSection] = useState<"all" | "pi" | "cash" | "birthdays">(mode === "cases" ? "pi" : "all");
   // Cash is a list. Birthdays is its own view. All and PI use the selected sub-tab.
   const activeView: PatientView =
@@ -1153,6 +1158,20 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     [columnOrder, reviewFilter, complianceEnabled],
   );
 
+  const visitsByPatientId = useMemo(() => {
+    const map = new Map<string, Array<{ date: string; status?: string }>>();
+    for (const appointment of scheduleAppointments) {
+      if (!appointment.patientId) continue;
+      const list = map.get(appointment.patientId) ?? [];
+      list.push({ date: appointment.date, status: appointment.status });
+      map.set(appointment.patientId, list);
+    }
+    return map;
+  }, [scheduleAppointments]);
+
+  const examOrFirstVisitOf = (patient: PatientRecord) =>
+    nonPiExamOrFirstVisit(initialExamOf(patient, initialExamIndex), visitsByPatientId.get(patient.id) ?? []);
+
   const filteredPatients = useMemo(() => {
     const q = searchDraft.trim().toLowerCase();
     // Month-range bounds within the selected year (only meaningful when a
@@ -1165,15 +1184,18 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const filtered = patients.filter((patient) => {
       // Skip soft-deleted patients
       if (patient.deleted) return false;
-      // Case List is the PI list: cash cases stay off it. Patient List
-      // filters All / PI / Cash. Birthdays uses the raw list, not this one.
-      if (mode === "cases" && patient.isCashPatient) return false;
-      if (section === "pi" && patient.isCashPatient) return false;
-      if (section === "cash" && !patient.isCashPatient) return false;
+      // Case List List/Detail/Case Flow/To Do stay PI (section starts as "pi").
+      // The Non-PI tab and Patient List Cash filter use section === "cash".
+      if (section === "pi" && isNonPiPatient(patient)) return false;
+      if (section === "cash" && !isNonPiPatient(patient)) return false;
 
       // Patient List and Case List share matchesPatientListQuery (name + attorney).
+      // The Non-PI tab also searches phone, since those rows have no attorney.
       // Words followed by a space are whole words ("armen " ≠ Armenuhi).
-      const matchesSearch = matchesPatientListQuery(searchDraft, [patient.fullName, patient.attorney]);
+      const matchesSearch =
+        section === "cash"
+          ? matchesPatientListQuery(searchDraft, [patient.fullName, patient.phone])
+          : matchesPatientListQuery(searchDraft, [patient.fullName, patient.attorney]);
 
       // Filter by INITIAL EXAM date (year + optional month range within
       // it), falling back to the date of injury — a patient taken in today
@@ -1181,7 +1203,12 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       // First real date of: initial exam, date of injury, or (added before any
       // case details) the day they were added. -1 = no date, so skip it.
       const examYm =
-        [initialExamOf(patient, initialExamIndex), patient.dateOfLoss, patient.lastUpdate ?? ""]
+        [
+          initialExamOf(patient, initialExamIndex),
+          section === "cash" ? nonPiExamOrFirstVisit("", visitsByPatientId.get(patient.id) ?? []) : "",
+          patient.dateOfLoss,
+          patient.lastUpdate ?? "",
+        ]
           .map(extractYearMonthNumber)
           .find((n) => n > 0) ?? -1;
       const matchesYear =
@@ -1312,7 +1339,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
 
     return sorted;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- officeOverrides re-runs the filter after an office-cell save (the patient list is module-level)
-  }, [attorney, searchDraft, status, complianceEnabled, complianceFilter, complianceOf, complianceOptions, reviewFilter, reviewOf, year, fromMon, toMon, sortColumn, sortAsc, section, mode, multiLocation, selectedLocationId, locations, initialExamIndex, officeOverrides, listVersion]);
+  }, [attorney, searchDraft, status, complianceEnabled, complianceFilter, complianceOf, complianceOptions, reviewFilter, reviewOf, year, fromMon, toMon, sortColumn, sortAsc, section, mode, multiLocation, selectedLocationId, locations, initialExamIndex, officeOverrides, listVersion, visitsByPatientId]);
 
   const intakePatients = useMemo(
     () => filteredPatients.filter((patient) => isInNewPatientIntake(patient, initialExamIndex)),
@@ -1796,7 +1823,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     })();
     const loc = multiLocation && selectedLocationId ? locations.find((l) => l.id === selectedLocationId) : null;
     return [
-      mode === "cases" ? "PI" : section === "cash" ? "Cash" : section === "all" ? "All" : "PI",
+      mode === "cases" && section === "cash" ? NON_PI_LABEL : mode === "cases" ? "PI" : section === "cash" ? "Cash" : section === "all" ? "All" : "PI",
       // While searching, the year is not applied (same as the list).
       q ? `Search: “${q}” · all years` : year !== "ALL" ? `Initial Exam: ${monthSpan ? `${monthSpan} ` : ""}${year}` : "All years",
       loc ? `Location: ${locationLabel(loc)}` : multiLocation && selectedLocationId === NO_OFFICE_FILTER ? `Location: ${NO_OFFICE_LABEL}` : "",
@@ -2124,6 +2151,39 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     return `${fmt(today)} - ${fmt(weekEnd)}, ${weekEnd.getFullYear()}`;
   }, []);
 
+  const handlePrintNonPi = () => {
+    const cols = [
+      {
+        label: "Patient",
+        cell: (patient: PatientRecord): string | PrintCell =>
+          patient.phone ? { text: patient.fullName, sub: patient.phone } : patient.fullName,
+      },
+      {
+        label: "Initial Exam",
+        cell: (patient: PatientRecord) => formatLeadingDateDisplay(examOrFirstVisitOf(patient) || "-"),
+      },
+      { label: "Status", cell: (patient: PatientRecord) => patient.caseStatus },
+      {
+        label: "Balance",
+        cell: (patient: PatientRecord) => {
+          const balance = nonPiPackageBalance(packagesByPatient[patient.id]);
+          return balance == null ? "—" : formatCashAmount(balance);
+        },
+      },
+    ];
+    const html = buildPrintTableHtml({
+      officeName: loadOfficeSettings().officeName,
+      title: `Patients — ${NON_PI_LABEL}`,
+      description: printFilterParts().join(" · "),
+      columns: cols.map((c) => c.label),
+      rows: listedPatients.map((patient) => cols.map((c) => c.cell(patient))),
+      printedAt: formatPrintedAt(),
+      rowNoun: "patient",
+      emptyText: "No patients match the selected filters.",
+    });
+    printHtmlDocument(html);
+  };
+
   const openHref = (id: string) => `/patients/${id}`;
 
   return (
@@ -2224,7 +2284,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         )}
 
         <div className={`${mode === "cases" ? "" : "mt-4"} space-y-2`}>
-          {/* Top row: patient type. The Case List is PI only. */}
+          {/* Top row: patient type on Patient List. Case List keeps Birthdays + Add Case. */}
           <div className="flex flex-wrap items-center gap-2">
             {mode !== "cases" && (
               <div className="flex flex-wrap gap-2" data-testid="patient-list-type-filter">
@@ -2264,48 +2324,60 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
               </button>
             )}
           </div>
-          {/* PI sub-tabs (only in the Personal Injury section) */}
-          {(section === "pi" || section === "all") && (
+          {/* PI sub-tabs. On Case List they stay visible so you can leave Birthdays or Non-PI. */}
+          {(mode === "cases" || section === "pi" || section === "all") && (
             <div className="flex flex-wrap items-center gap-2 border-t border-[var(--line-soft)] pt-2">
               <button
                 className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
-                  view === "list" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
+                  section !== "cash" && section !== "birthdays" && view === "list" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
                 }`}
-                onClick={() => setView("list")}
+                onClick={() => {
+                  if (mode === "cases") setSection("pi");
+                  setView("list");
+                }}
                 type="button"
               >
                 List
               </button>
               <button
                 className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
-                  view === "detail" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
+                  section !== "cash" && section !== "birthdays" && view === "detail" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
                 }`}
-                onClick={() => setView("detail")}
+                onClick={() => {
+                  if (mode === "cases") setSection("pi");
+                  setView("detail");
+                }}
                 type="button"
               >
                 Detail
               </button>
               <button
                 className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
-                  view === "caseFlow" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
+                  section !== "cash" && section !== "birthdays" && view === "caseFlow" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
                 }`}
-                onClick={() => setView("caseFlow")}
+                onClick={() => {
+                  if (mode === "cases") setSection("pi");
+                  setView("caseFlow");
+                }}
                 type="button"
               >
                 Case Flow
               </button>
               <button
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${
-                  view === "toDo" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
+                  section !== "cash" && section !== "birthdays" && view === "toDo" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
                 }`}
-                onClick={() => setView("toDo")}
+                onClick={() => {
+                  if (mode === "cases") setSection("pi");
+                  setView("toDo");
+                }}
                 type="button"
               >
                 <span>To Do</span>
                 {taskOpenCount > 0 && (
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${
-                      view === "toDo"
+                      section !== "cash" && section !== "birthdays" && view === "toDo"
                         ? "bg-white/25 text-white"
                         : "bg-[var(--brand-primary)] text-white"
                     }`}
@@ -2314,6 +2386,18 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                   </span>
                 )}
               </button>
+              {mode === "cases" && (
+                <button
+                  className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
+                    section === "cash" ? "bg-[var(--brand-primary)] text-white" : "bg-[var(--bg-soft)]"
+                  }`}
+                  data-testid="case-list-non-pi-tab"
+                  onClick={() => setSection("cash")}
+                  type="button"
+                >
+                  {NON_PI_LABEL}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -2324,7 +2408,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
             <input
               className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
               onChange={(event) => setSearchDraft(event.target.value)}
-              placeholder="Search patient or attorney..."
+              placeholder={mode === "cases" && section === "cash" ? "Search patient or phone..." : "Search patient or attorney..."}
               value={searchDraft}
             />
           </label>
@@ -2422,6 +2506,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
               </label>
             )}
 
+            {!(mode === "cases" && section === "cash") && (
             <label className="grid min-w-0 gap-1 text-sm font-semibold text-[var(--text-muted)]">
               Attorney
               <select
@@ -2436,6 +2521,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                 ))}
               </select>
             </label>
+            )}
 
             <label className="grid min-w-0 gap-1 text-sm font-semibold text-[var(--text-muted)]">
               Status
@@ -2453,7 +2539,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
               </select>
             </label>
 
-            {complianceEnabled && (
+            {complianceEnabled && !(mode === "cases" && section === "cash") && (
               <label className="grid min-w-0 gap-1 text-sm font-semibold text-[var(--text-muted)]">
                 Compliance
                 <select
@@ -2472,6 +2558,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
               </label>
             )}
 
+            {!(mode === "cases" && section === "cash") && (
             <label className="grid min-w-0 gap-1 text-sm font-semibold text-[var(--text-muted)]">
               Review
               <select
@@ -2487,13 +2574,106 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                 ))}
               </select>
             </label>
+            )}
           </div>
         </div>
       </section>
 
       <NewPatientIntakeSection onAddCase={(patientId) => openCasePopup({ source: "intake", patientId })} patients={intakePatients} />
 
-      {activeView === "list" && (
+      {activeView === "list" && mode === "cases" && section === "cash" && (
+        <section className="panel-card overflow-hidden" data-testid="case-list-non-pi-table">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--line-soft)] px-4 py-2.5 text-sm">
+            <span className="font-semibold">
+              {listedPatients.length} patient{listedPatients.length === 1 ? "" : "s"}
+            </span>
+            {(() => {
+              const active = [
+                status !== "ALL" ? `Status: ${status}` : "",
+                year !== "ALL" && !searchDraft.trim() ? `Year: ${year}` : "",
+                searchDraft.trim() ? `Search: “${searchDraft.trim()}” · all years` : "",
+              ].filter(Boolean);
+              return active.length ? (
+                <span className="text-[var(--text-muted)]">{active.join(" · ")}</span>
+              ) : null;
+            })()}
+            <button
+              className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-1 text-sm font-semibold text-[var(--text-main)] hover:bg-[color-mix(in_srgb,var(--brand-primary)_6%,transparent)]"
+              onClick={handlePrintNonPi}
+              title={`Print this ${NON_PI_LABEL} list`}
+              type="button"
+            >
+              <span aria-hidden>🖨</span> Print
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-full border-collapse">
+              <thead>
+                <tr className="bg-[var(--bg-soft)] text-left text-sm text-[var(--text-main)]">
+                  <th className="px-4 py-3">Patient</th>
+                  <th className="px-4 py-3">Initial Exam</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                {listedPatients.map((patient) => {
+                  const balance = nonPiPackageBalance(packagesByPatient[patient.id]);
+                  return (
+                    <tr key={patient.id} className="border-t border-[var(--line-soft)]">
+                      <td className="px-4 py-3 text-[var(--text-main)]">
+                        <Link
+                          href={openHref(patient.id)}
+                          className="font-semibold text-[var(--text)] underline"
+                          title={patient.fullName}
+                        >
+                          {patient.fullName}
+                        </Link>
+                        {patient.phone && (
+                          <p className="text-sm text-[var(--text-muted)]">
+                            <SmsSendMenu
+                              context={{
+                                patient: {
+                                  ...splitFullName(patient.fullName),
+                                  fullName: patient.fullName,
+                                },
+                              }}
+                              phone={patient.phone}
+                            />
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-[var(--text-main)]">
+                        {formatLeadingDateDisplay(examOrFirstVisitOf(patient) || "-")}
+                      </td>
+                      <td className="px-4 py-3 text-[var(--text-main)]">
+                        <span
+                          className="status-pill"
+                          style={softPillStyle(statusConfigByName.get(patient.caseStatus.toLowerCase())?.color ?? "#0d79bf")}
+                        >
+                          {patient.caseStatus}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-[var(--text-main)]">
+                        {balance == null ? "—" : formatCashAmount(balance)}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {listedPatients.length === 0 && (
+                  <tr className="border-t border-[var(--line-soft)]">
+                    <td className="px-4 py-5 text-sm text-[var(--text-muted)]" colSpan={4}>
+                      No patients match the selected filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {activeView === "list" && !(mode === "cases" && section === "cash") && (
         <section className="panel-card overflow-hidden">
           {/* How many patients the current filters match — e.g. Review:
               Received → "7 patients". */}
