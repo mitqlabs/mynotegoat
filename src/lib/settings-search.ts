@@ -1,4 +1,5 @@
 import { settingsSearchCatalog, type SettingsSectionKey } from "@/lib/settings-catalog";
+import { matchesSearchQuery, normalizeSearchText, searchQueryWords } from "@/lib/search-match";
 
 /**
  * Settings page search. Sections that aren't CollapsibleSection catalog entries (Team Members, Features,
@@ -56,10 +57,12 @@ export interface SettingsSearchResult {
   hasVisible: boolean;
 }
 
-function termHits(haystack: string, term: string): boolean {
-  if (haystack.includes(term)) return true;
-  // members → member, fields → field
-  return term.length > 3 && term.endsWith("s") && haystack.includes(term.slice(0, -1));
+function settingsMatch(query: string, fields: string[]): boolean {
+  if (matchesSearchQuery(query, fields)) return true;
+  // Keep the old plural stem ("members" finds "member") on top of the shared rules.
+  const terms = searchQueryWords(query);
+  const haystack = normalizeSearchText(fields.join(" "));
+  return terms.every((term) => haystack.includes(term) || (term.length > 3 && term.endsWith("s") && haystack.includes(term.slice(0, -1))));
 }
 
 /** Returns null when search is inactive (show everything normally). */
@@ -67,12 +70,10 @@ export function computeSettingsSearch(
   query: string,
   memberText: string[] = [],
 ): SettingsSearchResult | null {
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return null;
+  if (!searchQueryWords(query).length) return null;
   const keys = new Set<SettingsSectionKey>();
   for (const entry of settingsSearchCatalog) {
-    const haystack = [entry.title, entry.description ?? "", ...(entry.aliases ?? [])].join(" ").toLowerCase();
-    if (!terms.every((t) => termHits(haystack, t))) continue;
+    if (!settingsMatch(query, [entry.title, entry.description ?? "", ...(entry.aliases ?? [])])) continue;
     keys.add(entry.key);
     if (entry.parent) keys.add(entry.parent);
   }
@@ -80,8 +81,8 @@ export function computeSettingsSearch(
   for (const section of EXTRA_SECTIONS) {
     const base = [section.title, section.description, ...section.aliases];
     // Member names / emails make the Team Members section findable ("hannah").
-    const haystack = (section.id === "team" ? [...base, ...memberText] : base).join(" ").toLowerCase();
-    if (terms.every((t) => termHits(haystack, t))) extras.add(section.id);
+    const fields = section.id === "team" ? [...base, ...memberText] : base;
+    if (settingsMatch(query, fields)) extras.add(section.id);
   }
   return { keys, extras, hasVisible: keys.size > 0 || extras.size > 0 };
 }

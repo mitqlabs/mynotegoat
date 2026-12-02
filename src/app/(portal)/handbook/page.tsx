@@ -12,6 +12,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { taskAnchorId } from "@/lib/handbook-search";
+import { matchesSearchQuery } from "@/lib/search-match";
 import {
   handbookChapters,
   handbookChaptersClinical,
@@ -62,17 +63,12 @@ export default function HandbookPage() {
   }, [roleTier, canView]);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return chapters;
+    if (!query.trim()) return chapters;
     return chapters
       .map((chapter) => {
-        const chapterHit =
-          chapter.title.toLowerCase().includes(q) || chapter.summary.toLowerCase().includes(q);
+        const chapterHit = matchesSearchQuery(query, [chapter.title, chapter.summary]);
         const tasks = chapter.tasks.filter((task) =>
-          [task.heading, task.why ?? "", task.watchOut ?? "", ...(task.steps ?? [])]
-            .join(" ")
-            .toLowerCase()
-            .includes(q),
+          matchesSearchQuery(query, [task.heading, task.why ?? "", task.watchOut ?? "", ...(task.steps ?? [])]),
         );
         if (chapterHit) return chapter;
         return tasks.length ? { ...chapter, tasks } : null;

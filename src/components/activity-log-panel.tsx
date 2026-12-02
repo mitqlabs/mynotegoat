@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { isAdminTier } from "@/lib/admin-access";
 import {
   ACTIVITY_CATEGORIES,
@@ -107,12 +108,11 @@ export function ActivityLogPanel() {
   const selectedPerson = useMemo(() => people.find((p) => p.key === person) ?? null, [people, person]);
 
   const visible = useMemo(() => {
-    const q = patientQuery.trim().toLowerCase();
     return (entries ?? []).filter(
       (e) =>
         (isAdmin || e.actorRole === "manager" || e.actorRole === "staff") &&
         (!selectedPerson || entryMatchesPerson(e, selectedPerson)) &&
-        (!q || e.patientName.toLowerCase().includes(q) || e.summary.toLowerCase().includes(q)),
+        matchesSearchQuery(patientQuery, [e.patientName, e.summary]),
     );
   }, [entries, selectedPerson, patientQuery, isAdmin]);
 

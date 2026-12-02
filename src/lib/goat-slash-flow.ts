@@ -15,6 +15,7 @@
  *           → "What should it say?" → a Send card (nothing is queued before Send)
  */
 import { isEverydayWord } from "@/lib/goat-name-guard";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { matchPatientsByName } from "@/lib/goat-notes";
 import { findNameAnywhere } from "@/lib/goat-commands";
 import { CHIPS, detectBrief, parseTodo } from "@/lib/goat-briefs";
@@ -103,15 +104,10 @@ const NONE_CHOICE: FlowChoice = { label: "No patient / general to-do", token: `$
  * Falls back to the guarded close-spelling match only when nothing matches literally.
  */
 export function searchPatients(query: string, patients: FlowPatient[], limit = 8): FlowPatient[] {
-  const q = query.trim().toLowerCase();
+  const q = query.trim();
   if (!q) return [];
-  const words = q.split(/\s+/).filter(Boolean);
-  const hit = (p: FlowPatient) => {
-    const parts = nameParts(p.fullName);
-    const cn = (p.caseNumber ?? "").toLowerCase();
-    const ph = digits(p.phone ?? "");
-    return words.every((w) => parts.some((x) => x.startsWith(w)) || (cn && cn.includes(w)) || (digits(w).length >= 3 && ph.includes(digits(w))));
-  };
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const hit = (p: FlowPatient) => matchesSearchQuery(query, [p.fullName, p.caseNumber, p.phone]);
   let found = patients.filter(hit);
   if (!found.length) found = matchPatientsByName(query, patients);
   const first = (p: FlowPatient) => (words[0] && nameParts(p.fullName).some((x) => x === words[0]) ? 0 : 1);

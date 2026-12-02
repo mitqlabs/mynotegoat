@@ -7,6 +7,7 @@ import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { caseNumberOf } from "@/lib/follow-up-queue";
+import { matchesSearchQuery } from "@/lib/search-match";
 import { patients as seedPatients } from "@/lib/mock-data";
 import { loadPatientDiagnosesMap, type PatientDiagnosisEntry } from "@/lib/patient-diagnoses";
 
@@ -517,25 +518,16 @@ export default function BillingPage() {
       ? patientRows.find((p) => p.id === selectedPatientId)?.fullName.toLowerCase() ?? ""
       : "";
     if (lockedName && rawQuery === lockedName) return [];
-    const queryWords = rawQuery
-      .replace(/[,.:;]/g, " ")
-      .split(/\s+/)
-      .filter(Boolean);
-    if (queryWords.length === 0) return [];
     return patientRows
-      .filter((entry) => {
-        const haystack = [
+      .filter((entry) =>
+        matchesSearchQuery(patientSearch, [
           entry.fullName,
           entry.phone,
           entry.attorney,
           entry.dateOfLoss,
           entry.caseNumber,
-        ]
-          .join(" ")
-          .toLowerCase()
-          .replace(/[,.:;]/g, " ");
-        return queryWords.every((word) => haystack.includes(word));
-      })
+        ]),
+      )
       .slice(0, 12);
   }, [patientRows, patientSearch, selectedPatientId]);
 

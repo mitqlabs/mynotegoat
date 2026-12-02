@@ -2194,12 +2194,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         if (!query) {
           return true;
         }
-        const dateOfInjury = toUsDate(entry.dateOfLoss).toLowerCase();
-        return (
-          matchesPatientListQuery(relatedCaseDraft, [entry.fullName]) ||
-          entry.dateOfLoss.toLowerCase().includes(query) ||
-          dateOfInjury.includes(query)
-        );
+        return matchesPatientListQuery(relatedCaseDraft, [
+          entry.fullName,
+          entry.dateOfLoss,
+          toUsDate(entry.dateOfLoss),
+        ]);
       })
       .slice(0, 8);
   }, [patient.id, relatedCaseDraft, relatedCases]);
