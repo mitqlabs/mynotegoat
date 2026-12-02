@@ -6,8 +6,16 @@ import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import {
   cashPaymentTypeOptions,
   createCashPayment,
+  discountDollarsFromPercent,
   formatCashAmount,
+  formatDiscountPercentInput,
+  formatPayAmountInput,
+  loadCashDiscountInputMode,
+  payAmountFromPercent,
+  percentFromPayAmount,
+  saveCashDiscountInputMode,
   sumCashPayments,
+  type CashDiscountInputMode,
 } from "@/lib/cash-payments";
 import { sumPackagePayments } from "@/lib/patient-packages";
 import type { PatientPackage } from "@/lib/patient-packages";
@@ -84,6 +92,9 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
   // — we commit on blur (or Enter). Keyed by the encounter id.
   type RowDraft = { amount: string; discount: string; note: string };
   const [rowDrafts, setRowDrafts] = useState<Record<string, RowDraft>>({});
+  const [discountMode, setDiscountMode] = useState<CashDiscountInputMode>(
+    () => loadCashDiscountInputMode(),
+  );
 
   // Build a row per encounter for this patient — date + owed +
   // optionally a linked CashPaymentEntry. Sorted most recent first.
@@ -184,9 +195,36 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
   // Discount is entered per visit as a PERCENT of that visit's owed; the
   // totals show the resulting dollar figure.
   const totalDiscount = encounterRows.reduce(
-    (sum, row) => sum + row.owed * ((row.entry?.discount ?? 0) / 100),
+    (sum, row) => sum + discountDollarsFromPercent(row.owed, row.entry?.discount ?? 0),
     0,
   );
+
+  const owedForEncounter = (encounterId: string) =>
+    encounterRows.find((row) => row.encounterId === encounterId)?.owed ?? 0;
+
+  const discountDisplayValue = (owed: number, storedPercent: number) => {
+    if (discountMode === "amount") return formatPayAmountInput(payAmountFromPercent(owed, storedPercent));
+    return storedPercent > 0 ? String(storedPercent) : "";
+  };
+
+  const handleDiscountMode = (next: CashDiscountInputMode) => {
+    if (next === discountMode) return;
+    setRowDrafts((current) => {
+      const nextDrafts: Record<string, RowDraft> = {};
+      for (const [id, draft] of Object.entries(current)) {
+        const owed = owedForEncounter(id);
+        const raw = parseMoney(draft.discount);
+        const converted =
+          next === "amount"
+            ? formatPayAmountInput(payAmountFromPercent(owed, raw))
+            : formatDiscountPercentInput(percentFromPayAmount(owed, raw));
+        nextDrafts[id] = { ...draft, discount: converted };
+      }
+      return nextDrafts;
+    });
+    setDiscountMode(next);
+    saveCashDiscountInputMode(next);
+  };
 
   /** Get the current display value for an editable cell on an
    *  encounter row — drafted value if the user is mid-edit, else
@@ -209,9 +247,10 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
       let base = current[encounterId];
       if (!base) {
         const stored = entries.find((e) => e.encounterId === encounterId);
+        const owed = owedForEncounter(encounterId);
         base = {
           amount: stored && stored.amount > 0 ? String(stored.amount) : "",
-          discount: stored?.discount && stored.discount > 0 ? String(stored.discount) : "",
+          discount: discountDisplayValue(owed, stored?.discount ?? 0),
           note: stored?.note ?? "",
         };
       }
@@ -233,7 +272,10 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
     const draft = rowDrafts[encounterId];
     if (!draft) return;
     const nextAmount = parseMoney(draft.amount);
-    const nextDiscountRaw = parseMoney(draft.discount);
+    const typedDiscount = parseMoney(draft.discount);
+    const owed = owedForEncounter(encounterId);
+    const nextDiscountRaw =
+      discountMode === "amount" ? percentFromPayAmount(owed, typedDiscount) : typedDiscount;
     const nextNote = draft.note;
 
     updatePatientPayments(patientId, (current) => {
@@ -387,7 +429,7 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
           </tr>`;
         }
         const pct = row.entry?.discount ?? 0;
-        const discountDollars = row.owed * (pct / 100);
+        const discountDollars = discountDollarsFromPercent(row.owed, pct);
         const paid = row.entry?.amount ?? 0;
         const balance = Math.max(0, row.owed - discountDollars - paid);
         return `<tr>
@@ -573,7 +615,43 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
               <tr>
                 <th className="px-3 py-2 text-left">Visit Date</th>
                 <th className="px-3 py-2 text-right">Owed</th>
-                <th className="px-3 py-2 text-right">Disc %</th>
+                <th className="px-3 py-2 text-right">
+                  <span className="inline-flex items-center justify-end gap-1.5">
+                    Disc
+                    <span
+                      aria-label="Discount as percent or amount to pay"
+                      className="inline-flex overflow-hidden rounded-full border border-[var(--line-soft)] bg-[var(--bg-panel)]"
+                      role="radiogroup"
+                    >
+                      <button
+                        aria-checked={discountMode === "percent"}
+                        className={`px-1.5 py-0 text-[10px] font-semibold leading-[16px] ${
+                          discountMode === "percent"
+                            ? "bg-[var(--brand-primary)] text-white"
+                            : "text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
+                        }`}
+                        onClick={() => handleDiscountMode("percent")}
+                        role="radio"
+                        type="button"
+                      >
+                        %
+                      </button>
+                      <button
+                        aria-checked={discountMode === "amount"}
+                        className={`border-l border-[var(--line-soft)] px-1.5 py-0 text-[10px] font-semibold leading-[16px] ${
+                          discountMode === "amount"
+                            ? "bg-[var(--brand-primary)] text-white"
+                            : "text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
+                        }`}
+                        onClick={() => handleDiscountMode("amount")}
+                        role="radio"
+                        type="button"
+                      >
+                        $
+                      </button>
+                    </span>
+                  </span>
+                </th>
                 <th className="px-3 py-2 text-right">Balance</th>
                 <th className="px-3 py-2 text-right">Paid</th>
                 <th className="px-3 py-2 text-left">Payment</th>
@@ -588,13 +666,23 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
                 const storedDiscount = entry?.discount ?? 0;
                 const storedNote = entry?.note ?? "";
                 const draftAmount = cellValue(row.encounterId, "amount", storedAmount > 0 ? String(storedAmount) : "");
-                const draftDiscount = cellValue(row.encounterId, "discount", storedDiscount > 0 ? String(storedDiscount) : "");
+                const draftDiscount = cellValue(
+                  row.encounterId,
+                  "discount",
+                  discountDisplayValue(row.owed, storedDiscount),
+                );
                 const draftNote = cellValue(row.encounterId, "note", storedNote);
                 // Live balance shows the draft if user is mid-edit,
-                // committed value otherwise.
+                // committed value otherwise. $ mode types the amount
+                // they should pay; that is converted back to the
+                // stored percent before the math and the save.
                 const liveAmount = parseMoney(draftAmount);
-                const liveDiscountPct = parseMoney(draftDiscount);
-                const liveDiscountDollars = row.owed * (liveDiscountPct / 100);
+                const typedDiscount = parseMoney(draftDiscount);
+                const liveDiscountPct =
+                  discountMode === "amount"
+                    ? percentFromPayAmount(row.owed, typedDiscount)
+                    : typedDiscount;
+                const liveDiscountDollars = discountDollarsFromPercent(row.owed, liveDiscountPct);
                 const balance = Math.max(0, row.owed - liveDiscountDollars - liveAmount);
 
                 return (
@@ -619,18 +707,25 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
                         <span className="text-[var(--text-muted)]">—</span>
                       ) : (
                         <span className="inline-flex items-center justify-end gap-1">
+                          {discountMode === "amount" && (
+                            <span className="text-xs text-[var(--text-muted)]">$</span>
+                          )}
                           <input
-                            className="w-14 rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-right text-sm"
+                            className={`${
+                              discountMode === "amount" ? "w-20" : "w-14"
+                            } theme-field rounded-md border border-[var(--line-soft)] px-1.5 py-0.5 text-right text-sm`}
                             inputMode="decimal"
                             onBlur={() => commitRow(row.encounterId, row.date)}
                             onChange={(e) => setCell(row.encounterId, "discount", e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
                             }}
-                            placeholder="0"
+                            placeholder={discountMode === "amount" ? "0.00" : "0"}
                             value={draftDiscount}
                           />
-                          <span className="text-xs text-[var(--text-muted)]">%</span>
+                          {discountMode === "percent" && (
+                            <span className="text-xs text-[var(--text-muted)]">%</span>
+                          )}
                         </span>
                       )}
                     </td>

@@ -117,10 +117,10 @@ export interface CashPaymentEntry {
   id: string;
   date: string; // US format MM/DD/YYYY
   amount: number;
-  /** Optional dollar discount applied alongside this payment. Tracked
-   *  separately from `amount` so the table shows "$80 paid, $20 off"
-   *  instead of having to back-calculate. Defaults to 0 / undefined
-   *  for existing rows that pre-date the field. */
+  /** Optional discount as a percent of that visit's owed (10 means 10% off).
+   *  The Payments table can also be typed as the dollar amount the patient
+   *  should pay; that is converted to this same percent before save.
+   *  Defaults to 0 / undefined when there is no discount. */
   discount?: number;
   /** Optional link back to the encounter this payment was applied to.
    *  When set, the cash-payments table auto-renders the row beside

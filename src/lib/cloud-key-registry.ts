@@ -108,6 +108,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.referral-checked.v2": "user",
   // per-user mirrored prefs (user-prefs-cloud.ts)
   "casemate.contacts-sort.v1": "user",
+  // Payments table: Disc column typed as % or as the amount they should pay.
+  "casemate.cash-discount-mode.v1": "user",
   "casemate.scanner-camera.v1": "user",
   "casemate.referral-drill-sort.v1": "user",
   "casemate.dashboard.location-mode.v1": "user",
