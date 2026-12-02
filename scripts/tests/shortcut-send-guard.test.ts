@@ -1,6 +1,8 @@
 /**
- * The NoteGoat shortcut never opens Messages for an empty row, and stops after
- * the first notice instead of repeating it up to 8 times.
+ * The NoteGoat shortcut reads one text per call from the top level of the
+ * queue reply (phone, text, id), sends it with the phone straight from Get
+ * Dictionary Value, acks only after Send Message, and stops the run (Exit)
+ * on a skip or any not-yes reply, so it never loops.
  * Run: npx tsx scripts/tests/shortcut-send-guard.test.ts
  */
 import assert from "node:assert/strict";
@@ -12,35 +14,62 @@ assert.equal(built.status, 0, built.stderr || built.stdout);
 const parsed = spawnSync("python3", ["-c", `
 import json, plistlib
 p = plistlib.load(open("public/shortcuts/NoteGoat.unsigned.shortcut", "rb"))
-acts = [(a["WFWorkflowActionIdentifier"].split(".")[-1], a["WFWorkflowActionParameters"]) for a in p["WFWorkflowActions"]]
-print(json.dumps([[n, x.get("WFControlFlowMode"), x.get("GroupingIdentifier"), x.get("UUID"), x.get("WFDictionaryKey")] for n, x in acts]))
-sends = [x for n, x in acts if n == "sendmessage"]
-print(json.dumps([{"content": list(x["WFSendMessageContent"]["Value"]["attachmentsByRange"].values())[0], "to": x["WFSendMessageActionRecipients"]["Value"]} for x in sends]))
+rows = []
+for a in p["WFWorkflowActions"]:
+    x = a["WFWorkflowActionParameters"]
+    inp = ((x.get("WFInput") or {}).get("Value") or {})
+    rows.append({
+        "n": a["WFWorkflowActionIdentifier"].split(".")[-1],
+        "mode": x.get("WFControlFlowMode"),
+        "group": x.get("GroupingIdentifier"),
+        "uuid": x.get("UUID"),
+        "key": x.get("WFDictionaryKey"),
+        "inVar": inp.get("VariableName"),
+        "url": x.get("WFURL") if isinstance(x.get("WFURL"), str) else None,
+        "send": {
+            "content": list(x["WFSendMessageContent"]["Value"]["attachmentsByRange"].values())[0],
+            "to": x["WFSendMessageActionRecipients"]["Value"],
+            "app": x.get("IntentAppDefinition"),
+        } if a["WFWorkflowActionIdentifier"].endswith("sendmessage") else None,
+    })
+print(json.dumps(rows))
 `], { encoding: "utf8" });
 assert.equal(parsed.status, 0, parsed.stderr);
-const [listLine, sendLine] = parsed.stdout.trim().split("\n");
-const list = JSON.parse(listLine) as Array<[string, number | null, string | null, string | null, string | null]>;
-const sends = JSON.parse(sendLine) as Array<{ content: { OutputUUID: string }; to: { OutputUUID: string } }>;
+type Row = { n: string; mode: number | null; group: string | null; uuid: string | null; key: string | null; inVar: string | null; url: string | null; send: { content: { OutputUUID: string; OutputName: string }; to: { OutputUUID: string; OutputName: string }; app: { BundleIdentifier: string } | null } | null };
+const rows = JSON.parse(parsed.stdout) as Row[];
 
-assert.equal(sends.length, 1);
-const sendAt = list.findIndex((a) => a[0] === "sendmessage");
-// The text comes from Get Dictionary Value "text"; the recipient from Get Phone Numbers fed by "phone".
-const textKey = list.find((a) => a[3] === sends[0].content.OutputUUID);
-assert.equal(textKey?.[4], "text");
-const phoneNumbersAt = list.findIndex((a) => a[3] === sends[0].to.OutputUUID);
-assert.equal(list[phoneNumbersAt][0], "phonenumber");
-assert.ok(phoneNumbersAt < sendAt);
-// Send Message sits inside an If (has a phone number), right after its opening.
-assert.equal(list[sendAt - 1][0], "conditional");
-assert.equal(list[sendAt - 1][1], 0, "Send Message follows an opening If");
-// Every Send Message is only reachable when the server said send = yes (inside the "yes" If).
-const yesIf = list.find((a) => a[0] === "conditional" && a[1] === 0 && list.findIndex((b) => b === a) < sendAt);
-assert.ok(yesIf);
+assert.ok(!rows.some((r) => r.n === "each"), "no Repeat with Each");
+assert.ok(!rows.some((r) => r.inVar === "Repeat Item"), "nothing reads Repeat Item");
+const fetch = rows.find((r) => r.url?.includes("/api/reminders/queue"));
+assert.ok(fetch?.url?.includes("batch=1"), "one text per call");
 
-// After the notices in the not-yes branch comes an Exit.
-const elseAt = list.findIndex((a, i) => a[0] === "conditional" && a[1] === 1 && i > sendAt && list[i + 1]?.[4] === "error");
-assert.ok(elseAt > 0, "found the not-yes branch");
-const endAt = list.findIndex((a, i) => i > elseAt && a[0] === "conditional" && a[1] === 2 && a[2] === list[elseAt][2]);
-assert.equal(list[endAt - 1][0], "exit", "the notice is followed by Exit");
+const sendAt = rows.findIndex((r) => r.n === "sendmessage");
+const send = rows[sendAt].send!;
+assert.equal(send.app?.BundleIdentifier, "com.apple.MobileSMS");
+const textFrom = rows.find((r) => r.uuid === send.content.OutputUUID)!;
+const phoneFrom = rows.find((r) => r.uuid === send.to.OutputUUID)!;
+assert.equal(textFrom.key, "text");
+assert.equal(textFrom.inVar, "Queue");
+assert.equal(send.content.OutputName, "Dictionary Value");
+assert.equal(phoneFrom.key, "phone");
+assert.equal(phoneFrom.inVar, "Queue");
+assert.equal(send.to.OutputName, "Dictionary Value", "phone goes straight to Send Message");
+
+// Guard: Send Message is the first action inside an If that opens right before it.
+const guard = rows[sendAt - 1];
+assert.equal(guard.n, "conditional");
+assert.equal(guard.mode, 0);
+const guardElse = rows.findIndex((r, i) => i > sendAt && r.group === guard.group && r.mode === 1);
+const guardEnd = rows.findIndex((r, i) => i > sendAt && r.group === guard.group && r.mode === 2);
+// Ack sits between Send Message and the guard's Otherwise, so a skip is never acked.
+const ackAt = rows.findIndex((r) => r.url?.includes("/api/reminders/ack"));
+assert.ok(ackAt > sendAt && ackAt < guardElse, "ack only after Send Message");
+// The skip branch ends with Exit.
+assert.equal(rows[guardEnd - 1].n, "exit", "a skip stops the run");
+
+// The not-yes branch ends with Exit too.
+const yesIf = rows.slice(0, sendAt).reverse().find((r) => r.n === "conditional" && r.mode === 0 && r.group !== guard.group)!;
+const yesEnd = rows.findIndex((r) => r.group === yesIf.group && r.mode === 2);
+assert.equal(rows[yesEnd - 1].n, "exit", "a not-yes reply stops the run");
 
 console.log("shortcut-send-guard: all checks passed");

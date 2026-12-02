@@ -404,12 +404,19 @@ export async function GET(request: NextRequest) {
         // A missed status write must not stop the texts.
       }
     }
+    // The NoteGoat shortcut asks for batch=1 and reads the one text from the
+    // top level (id, phone, text), like visitDate and send. items stays for
+    // older shortcuts.
+    const first = sendItems[0];
     return reply({
       visitDate,
       send: decision.send,
       message: decision.message,
       count: sendItems.length,
       items: sendItems,
+      id: first?.id ?? "",
+      phone: first?.phone ?? "",
+      text: first?.text ?? "",
     });
   }
 

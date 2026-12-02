@@ -154,7 +154,7 @@ print(json.dumps({"name": p["WFWorkflowName"], "text": text, "urls": urls, "ques
   assert.equal(info.text, "");
   assert.equal(info.questions[0]?.Text, "Paste the NoteGoat device code.");
   assert.ok(info.urls.some((url) => url.includes("/api/reminders/inbound")));
-  assert.ok(info.urls.some((url) => url.includes("batch=5") && url.includes("force=1")));
+  assert.ok(info.urls.some((url) => url.includes("batch=1") && url.includes("force=1")));
   console.log("reminder-inbound: all checks passed");
 }
 
