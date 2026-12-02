@@ -16,8 +16,10 @@ import {
   type FileManagerState,
   type FileRecord,
 } from "@/lib/file-manager";
-import { downloadFile, formatFileSize, getSignedUrl, uploadFileToStorage } from "@/lib/file-storage";
+import { formatFileSize, uploadFileToStorage } from "@/lib/file-storage";
 import { fileShowChoices } from "@/lib/patient-folders";
+import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
+import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
 const DocumentScannerModal = dynamic(
   () => import("@/components/document-scanner-modal").then((mod) => ({ default: mod.DocumentScannerModal })),
@@ -72,8 +74,8 @@ function childFolders(state: FileManagerState, parentId: string): { id: string; 
 
 /**
  * Case-page Patient Files for every case on this person. Uploads use the same
- * storage path as uploading on that case. Existing files stay where they are:
- * this view can open and download them, and it does not move, rename, or delete them.
+ * storage path as uploading on that case. Rename, email, share, and delete
+ * use the same actions as the Patient Files table on the case page.
  */
 export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
   const [state, setState] = useState<FileManagerState>({ folders: [], files: [] });
@@ -82,6 +84,7 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
   const [dragOver, setDragOver] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [message, setMessage] = useState("");
+  const fileActions = usePatientFileActions({ onStateChange: setState });
 
   useEffect(() => {
     const reload = () => setState(loadFileManagerState());
@@ -108,11 +111,6 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
       };
     });
   }, [cases, state]);
-
-  const openFile = async (file: FileRecord) => {
-    const { url, error } = await getSignedUrl(file.storagePath);
-    if (!error && url) window.open(url, "_blank");
-  };
 
   const ensureFolder = (patientId: string): string | null => {
     const current = loadFileManagerState();
@@ -228,6 +226,11 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
             : `Drop files to upload into ${selectedLabel || "the selected record"}.`}
       </p>
       {message && <p className="mt-1 text-xs font-semibold text-[#b43b34]">{message}</p>}
+      {fileActions.emailToast && (
+        <div className="mt-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">
+          {fileActions.emailToast}
+        </div>
+      )}
       <div className="mt-2 max-h-64 overflow-y-auto text-sm">
         {(filter === "all" ? groups : groups.filter((group) => group.id === filter)).map((group) => (
           <div className="border-t border-[var(--line-soft)] pt-1" key={group.id}>
@@ -235,14 +238,14 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
             {group.rootFiles.length === 0 && group.folders.length === 0 && (
               <p className="py-1 text-[var(--text-muted)]">No files.</p>
             )}
-            <FileList files={group.rootFiles} onDownload={(file) => void downloadFile(file.storagePath, file.name)} onOpen={(file) => void openFile(file)} />
+            <FileList actions={fileActions} files={group.rootFiles} />
             {group.folders.map((folder) => (
               <div className="pl-2" key={folder.id}>
                 <p className="pt-1 text-xs font-semibold">{folder.name}</p>
                 {folder.files.length === 0 ? (
                   <p className="py-1 text-[var(--text-muted)]">No files.</p>
                 ) : (
-                  <FileList files={folder.files} onDownload={(file) => void downloadFile(file.storagePath, file.name)} onOpen={(file) => void openFile(file)} />
+                  <FileList actions={fileActions} files={folder.files} />
                 )}
               </div>
             ))}
@@ -262,12 +265,10 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
 
 function FileList({
   files,
-  onOpen,
-  onDownload,
+  actions,
 }: {
   files: FileRecord[];
-  onOpen: (file: FileRecord) => void;
-  onDownload: (file: FileRecord) => void;
+  actions: ReturnType<typeof usePatientFileActions>;
 }) {
   if (files.length === 0) return null;
   return (
@@ -275,21 +276,32 @@ function FileList({
       {files.map((file) => (
         <li className="flex items-center justify-between gap-2 border-b border-[var(--line-soft)] py-1 last:border-0" key={file.id}>
           <span className="min-w-0">
-            <span className="block truncate" title={file.name}>{file.name}</span>
+            {actions.renamingFileId === file.id ? (
+              <PatientFileRenameEditor
+                onCancel={actions.cancelRenameFile}
+                onChange={actions.setRenameDraft}
+                onCommit={actions.commitRenameFile}
+                prefix={actions.renamePrefix}
+                value={actions.renameDraft}
+              />
+            ) : (
+              <span className="block truncate" title={file.name}>{file.name}</span>
+            )}
             <span className="text-xs text-[var(--text-muted)]">{formatFileSize(file.sizeBytes)}</span>
           </span>
-          <span className="inline-flex shrink-0 gap-1">
-            <button className="rounded-lg p-1.5 text-[var(--brand-ink)] hover:bg-[var(--bg-soft)]" onClick={() => onOpen(file)} title="Preview" type="button">
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.35-4.35" strokeLinecap="round" />
-              </svg>
-            </button>
-            <button className="rounded-lg p-1.5 text-[var(--brand-ink)] hover:bg-[var(--bg-soft)]" onClick={() => onDownload(file)} title="Download" type="button">
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
+          <span className="inline-flex shrink-0">
+            <PatientFileActionButtons
+              canShare={actions.canShare}
+              emailing={actions.emailingFileId === file.id}
+              file={file}
+              onDelete={actions.handlePatientFileDelete}
+              onDownload={actions.downloadPatientFile}
+              onEmail={actions.handleEmailPatientFile}
+              onPreview={actions.handlePatientFilePreview}
+              onRename={actions.startRenameFile}
+              onShare={actions.handleSharePatientFile}
+              sharing={actions.sharingFileId === file.id}
+            />
           </span>
         </li>
       ))}
