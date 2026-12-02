@@ -5182,7 +5182,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   return (
     <div className="space-y-5">
       {checkoutNoteDialog}
-      <section className="panel-card px-4 py-3">
+      <div className="grid items-start gap-5 xl:grid-cols-2" data-testid="case-page-top">
+      <section className="panel-card min-w-0 px-4 py-3">
         <PatientFileHeader
           alertDraft={alertDraft}
           alerts={patientAlerts}
@@ -5220,8 +5221,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         />
       </section>
 
-      <QuestionnaireReviewCards encounters={formEncounters} patientId={patient.id} patientName={patient.fullName} />
-
+      <div className="grid min-w-0 gap-5">
       {!isCashPatient && caseInfoMissing && !caseFieldsOpen && (
         // Added before the case details (e.g. quick add from a text): a gentle
         // nudge, never a blocker. Fields are right below (Case info).
@@ -5244,7 +5244,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         </div>
       )}
 
-      <section className="panel-card overflow-hidden" data-goat-section="info">
+      <section className="panel-card @container min-w-0 overflow-hidden" data-goat-section="info">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             {isCashPatient && (
@@ -5291,7 +5291,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           <p className="px-4 pt-2 text-right text-sm font-semibold text-[var(--brand-primary)]">{quickTaskStatusMessage}</p>
         )}
         {!isCashPatient && (
-        <div className="grid items-start gap-3 border-b border-[var(--line-soft)] p-4 md:grid-cols-2 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.1fr)_minmax(0,0.95fr)_minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,0.9fr)]">
+        <div className="grid items-start gap-3 border-b border-[var(--line-soft)] p-4 @md:grid-cols-2 @3xl:grid-cols-3">
           {showCaseFields && (
             <label className="grid gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Case #</span>
@@ -5631,6 +5631,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           </div>
         )}
       </section>
+      </div>
+      </div>
+
+      <QuestionnaireReviewCards encounters={formEncounters} patientId={patient.id} patientName={patient.fullName} />
 
       {/* Notes panel — sits between the patient info card above and
           the imaging triple below. Default open state is in

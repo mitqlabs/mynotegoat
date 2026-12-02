@@ -278,7 +278,7 @@ export function PatientCaseHeaderFields({
   const phoneDigits = value.phone.replace(/\D/g, "");
   return (
     <div className="grid gap-y-2">
-      <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 @xl:grid-cols-3">
         <label className="grid min-w-0 gap-0.5">
           <span className={caseLabel}>Last Name</span>
           <input className={caseInput} onChange={(event) => set({ lastName: event.target.value })} value={value.lastName} />
@@ -287,7 +287,7 @@ export function PatientCaseHeaderFields({
           <span className={caseLabel}>First Name</span>
           <input className={caseInput} onChange={(event) => set({ firstName: event.target.value })} value={value.firstName} />
         </label>
-        <label className="col-span-2 grid min-w-0 gap-0.5 sm:col-span-1">
+        <label className="col-span-2 grid min-w-0 gap-0.5 @xl:col-span-1">
           <span className={caseLabel}>DOB</span>
           <input
             className={caseInput}
@@ -299,8 +299,8 @@ export function PatientCaseHeaderFields({
           />
         </label>
       </div>
-      <div className="grid grid-cols-2 items-end gap-x-2 gap-y-1.5 min-[720px]:grid-cols-[minmax(0,1.55fr)_minmax(6.25rem,0.7fr)_minmax(8rem,0.85fr)]">
-        <div className="col-span-2 grid min-w-0 gap-0.5 min-[720px]:col-span-1">
+      <div className="grid grid-cols-2 items-end gap-x-2 gap-y-1.5 @2xl:grid-cols-[minmax(0,1.55fr)_minmax(6.25rem,0.7fr)_minmax(8rem,0.85fr)]">
+        <div className="col-span-2 grid min-w-0 gap-0.5 @2xl:col-span-1">
           <span className={caseLabel}>Phone</span>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <input

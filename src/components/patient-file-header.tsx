@@ -124,7 +124,7 @@ export function PatientFileHeader({
           </button>
         </div>
       </div>
-      <div className="case-header-info min-w-0" data-patient-demographics>
+      <div className="case-header-info @container min-w-0" data-patient-demographics>
         <PatientCaseHeaderFields
           onAddToContacts={onAddToContacts}
           onChange={onPersonChange}

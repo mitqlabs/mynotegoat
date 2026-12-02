@@ -1,5 +1,6 @@
 /**
  * Case file header: three tight rows, alert under the name, age beside the name.
+ * Patient info and case boxes sit side by side from 1280px; fields reflow by box width.
  * Run: npx tsx scripts/tests/case-header-layout.test.ts
  */
 import assert from "node:assert/strict";
@@ -14,6 +15,23 @@ const caseFile = readFileSync("src/components/patient-case-file.tsx", "utf8");
 assert.equal(ageOn("03/15/1978", "2026-11-25"), 48);
 assert.ok(caseFile.includes("<PatientFileHeader"));
 assert.ok(!caseFile.includes("case-header-actions"));
+
+assert.ok(caseFile.includes('data-testid="case-page-top"'));
+assert.ok(caseFile.includes("grid items-start gap-5 xl:grid-cols-2"));
+assert.ok(
+  caseFile.includes("panel-card @container min-w-0 overflow-hidden"),
+  "case box is a container so its fields reflow to the narrower column",
+);
+assert.ok(caseFile.includes("@md:grid-cols-2 @3xl:grid-cols-3"));
+assert.ok(
+  !caseFile.includes("xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.1fr)_minmax(0,0.95fr)_minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,0.9fr)]"),
+  "case fields no longer stretch into six viewport columns",
+);
+const topAt = caseFile.indexOf('data-testid="case-page-top"');
+const patientBoxAt = caseFile.indexOf("<PatientFileHeader", topAt);
+const caseBoxAt = caseFile.indexOf('data-goat-section="info"', topAt);
+const topCloseAt = caseFile.indexOf("<QuestionnaireReviewCards", topAt);
+assert.ok(topAt > -1 && patientBoxAt > topAt && caseBoxAt > patientBoxAt && topCloseAt > caseBoxAt, "the two boxes sit together above the rest of the page");
 
 const cssBlock = css.slice(css.indexOf(".case-header {"), css.indexOf(".case-header {") + 1200);
 assert.ok(cssBlock.includes('"photo name"'));
@@ -39,6 +57,11 @@ assert.ok(rows.includes('ariaLabel="Text this patient"'));
 assert.ok(rows.includes('aria-label="Add to Contacts"'));
 assert.ok(rows.includes("embedded"));
 assert.ok(!fields.includes("Age {age}"), "the DOB row does not repeat the age");
+assert.ok(header.includes("case-header-info @container"));
+assert.ok(rows.includes("@xl:grid-cols-3"));
+assert.ok(rows.includes("@2xl:grid-cols-[minmax(0,1.55fr)_minmax(6.25rem,0.7fr)_minmax(8rem,0.85fr)]"));
+assert.ok(!rows.includes("sm:grid-cols-3"), "name row follows the box width, not the viewport");
+assert.ok(!rows.includes("min-[720px]:grid-cols-"));
 assert.ok(!header.includes("bg-white"));
 assert.ok(!rows.includes("bg-blue"));
 
