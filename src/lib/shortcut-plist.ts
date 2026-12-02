@@ -4,8 +4,8 @@
  */
 import { randomUUID } from "crypto";
 
-const BATCH = 5;
-const LOOPS = 8;
+const BATCH = 1;
+const LOOPS = 60;
 const OBJ = "\ufffc";
 
 function U(): string {
@@ -111,16 +111,15 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
   const auth = fields([["Authorization", textToken("Bearer ", variable("Token"))]]);
   const loop = U();
   const iff = U();
-  const rep = U();
+  const guard = U();
   const tk = U();
   const q = U();
   const dVisit = U();
   const dMsg = U();
   const dSend = U();
-  const dItems = U();
+  const dId = U();
   const txt = U();
   const ph = U();
-  const phoneNumbers = U();
   const sendBody = U();
   const actions = [
     action("is.workflow.actions.gettext", [["WFTextActionText", S(input.token)]], tk),
@@ -193,44 +192,45 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
       ["WFControlFlowMode", I(0)],
       ["WFConditions", conditions(variable("Send"), 4, "yes")],
     ]),
+    // One text per call (batch=1), read from the top level like send. No
+    // Repeat with Each: iOS 26 handed Repeat Item on as empty.
     action(
       "is.workflow.actions.getvalueforkey",
       [
-        ["WFDictionaryKey", S("items")],
+        ["WFDictionaryKey", S("phone")],
         ["WFInput", attachment(variable("Queue"))],
       ],
-      dItems,
+      ph,
     ),
-    action("is.workflow.actions.repeat.each", [
-      ["GroupingIdentifier", S(rep)],
-      ["WFControlFlowMode", I(0)],
-      ["WFInput", attachment(output(dItems, "Dictionary Value"))],
+    action("is.workflow.actions.setvariable", [
+      ["WFVariableName", S("Phone")],
+      ["WFInput", attachment(output(ph, "Dictionary Value"))],
     ]),
     action(
       "is.workflow.actions.getvalueforkey",
       [
         ["WFDictionaryKey", S("text")],
-        ["WFInput", attachment(variable("Repeat Item"))],
+        ["WFInput", attachment(variable("Queue"))],
       ],
       txt,
     ),
     action(
       "is.workflow.actions.getvalueforkey",
       [
-        ["WFDictionaryKey", S("phone")],
-        ["WFInput", attachment(variable("Repeat Item"))],
+        ["WFDictionaryKey", S("id")],
+        ["WFInput", attachment(variable("Queue"))],
       ],
-      ph,
+      dId,
     ),
-    // Phone Numbers from the raw phone value, so Send Message gets a real Phone Number.
-    action(
-      "is.workflow.actions.detect.phonenumber",
-      [["WFInput", attachment(output(ph, "Dictionary Value"))]],
-      phoneNumbers,
-    ),
-    // Name the Messages app and point Recipients and Message straight at the
-    // action outputs, like Apple's own exports. Otherwise iOS 26 opens a blank
-    // compose sheet.
+    action("is.workflow.actions.setvariable", [
+      ["WFVariableName", S("ItemId")],
+      ["WFInput", attachment(output(dId, "Dictionary Value"))],
+    ]),
+    action("is.workflow.actions.conditional", [
+      ["GroupingIdentifier", S(guard)],
+      ["WFControlFlowMode", I(0)],
+      ["WFConditions", conditions(variable("Phone"), 100)],
+    ]),
     action("is.workflow.actions.sendmessage", [
       [
         "IntentAppDefinition",
@@ -243,7 +243,7 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
       ],
       ["ShowWhenRun", B(false)],
       ["WFSendMessageContent", textToken("", output(txt, "Dictionary Value"))],
-      ["WFSendMessageActionRecipients", attachment(output(phoneNumbers, "Phone Numbers"))],
+      ["WFSendMessageActionRecipients", attachment(output(ph, "Dictionary Value"))],
     ]),
     action("is.workflow.actions.downloadurl", [
       ["WFURL", S(ack)],
@@ -255,19 +255,24 @@ export function buildNamedShortcut(input: { token: string; name: string; ruleId:
         "WFJSONValues",
         fields([
           ["visitDate", textToken("", variable("VisitDate"))],
-          ["id", textToken("", variable("Repeat Item", "id"))],
+          ["id", textToken("", variable("ItemId"))],
           ["status", textToken("sent")],
         ]),
       ],
     ]),
     action("is.workflow.actions.delay", [["WFDelayTime", I(2)]]),
-    action("is.workflow.actions.repeat.each", [
-      ["GroupingIdentifier", S(rep)],
-      ["WFControlFlowMode", I(2)],
+    action("is.workflow.actions.conditional", [
+      ["GroupingIdentifier", S(guard)],
+      ["WFControlFlowMode", I(1)],
     ]),
     action("is.workflow.actions.notification", [
       ["WFNotificationActionTitle", S("NoteGoat")],
-      ["WFNotificationActionBody", textToken("", variable("Message"))],
+      ["WFNotificationActionBody", textToken("A text had no phone number. Stopped, nothing more was sent.")],
+    ]),
+    action("is.workflow.actions.exit", []),
+    action("is.workflow.actions.conditional", [
+      ["GroupingIdentifier", S(guard)],
+      ["WFControlFlowMode", I(2)],
     ]),
     action("is.workflow.actions.conditional", [
       ["GroupingIdentifier", S(iff)],

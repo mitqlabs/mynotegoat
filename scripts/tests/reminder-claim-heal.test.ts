@@ -147,8 +147,8 @@ const built = spawnSync("python3", ["tools/build-shortcuts.py", "send"], { encod
 assert.equal(built.status, 0, built.stderr || built.stdout);
 
 for (const [file, wfName, urlPart] of [
-  ["Send-Reminders.shortcut", "Send Reminders", "format=shortcut&batch=5"],
-  ["Send-Reminders-Now.shortcut", "Send Reminders Now", "format=shortcut&force=1&batch=5"],
+  ["Send-Reminders.shortcut", "Send Reminders", "format=shortcut&batch=1"],
+  ["Send-Reminders-Now.shortcut", "Send Reminders Now", "format=shortcut&force=1&batch=1"],
 ] as const) {
   const raw = spawnSync("python3", ["-c", `
 import json, plistlib, sys
@@ -167,7 +167,8 @@ print(json.dumps({"name": p["WFWorkflowName"], "acts": acts}))
   assert.equal(parsed.name, wfName);
   const ids = parsed.acts.map((a) => a.id);
   assert.deepEqual(ids.filter((id) => id === "repeat.count").length, 2);
-  assert.ok(ids.indexOf("repeat.count") < ids.indexOf("repeat.each"));
+  assert.ok(ids.indexOf("repeat.count") < ids.indexOf("sendmessage"));
+  assert.ok(!ids.includes("repeat.each"), "one text per call, no Repeat with Each");
   assert.ok(ids.indexOf("conditional") < ids.indexOf("sendmessage"));
   assert.ok(ids.includes("exit"));
   const queueCall = parsed.acts.find((a) => a.id === "downloadurl" && String(a.url).includes("/queue"));
@@ -176,7 +177,7 @@ print(json.dumps({"name": p["WFWorkflowName"], "acts": acts}))
   assert.equal(send?.show, false, "Show When Run stays off");
   const iff = parsed.acts.find((a) => a.id === "conditional" && a.cond === 4);
   assert.equal(iff?.cmp, "yes");
-  assert.equal(parsed.acts.find((a) => a.id === "repeat.count")?.count, 8);
+  assert.equal(parsed.acts.find((a) => a.id === "repeat.count")?.count, 60);
   assert.equal(parsed.acts.find((a) => a.id === "delay")?.delay, 2);
 }
 

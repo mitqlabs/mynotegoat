@@ -1,6 +1,6 @@
 /**
  * Every opening If must carry a WFConditions row. Send Message names the
- * Messages app and takes the Get Dictionary Value text and the Phone Number
+ * Messages app and takes the Get Dictionary Value text and phone
  * straight from the actions, like the old manual steps that worked.
  * Run: npx tsx scripts/tests/shortcut-ios26-actions.test.ts
  */
@@ -100,7 +100,7 @@ for (const file of files) {
   // Same as the old manual steps: the Get Dictionary Value text goes straight in.
   assert.deepEqual(send.contentSources, ["Dictionary Value"]);
   assert.equal(send.recipientType, "WFTextTokenAttachment");
-  assert.equal(send.recipientSource, "Phone Numbers");
+  assert.equal(send.recipientSource, "Dictionary Value", "the phone from Get Dictionary Value goes straight in");
   assert.equal(send.messagesApp, "com.apple.MobileSMS", "Send Message names the Messages app");
 }
 

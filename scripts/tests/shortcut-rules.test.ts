@@ -134,7 +134,7 @@ assert.equal(stopCatcherLines("mac").some((line) => line.includes("Message")), t
 const token = `ngr_${"ab".repeat(32)}`;
 const file = buildNamedShortcut({ token, name: "NoteGoat – Birthdays 9 AM", ruleId: "birthday", origin: "https://www.mynotegoat.com" });
 assert.match(file, /NoteGoat – Birthdays 9 AM/);
-assert.match(file, /format=shortcut&amp;force=1&amp;batch=5&amp;rule=birthday/);
+assert.match(file, /format=shortcut&amp;force=1&amp;batch=1&amp;rule=birthday/);
 assert.ok(file.includes(token));
 assert.equal(file.includes("STOP TEST"), false, "the named shortcut does not catch STOP");
 assert.match(file, /\/api\/reminders\/ack/);

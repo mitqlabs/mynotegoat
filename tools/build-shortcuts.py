@@ -8,8 +8,9 @@ ORIGIN = "https://www.mynotegoat.com"
 OBJ = "\ufffc"
 # One call hands out this many texts. The shortcut asks again until the
 # server says send=no, so a killed run only leases one small batch.
-BATCH = 5
-LOOPS = 8
+BATCH = 1
+# One text per pass. Every pass that is not a send ends the run (Exit).
+LOOPS = 60
 SETUP_AGAIN = "This Device needs to be set up again: open NoteGoat > Text Reminders > Add to this Device"
 # Same length as a real device code (ngr_ + 64 hex). The download route
 # swaps this for the office's code so nobody pastes it.
@@ -102,8 +103,8 @@ def build(name, query, notify_on_stop=False):
     the error or message instead of exiting with nothing on screen.
     """
     auth = [("Authorization", tstr("Bearer ", var("Token")))]
-    loop, iff, rep, guard = U(), U(), U(), U()
-    tk, q, d_visit, d_msg, d_send, d_items, txt, ph, send_id, phnum_id = (U() for _ in range(10))
+    loop, iff, guard = U(), U(), U()
+    tk, q, d_visit, d_msg, d_send, d_id, txt, ph, send_id = (U() for _ in range(9))
     acts = [
         act("is.workflow.actions.gettext", UUID=tk, WFTextActionText=""),  # index 0 = import question
         act("is.workflow.actions.setvariable", WFVariableName="Token",
@@ -130,42 +131,41 @@ def build(name, query, notify_on_stop=False):
         act("is.workflow.actions.setvariable", WFVariableName="Send",
             WFInput=att(out(send_id, "Text"))),
         if_open(iff, var("Send"), 4, "yes"),
-        act("is.workflow.actions.getvalueforkey", UUID=d_items, WFDictionaryKey="items",
-            WFInput=att(var("Queue"))),
-        act("is.workflow.actions.repeat.each", GroupingIdentifier=rep, WFControlFlowMode=0,
-            WFInput=att(out(d_items, "Dictionary Value"))),
-        act("is.workflow.actions.getvalueforkey", UUID=txt, WFDictionaryKey="text",
-            WFInput=att(var("Repeat Item"))),
+        # One text per call (batch=1). The server puts it at the top level as
+        # phone, text and id, read with Get Dictionary Value from Queue, the same
+        # way visitDate, message and send are read. No Repeat with Each: an
+        # imported iOS 26 shortcut handed Repeat Item on as empty, so phone and
+        # text came out blank. The phone (+1XXXXXXXXXX) goes straight to Send
+        # Message, like the manual steps that worked.
         act("is.workflow.actions.getvalueforkey", UUID=ph, WFDictionaryKey="phone",
-            WFInput=att(var("Repeat Item"))),
-        # Same as the manual steps that worked: Get Dictionary Value text and
-        # phone from Repeat Item, then hand those straight to Send Message. The
-        # phone goes through Get Phone Numbers so Send Message gets a real
-        # Phone Number, not plain Text.
-        act("is.workflow.actions.detect.phonenumber", UUID=phnum_id,
+            WFInput=att(var("Queue"))),
+        act("is.workflow.actions.setvariable", WFVariableName="Phone",
             WFInput=att(out(ph, "Dictionary Value"))),
-        # Apple's own exports name the Messages app on Send Message
-        # (IntentAppDefinition) and point Recipients and Message straight at the
-        # action outputs. Without them iOS 26 opens a blank compose sheet. Never
-        # open Messages for a row that has no phone number.
-        if_open(guard, out(phnum_id, "Phone Numbers"), 100),
+        act("is.workflow.actions.getvalueforkey", UUID=txt, WFDictionaryKey="text",
+            WFInput=att(var("Queue"))),
+        act("is.workflow.actions.getvalueforkey", UUID=d_id, WFDictionaryKey="id",
+            WFInput=att(var("Queue"))),
+        act("is.workflow.actions.setvariable", WFVariableName="ItemId",
+            WFInput=att(out(d_id, "Dictionary Value"))),
+        # Same If shape as "Message has any value", which shows notices today.
+        if_open(guard, var("Phone"), 100),
         act("is.workflow.actions.sendmessage", ShowWhenRun=False,
             IntentAppDefinition=MESSAGES_APP,
             WFSendMessageContent=tstr("", out(txt, "Dictionary Value")),
-            WFSendMessageActionRecipients=att(out(phnum_id, "Phone Numbers"))),
-        act("is.workflow.actions.conditional", GroupingIdentifier=guard, WFControlFlowMode=1),
-        act("is.workflow.actions.notification", WFNotificationActionTitle="NoteGoat",
-            WFNotificationActionBody=tstr("A text had no phone number, so it was skipped.")),
-        act("is.workflow.actions.conditional", GroupingIdentifier=guard, WFControlFlowMode=2),
+            WFSendMessageActionRecipients=att(out(ph, "Dictionary Value"))),
+        # Ack only after Send Message ran. A skipped text is never acked.
         act("is.workflow.actions.downloadurl", UUID=U(), WFURL=f"{ORIGIN}/api/reminders/ack",
             WFHTTPMethod="POST", ShowHeaders=True, WFHTTPHeaders=fields(auth), WFHTTPBodyType="JSON",
             WFJSONValues=fields([("visitDate", tstr("", var("VisitDate"))),
-                                 ("id", tstr("", var("Repeat Item", "id"))),
+                                 ("id", tstr("", var("ItemId"))),
                                  ("status", tstr("sent"))])),
         act("is.workflow.actions.delay", WFDelayTime=2),
-        act("is.workflow.actions.repeat.each", GroupingIdentifier=rep, WFControlFlowMode=2, UUID=U()),
+        act("is.workflow.actions.conditional", GroupingIdentifier=guard, WFControlFlowMode=1),
+        # Stop the whole run on the first skip, so it never loops.
         act("is.workflow.actions.notification", WFNotificationActionTitle="NoteGoat",
-            WFNotificationActionBody=tstr("", var("Message"))),
+            WFNotificationActionBody=tstr("A text had no phone number. Stopped, nothing more was sent.")),
+        act("is.workflow.actions.exit"),
+        act("is.workflow.actions.conditional", GroupingIdentifier=guard, WFControlFlowMode=2),
         act("is.workflow.actions.conditional", GroupingIdentifier=iff, WFControlFlowMode=1),
         *(failed_fetch_notice() if notify_on_stop else [act("is.workflow.actions.exit")]),
         act("is.workflow.actions.conditional", GroupingIdentifier=iff, WFControlFlowMode=2),
