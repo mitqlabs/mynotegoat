@@ -18,6 +18,7 @@ import {
 } from "@/lib/file-manager";
 import { formatFileSize, uploadFileToStorage } from "@/lib/file-storage";
 import { fileShowChoices } from "@/lib/patient-folders";
+import { planPatientPageUpload, patientFilesDropHint } from "@/lib/patient-page-upload";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
@@ -30,9 +31,18 @@ type CaseGroup = {
   id: string;
   label: string;
   kind?: "pi" | "cash";
-  /** ISO day. The newest one is the default and receives uploads while All is selected. */
+  /** ISO day, used only to keep a vanished Show filter from sticking. */
   sortAt?: string;
+  /** Date of injury, shown in the upload picker. */
+  date?: string;
+  /** Attorney / firm, shown in the upload picker. */
+  firm?: string;
 };
+
+type PendingUpload =
+  | { kind: "pick" }
+  | { kind: "scan" }
+  | { kind: "files"; files: File[] };
 
 function latestCaseId(cases: CaseGroup[]): string {
   const ranked = [...cases].sort((a, b) => (b.sortAt || "").localeCompare(a.sortAt || "") || b.id.localeCompare(a.id));
@@ -84,6 +94,9 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
   const [dragOver, setDragOver] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [message, setMessage] = useState("");
+  const [pending, setPending] = useState<PendingUpload | null>(null);
+  const [pickedCaseId, setPickedCaseId] = useState("");
+  const [uploadCaseId, setUploadCaseId] = useState("");
   const fileActions = usePatientFileActions({ onStateChange: setState });
 
   useEffect(() => {
@@ -95,9 +108,11 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
   useEffect(() => {
     if (filter !== "all" && !cases.some((item) => item.id === filter)) setFilter(latestCaseId(cases));
   }, [cases, filter]);
-  const uploadCaseId = filter === "all" ? latestCaseId(cases) : filter;
   const showOptions = fileShowChoices(cases);
-  const selectedLabel = showOptions.find((item) => item.id === filter)?.label ?? "";
+  const caseIds = cases.map((row) => row.id);
+  const plan = planPatientPageUpload(caseIds, filter);
+  const onlyLabel = cases.length === 1 ? (showOptions.find((item) => item.id === cases[0].id)?.label || cases[0].label) : "";
+  const canUpload = plan.action !== "none";
 
   const groups = useMemo(() => {
     const labels = new Map(fileShowChoices(cases).map((item) => [item.id, item.label]));
@@ -133,12 +148,12 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
     return folder.id;
   };
 
-  const uploadFiles = async (list: FileList | File[] | null) => {
+  const uploadFiles = async (list: FileList | File[] | null, caseId: string) => {
     const files = list ? Array.from(list) : [];
-    if (!uploadCaseId || files.length === 0) return;
+    if (!caseId || files.length === 0) return;
     setUploading(true);
     setMessage("");
-    const folderId = ensureFolder(uploadCaseId);
+    const folderId = ensureFolder(caseId);
     if (!folderId) {
       setMessage("That case has no file folder yet.");
       setUploading(false);
@@ -165,13 +180,44 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
     setUploading(false);
   };
 
-  const pickFiles = () => {
+  const pickFiles = (caseId: string) => {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = true;
     input.accept = FILE_ACCEPT;
-    input.onchange = () => void uploadFiles(input.files);
+    input.onchange = () => void uploadFiles(input.files, caseId);
     input.click();
+  };
+
+  const begin = (next: PendingUpload) => {
+    if (plan.action === "none") return;
+    if (plan.action === "direct") {
+      finish(plan.caseId, next);
+      return;
+    }
+    setPickedCaseId(plan.preselect);
+    setPending(next);
+  };
+
+  const finish = (caseId: string, next: PendingUpload) => {
+    setPending(null);
+    setPickedCaseId("");
+    if (!caseId) return;
+    if (next.kind === "pick") {
+      pickFiles(caseId);
+      return;
+    }
+    if (next.kind === "scan") {
+      setUploadCaseId(caseId);
+      setScannerOpen(true);
+      return;
+    }
+    void uploadFiles(next.files, caseId);
+  };
+
+  const cancelPending = () => {
+    setPending(null);
+    setPickedCaseId("");
   };
 
   return (
@@ -191,7 +237,9 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
       onDrop={(event) => {
         event.preventDefault();
         setDragOver(false);
-        void uploadFiles(event.dataTransfer.files);
+        const files = Array.from(event.dataTransfer.files);
+        if (files.length === 0) return;
+        begin({ kind: "files", files });
       }}
     >
       <h3 className="font-semibold">Patient Files</h3>
@@ -211,19 +259,15 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
         </select>
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button className="btn btn-primary btn-sm" disabled={uploading || !uploadCaseId} onClick={pickFiles} type="button">
+        <button className="btn btn-primary btn-sm" disabled={uploading || !canUpload} onClick={() => begin({ kind: "pick" })} type="button">
           {uploading ? "Uploading..." : "Upload"}
         </button>
-        <button className="btn btn-secondary btn-sm" disabled={uploading || !uploadCaseId} onClick={() => setScannerOpen(true)} type="button">
+        <button className="btn btn-secondary btn-sm" disabled={uploading || !canUpload} onClick={() => begin({ kind: "scan" })} type="button">
           Scan
         </button>
       </div>
       <p className={`mt-2 rounded-xl border-2 border-dashed px-2 py-2 text-center text-xs ${dragOver ? "border-[var(--brand-primary)] text-[var(--brand-primary)]" : "border-[var(--line-soft)] text-[var(--text-muted)]"}`}>
-        {dragOver
-          ? "Drop files here to upload"
-          : filter === "all"
-            ? "Drop files to upload into the latest record."
-            : `Drop files to upload into ${selectedLabel || "the selected record"}.`}
+        {patientFilesDropHint({ caseCount: cases.length, onlyLabel, dragging: dragOver })}
       </p>
       {message && <p className="mt-1 text-xs font-semibold text-[#b43b34]">{message}</p>}
       {fileActions.emailToast && (
@@ -254,12 +298,114 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
       </div>
       {scannerOpen && (
         <DocumentScannerModal
-          onCapture={(file) => void uploadFiles([file])}
-          onClose={() => setScannerOpen(false)}
+          onCapture={(file) => {
+            const caseId = uploadCaseId;
+            setScannerOpen(false);
+            setUploadCaseId("");
+            if (caseId) void uploadFiles([file], caseId);
+          }}
+          onClose={() => {
+            setScannerOpen(false);
+            setUploadCaseId("");
+          }}
           open={scannerOpen}
         />
       )}
+      {pending && (
+        <UploadCasePicker
+          cases={cases}
+          labels={Object.fromEntries(showOptions.map((item) => [item.id, item.label]))}
+          onCancel={cancelPending}
+          onConfirm={(caseId) => finish(caseId, pending)}
+          onPick={setPickedCaseId}
+          value={pickedCaseId}
+        />
+      )}
     </section>
+  );
+}
+
+
+function TypeBadge({ kind }: { kind: "pi" | "cash" }) {
+  const cash = kind === "cash";
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-bold tracking-wide text-white ${cash ? "bg-[#157bbf]" : "bg-[#1f9d60]"}`}
+    >
+      {cash ? "CASH" : "PI"}
+    </span>
+  );
+}
+
+/** Small dark list of this patient's cases. Cancel uploads nothing. */
+function UploadCasePicker({
+  cases,
+  labels,
+  value,
+  onPick,
+  onConfirm,
+  onCancel,
+}: {
+  cases: CaseGroup[];
+  labels: Record<string, string>;
+  value: string;
+  onPick: (id: string) => void;
+  onConfirm: (id: string) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/50 px-4 py-8"
+      data-testid="patient-upload-case-picker"
+    >
+      <div
+        aria-labelledby="patient-upload-case-title"
+        aria-modal="true"
+        className="panel-card w-full max-w-md p-4"
+        role="dialog"
+      >
+        <h3 className="font-semibold text-[var(--text-main)]" id="patient-upload-case-title">
+          Upload to which case?
+        </h3>
+        <ul className="mt-3 grid gap-2">
+          {cases.map((row) => {
+            const selected = value === row.id;
+            const date = (row.date ?? "").trim();
+            const firm = (row.firm ?? "").trim();
+            const label = labels[row.id] || row.label;
+            return (
+              <li key={row.id}>
+                <button
+                  className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm text-[var(--text-main)] ${
+                    selected
+                      ? "border-[var(--brand-primary)] bg-[var(--bg-soft)]"
+                      : "border-[var(--line-soft)] bg-[var(--bg-panel)]"
+                  }`}
+                  data-testid={`patient-upload-case-${row.id}`}
+                  onClick={() => onPick(row.id)}
+                  type="button"
+                >
+                  <TypeBadge kind={row.kind === "cash" ? "cash" : "pi"} />
+                  <span className="min-w-0 flex-1">
+                    <span className="font-semibold">{label}</span>
+                    {date && date !== "—" && <span className="ml-2 text-[var(--text-muted)]">{date}</span>}
+                    {firm && firm !== "—" && <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">{firm}</span>}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-4 flex justify-end gap-2">
+          <button className="btn btn-secondary btn-sm" onClick={onCancel} type="button">
+            Cancel
+          </button>
+          <button className="btn btn-primary btn-sm" disabled={!value} onClick={() => onConfirm(value)} type="button">
+            Upload
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

@@ -581,6 +581,8 @@ export function PatientFolderPageView({
               label: row.caseNumber,
               kind: row.kind === "cash" ? "cash" : "pi",
               sortAt: row.openedOn ?? "",
+              date: row.dateOfInjury,
+              firm: row.attorney,
             }))}
             className="min-h-0 flex-1"
           />
