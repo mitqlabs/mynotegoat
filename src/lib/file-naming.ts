@@ -24,20 +24,6 @@ function stripDash(s: string): string {
   return s.replace(/^[\s\-\u2013\u2014]+/, "").trim();
 }
 
-/**
- * Main-folder uploads get "<Last>, <First> - <original name>" with no case
- * number, e.g. "Smith, John - Driver License.pdf". Unchanged when the name
- * already starts with the person, or when there is no name to use.
- */
-export function withPersonNamePrefix(name: string, fullName = ""): string {
-  const original = name.trim();
-  const [last = "", first = ""] = fullName.split(",").map((x) => x.trim());
-  const who = last && first ? `${last}, ${first}` : last || first;
-  if (!who || !original) return name;
-  if (original.toLowerCase().startsWith(who.toLowerCase())) return name;
-  return `${who} - ${stripDash(original)}`;
-}
-
 /** Walk up from a folder to the patient it belongs to (folders carry patientId). */
 export function patientIdForFolder(
   folders: ReadonlyArray<{ id: string; parentId: string | null; patientId?: string }>,

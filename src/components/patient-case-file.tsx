@@ -3,7 +3,6 @@
 import { mainEmailOf } from "@/lib/contact-email";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
-import { MAIN_DEST_ID, destIdForFile, ensureMainFolder, personFileKey } from "@/lib/patient-main-folder";
 
 import { normalizeReferralDates, normalizeReferralList } from "@/lib/imaging-dates";
 
@@ -145,7 +144,7 @@ import { usePatientPackages } from "@/hooks/use-patient-packages";
 import { useCashPayments } from "@/hooks/use-cash-payments";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { forceSyncNow, reportCloudWriteError, reportCloudWriteStart, reportCloudWriteSuccess } from "@/lib/storage-sync-interceptor";
-import { buildFollowUpItems, caseNumberOf } from "@/lib/follow-up-queue";
+import { buildFollowUpItems } from "@/lib/follow-up-queue";
 import { renderCaseNumber } from "@/lib/case-number";
 import { type TaskPriority } from "@/lib/tasks";
 import {
@@ -1897,16 +1896,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     return folder?.id ?? `SYSTEM-PATIENT-${patient.id}`;
   }, [fileManagerState.folders, patient.id]);
 
-  const personCaseIds = useMemo(() => {
-    const key = personFileKey(patient.fullName, patient.dob);
-    const ids = allPatients
-      .filter((row) => !row.deleted && personFileKey(row.fullName, row.dob) === key)
-      .sort((a, b) => (b.dateOfLoss || "").localeCompare(a.dateOfLoss || "") || b.id.localeCompare(a.id))
-      .map((row) => row.id);
-    if (!ids.includes(patient.id)) ids.unshift(patient.id);
-    return ids;
-  }, [patient.dob, patient.fullName, patient.id, allPatients.length]);
-
   // Collect all files in the patient folder + any subfolders
   // Sort state for the Patient Files table. Default is date-desc
   // (newest first) which matches the historical behavior. Click a
@@ -1961,32 +1950,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const [fileUploading, setFileUploading] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [fileDragOver, setFileDragOver] = useState(false);
-  const [fileUploadDest, setFileUploadDest] = useState(patient.id);
 
   const handlePatientFileUpload = useCallback(
     async (files: FileList | null) => {
       if (!files || files.length === 0) return;
       setFileUploading(true);
-      let folderId = patientFolderId;
-      if (fileUploadDest === MAIN_DEST_ID) {
-        const current = loadFileManagerState();
-        const ensured = ensureMainFolder(
-          current,
-          { fullName: patient.fullName, dob: patient.dob },
-          personCaseIds,
-        );
-        if (ensured.state !== current) {
-          saveFileManagerState(ensured.state);
-          setFileManagerState(ensured.state);
-        }
-        folderId = ensured.folderId;
-      }
       for (const file of Array.from(files)) {
-        const { storagePath, name: savedName, error } = await uploadFileToStorage(folderId, file);
+        const { storagePath, name: savedName, error } = await uploadFileToStorage(patientFolderId, file);
         if (!error && storagePath) {
           setFileManagerState((current) => {
             const next = addFileRecord(current, {
-              folderId,
+              folderId: patientFolderId,
               name: savedName,
               storagePath,
               mimeType: file.type || "application/octet-stream",
@@ -2000,33 +1974,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       setFileUploading(false);
 
     },
-    [fileUploadDest, patient.dob, patient.fullName, patientFolderId, personCaseIds],
+    [patientFolderId],
   );
-
-  const fileMoveTargets = useMemo(() => {
-    const siblings = allPatients
-      .filter((row) => !row.deleted && personCaseIds.includes(row.id))
-      .sort((a, b) => personCaseIds.indexOf(a.id) - personCaseIds.indexOf(b.id));
-    return [
-      { id: MAIN_DEST_ID, label: "Main" },
-      ...siblings.map((row) => ({
-        id: row.id,
-        label:
-          row.id === patient.id
-            ? isCashPatient
-              ? "Cash"
-              : caseNumber
-            : row.isCashPatient
-              ? "Cash"
-              : caseNumberOf(row),
-      })),
-    ];
-  }, [caseNumber, isCashPatient, patient.id, personCaseIds]);
 
   const fileActions = usePatientFileActions({
     patient,
-    person: { fullName: patient.fullName, dob: patient.dob },
-    caseIds: personCaseIds,
     onStateChange: setFileManagerState,
   });
   const {
@@ -2046,7 +1998,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     handlePatientFileDelete,
     handlePatientFilePreview,
     downloadPatientFile,
-    handleMovePatientFile,
   } = fileActions;
 
   const availableImagingRegions = useMemo(() => {
@@ -7679,18 +7630,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 >
                   Scan
                 </button>
-                <label className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
-                  <span>Upload to</span>
-                  <select
-                    className="rounded-lg border border-[var(--line-soft)] bg-[var(--field-bg)] px-2 py-1 text-sm text-[var(--text-main)]"
-                    data-testid="case-files-upload-to"
-                    onChange={(event) => setFileUploadDest(event.target.value)}
-                    value={fileUploadDest}
-                  >
-                    <option value={patient.id}>{isCashPatient ? "Cash" : caseNumber}</option>
-                    <option value={MAIN_DEST_ID}>Main</option>
-                  </select>
-                </label>
               </div>
               <Link
                 className="text-sm font-semibold text-[var(--brand-primary)] hover:underline"
@@ -7775,14 +7714,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                         <td className="py-2.5 text-right">
                           <PatientFileActionButtons
                             canShare={canShare}
-                            currentMoveId={destIdForFile(fileManagerState, file, personCaseIds)}
                             emailing={emailingFileId === file.id}
                             file={file}
-                            moveTargets={fileMoveTargets}
                             onDelete={handlePatientFileDelete}
                             onDownload={downloadPatientFile}
                             onEmail={handleEmailPatientFile}
-                            onMove={handleMovePatientFile}
                             onPreview={handlePatientFilePreview}
                             onRename={startRenameFile}
                             onShare={handleSharePatientFile}
