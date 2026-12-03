@@ -66,6 +66,44 @@ function readRegionsList(entry: ImagingSummaryEntry): string {
     .join(", ");
 }
 
+type StatusTally = { total: number; scheduled: number; checkedIn: number; checkedOut: number; canceled: number; noShow: number };
+
+/** Per visit type: scheduled / checked in / checked out / canceled / no show. */
+function countAppointmentStatuses(
+  appointments: Array<{ appointmentType: string; status: string }> | undefined,
+): { types: Array<[string, StatusTally]>; totals: StatusTally } {
+  const blank = (): StatusTally => ({ total: 0, scheduled: 0, checkedIn: 0, checkedOut: 0, canceled: 0, noShow: 0 });
+  const byType = new Map<string, StatusTally>();
+  const totals = blank();
+  for (const appt of appointments ?? []) {
+    if (!appt) continue;
+    const type = (typeof appt.appointmentType === "string" ? appt.appointmentType : "Other").trim() || "Other";
+    const c = byType.get(type) ?? blank();
+    const bump = (key: "scheduled" | "checkedIn" | "checkedOut" | "canceled" | "noShow") => {
+      c[key] += 1;
+      totals[key] += 1;
+    };
+    c.total += 1;
+    totals.total += 1;
+    if (appt.status === "Scheduled") bump("scheduled");
+    else if (appt.status === "Check In") bump("checkedIn");
+    else if (appt.status === "Check Out") bump("checkedOut");
+    else if (appt.status === "Canceled") bump("canceled");
+    else if (appt.status === "No Show") bump("noShow");
+    byType.set(type, c);
+  }
+  return {
+    types: [...byType.entries()].sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0])),
+    totals,
+  };
+}
+
+/** Keep only real objects: a null or malformed referral row never crashes the page. */
+function asEntries(entries: unknown[] | undefined | null): ImagingSummaryEntry[] {
+  if (!Array.isArray(entries)) return [];
+  return entries.filter((entry): entry is ImagingSummaryEntry => !!entry && typeof entry === "object" && !Array.isArray(entry));
+}
+
 /**
  * Quick Glance — the case at a glance, shared by the patient page and the
  * Encounters side-rail so the two never drift apart: DOI, IE and billed total, then
@@ -103,31 +141,7 @@ export function QuickGlance({
 }) {
   // Per visit type: scheduled / checked in / checked out / canceled — the same
   // black / blue / green / red the patient page's appointment chips use.
-  const apptCounts = (() => {
-    const blank = () => ({ total: 0, scheduled: 0, checkedIn: 0, checkedOut: 0, canceled: 0, noShow: 0 });
-    const byType = new Map<string, ReturnType<typeof blank>>();
-    const totals = blank();
-    for (const appt of appointments ?? []) {
-      const type = (appt.appointmentType || "Other").trim() || "Other";
-      const c = byType.get(type) ?? blank();
-      const bump = (key: "scheduled" | "checkedIn" | "checkedOut" | "canceled" | "noShow") => {
-        c[key] += 1;
-        totals[key] += 1;
-      };
-      c.total += 1;
-      totals.total += 1;
-      if (appt.status === "Scheduled") bump("scheduled");
-      else if (appt.status === "Check In") bump("checkedIn");
-      else if (appt.status === "Check Out") bump("checkedOut");
-      else if (appt.status === "Canceled") bump("canceled");
-      else if (appt.status === "No Show") bump("noShow");
-      byType.set(type, c);
-    }
-    return {
-      types: [...byType.entries()].sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0])),
-      totals,
-    };
-  })();
+  const apptCounts = countAppointmentStatuses(appointments);
   const savedOpen = useSyncExternalStore(subscribeToStorage, readQuickGlanceOpen, () => true);
   const [openOverride, setOpenOverride] = useState<boolean | null>(null);
   const open = openOverride ?? savedOpen;
@@ -146,7 +160,7 @@ export function QuickGlance({
   const reviewedOf = (entry: ImagingSummaryEntry) =>
     toUsDateCanonical(readStringField(entry, "reportReviewedDate", "reviewedDate", "reviewed"));
   const imagingRows = (entries: unknown[] | undefined, markCt: boolean): Row[] =>
-    ((entries ?? []) as ImagingSummaryEntry[]).map((entry, index) => ({
+    asEntries(entries).map((entry, index) => ({
       key: readStringField(entry, "id") || String(index),
       what: [
         markCt && readStringField(entry, "modalityLabel") === "CT" ? "CT" : "",
@@ -173,7 +187,7 @@ export function QuickGlance({
     ["MR", withLegacyReviewed(imagingRows(mriReferrals, true), legacyReviewed?.mri)],
     [
       "PM",
-      ((specialistReferrals ?? []) as ImagingSummaryEntry[]).map((entry, index) => ({
+      asEntries(specialistReferrals).map((entry, index) => ({
         key: readStringField(entry, "id") || String(index),
         what: readStringField(entry, "specialist", "name"),
         sent: toUsDateCanonical(readStringField(entry, "sentDate", "sent")),
@@ -330,7 +344,9 @@ export function QuickGlance({
 
 function StatusCounts({
   counts,
+  scheduledClassName = "text-[#111]",
 }: {
+  scheduledClassName?: string;
   counts: {
     scheduled: number;
     checkedIn: number;
@@ -341,7 +357,7 @@ function StatusCounts({
 }) {
   return (
     <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">
-      <span className="text-[#111]">{counts.scheduled}</span>
+      <span className={scheduledClassName}>{counts.scheduled}</span>
       <span className="text-[var(--text-muted)]"> / </span>
       <span className="text-[var(--brand-ink)]">{counts.checkedIn}</span>
       <span className="text-[var(--text-muted)]"> / </span>
@@ -355,5 +371,235 @@ function StatusCounts({
         </>
       )}
     </span>
+  );
+}
+
+type CaseStep = { label: string; value: string; tone?: "done" | "refused" };
+type CaseReferralBlock = { key: string; what: string; steps: CaseStep[] };
+
+/**
+ * Quick Glance for the top row of the patient page. Always open (no toggle).
+ * DOI | IE and DC | Billed as a 2x2, then one outlined box per XR / MR / PM
+ * stacked in a single column with every recorded step of each referral
+ * (the same step labels the X-Ray / MRI / Specialist lists use), then the
+ * appointment status counts. Display only: it reads props, never writes.
+ */
+export function CaseQuickGlance({
+  doi,
+  additionalDois,
+  ie,
+  discharge,
+  billed,
+  xrayReferrals,
+  mriReferrals,
+  specialistReferrals,
+  appointments,
+  legacyReviewed,
+}: {
+  doi: string;
+  additionalDois?: string[];
+  ie: string;
+  discharge?: DischargeInfo;
+  billed: number;
+  xrayReferrals?: unknown[];
+  mriReferrals?: unknown[];
+  specialistReferrals?: unknown[];
+  appointments?: Array<{ appointmentType: string; status: string }>;
+  legacyReviewed?: { xray?: string; mri?: string };
+}) {
+  const apptCounts = countAppointmentStatuses(appointments);
+  const dash = <span className="text-[var(--text-muted)]">—</span>;
+  const date = (entry: ImagingSummaryEntry, ...keys: string[]) => toUsDateCanonical(readStringField(entry, ...keys));
+  const doiLabel = toUsDateCanonical(typeof doi === "string" ? doi : "");
+  const ieLabel = toUsDateCanonical(typeof ie === "string" ? ie : "");
+  const billedAmount = typeof billed === "number" && Number.isFinite(billed) ? billed : 0;
+
+  const imagingBlocks = (
+    entries: unknown[] | undefined,
+    markCt: boolean,
+    withScheduled: boolean,
+    legacy: string | undefined,
+  ): CaseReferralBlock[] => {
+    const list = asEntries(entries);
+    const legacyReviewedLabel = toUsDateCanonical(typeof legacy === "string" ? legacy : "");
+    // Older charts kept the reviewed date only on the patient matrix: show it
+    // on the most recent referral (not a prior / outside study) that has none.
+    let lastReferralIndex = -1;
+    list.forEach((entry, index) => {
+      if (entry.isPrior !== true) lastReferralIndex = index;
+    });
+    return list.map((entry, index) => {
+      const refused = entry.patientRefused === true;
+      const what = [
+        entry.isPrior === true ? "Prior" : "",
+        markCt && readStringField(entry, "modalityLabel") === "CT" ? "CT" : "",
+        readStringField(entry, "center"),
+        readRegionsList(entry),
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const key = readStringField(entry, "id") || String(index);
+      if (entry.isPrior === true) {
+        return { key, what, steps: [{ label: "Date done", value: date(entry, "doneDate", "completedDate") }] };
+      }
+      let reviewed = date(entry, "reportReviewedDate", "reviewedDate", "reviewed");
+      if (!reviewed && legacyReviewedLabel && index === lastReferralIndex) reviewed = legacyReviewedLabel;
+      const completed = date(entry, "doneDate", "completedDate");
+      const steps: CaseStep[] = [{ label: "Sent", value: date(entry, "sentDate", "sent") }];
+      if (withScheduled) steps.push({ label: "Scheduled", value: date(entry, "scheduledDate") });
+      steps.push(
+        refused
+          ? { label: "Completed", value: "Refused", tone: "refused" }
+          : { label: "Completed", value: completed, tone: completed ? "done" : undefined },
+        { label: "Received", value: date(entry, "reportReceivedDate", "receivedDate") },
+        { label: "Reviewed", value: reviewed },
+      );
+      return { key, what, steps };
+    });
+  };
+
+  const specialistBlocks: CaseReferralBlock[] = asEntries(specialistReferrals).map((entry, index) => {
+    const completed = date(entry, "completedDate");
+    return {
+      key: readStringField(entry, "id") || String(index),
+      what: readStringField(entry, "specialist", "name"),
+      steps: [
+        { label: "Sent", value: date(entry, "sentDate", "sent") },
+        { label: "Scheduled", value: date(entry, "scheduledDate") },
+        entry.patientRefused === true
+          ? { label: "Completed", value: "Refused", tone: "refused" }
+          : { label: "Completed", value: completed, tone: completed ? "done" : undefined },
+      ],
+    };
+  });
+
+  const groups: Array<[string, CaseReferralBlock[]]> = [
+    ["XR", imagingBlocks(xrayReferrals, false, false, legacyReviewed?.xray)],
+    ["MR", imagingBlocks(mriReferrals, true, true, legacyReviewed?.mri)],
+    ["PM", specialistBlocks],
+  ];
+
+  const stepValue = (step: CaseStep) => {
+    if (!step.value) return dash;
+    if (step.tone === "refused") return <span className="font-semibold text-[#e0796f]">Refused</span>;
+    return <span className="font-semibold">{step.value}</span>;
+  };
+
+  const dischargeCell = !discharge ? null : discharge.date ? (
+    <span
+      className="font-semibold tabular-nums"
+      title={
+        discharge.source === "visit" && discharge.visit
+          ? `Date of the Discharge visit (${discharge.visit.status})`
+          : "From the Discharge box (Additional Details)"
+      }
+    >
+      {discharge.date}
+    </span>
+  ) : discharge.scheduled ? (
+    <span
+      className="tabular-nums text-[var(--text-muted)]"
+      title={
+        discharge.scheduled.past
+          ? "Discharge visit still marked Scheduled (not checked in or out)"
+          : "Discharge visit scheduled"
+      }
+    >
+      Sched. {discharge.scheduled.date}
+    </span>
+  ) : (
+    dash
+  );
+
+  return (
+    <article className="panel-card min-w-0 p-3" data-testid="case-quick-glance">
+      <h2 className="border-b border-[var(--line-soft)] pb-2 text-lg font-semibold text-[var(--text-main)]">Quick Glance</h2>
+      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+        <div className="grid grid-cols-[2.25rem_1fr] items-baseline gap-1">
+          <span className="font-semibold text-[var(--text-muted)]">DOI</span>
+          <span className="min-w-0">
+            <span className="font-semibold tabular-nums">{doiLabel || dash}</span>
+            {(Array.isArray(additionalDois) ? additionalDois : [])
+              .filter((iso): iso is string => typeof iso === "string" && iso.trim().length > 0)
+              .map((iso) => (
+                <span className="block font-semibold tabular-nums" data-quick-glance="additional-doi" key={iso} title="Additional date of injury">
+                  + {isoToShortUs(iso)}
+                </span>
+              ))}
+          </span>
+        </div>
+        <div className="grid grid-cols-[2.75rem_1fr] items-baseline gap-1">
+          <span className="font-semibold text-[var(--text-muted)]">IE</span>
+          <span className="font-semibold tabular-nums">{ieLabel || dash}</span>
+        </div>
+        <div className="grid grid-cols-[2.25rem_1fr] items-baseline gap-1" data-quick-glance="discharge">
+          <span className="font-semibold text-[var(--text-muted)]">DC</span>
+          <span>{dischargeCell ?? dash}</span>
+        </div>
+        <div className="grid grid-cols-[2.75rem_1fr] items-baseline gap-1">
+          <span className="font-semibold text-[var(--text-muted)]">Billed</span>
+          <span className="font-semibold tabular-nums">
+            {billedAmount > 0 ? billedAmount.toLocaleString("en-US", { style: "currency", currency: "USD" }) : dash}
+          </span>
+        </div>
+      </div>
+
+      {/* One column in the narrow top-row box; side by side when the box is wide. */}
+      <div className="@container mt-3">
+      <div className="grid items-start gap-2 text-xs @lg:grid-cols-3">
+        {groups.map(([label, blocks]) => (
+          <div className="min-w-0 rounded-lg border border-[var(--line-soft)] px-2.5 py-2" data-quick-glance-group={label} key={label}>
+            <div className="mb-1 font-semibold text-[var(--text-muted)]">{label}</div>
+            {blocks.length === 0 ? (
+              dash
+            ) : (
+              <div className="grid min-w-0 gap-2">
+                {blocks.map((block, index) => (
+                  <div className={`min-w-0 ${index > 0 ? "border-t border-[var(--line-soft)] pt-2" : ""}`} key={block.key}>
+                    {(block.what || blocks.length > 1) && (
+                      <div className="mb-0.5 truncate font-semibold" title={block.what}>
+                        {block.what || <span className="text-[var(--text-muted)]">Referral</span>}
+                      </div>
+                    )}
+                    {block.steps.map((step) => (
+                      <div className="grid grid-cols-[5.25rem_1fr] gap-2 tabular-nums" key={step.label}>
+                        <span className="text-[var(--text-muted)]">{step.label}</span>
+                        {stepValue(step)}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      </div>
+
+      {appointments && (
+        <div className="mt-3 border-t border-[var(--line-soft)] pt-2 text-xs">
+          <div className="mb-1.5 font-semibold text-[var(--text-muted)]">Appointments</div>
+          {apptCounts.types.length === 0 ? (
+            dash
+          ) : (
+            <div className="grid gap-1">
+              {apptCounts.types.map(([type, c]) => (
+                <div className="flex items-baseline justify-between gap-3" key={type}>
+                  <span className="min-w-0 truncate">{type}</span>
+                  <StatusCounts counts={c} scheduledClassName="text-[var(--text-main)]" />
+                </div>
+              ))}
+              <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-[var(--line-soft)] pt-1.5 font-semibold">
+                <span>Total</span>
+                <StatusCounts counts={apptCounts.totals} scheduledClassName="text-[var(--text-main)]" />
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Scheduled / Checked In / Checked Out / Canceled{apptCounts.totals.noShow > 0 ? " / No Show" : ""}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
