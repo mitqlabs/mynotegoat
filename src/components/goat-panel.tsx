@@ -285,7 +285,10 @@ export function GoatPanel({
   scope = "page",
   files,
   patientId,
+  alwaysOpen = false,
 }: {
+  /** Patient page: the panel has no collapse toggle and is always open. */
+  alwaysOpen?: boolean;
   /** This page's patient: actions handed to the global chat default to them. */
   patientId?: string;
   context: GoatContext;
@@ -302,7 +305,8 @@ export function GoatPanel({
   /** Wording only: "page" on the patient page, "file" elsewhere. */
   scope?: "page" | "file";
 }) {
-  const [open, setOpen] = useState(true);
+  const [openState, setOpen] = useState(true);
+  const open = alwaysOpen || openState;
   const [question, setQuestion] = useState("");
   const [asked, setAsked] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -426,6 +430,15 @@ export function GoatPanel({
 
   return (
     <article className="panel-card p-3" data-goat-section="goat">
+      {alwaysOpen ? (
+        <div className="flex items-center gap-2 border-b border-[var(--line-soft)] pb-2 text-lg font-semibold text-[var(--text-main)]">
+          <GoatAvatar className="bg-white/80" size={32} />
+          <span className="flex flex-col items-start leading-tight">
+            <span>G.O.A.T.</span>
+            <GoatStatusLine className="font-medium opacity-90" status={status} />
+          </span>
+        </div>
+      ) : (
       <button
         className="flex w-full items-center justify-between rounded-xl section-bar px-3 py-2 text-lg font-semibold text-white"
         onClick={() => setOpen((v) => !v)}
@@ -440,6 +453,7 @@ export function GoatPanel({
         </span>
         <span className="text-xl">{open ? "−" : "+"}</span>
       </button>
+      )}
       {open && (
         <div className="mt-3">
           <div className="flex gap-2">

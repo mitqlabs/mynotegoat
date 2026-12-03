@@ -18,7 +18,7 @@ import { ContactGapPrompt, findContactByName, type ContactGap } from "@/componen
 import { useCasePatientPhoto } from "@/components/case-header-photo";
 import { PatientFileHeader } from "@/components/patient-file-header";
 import { ScrollLock } from "@/components/scroll-lock";
-import { QuickGlance } from "@/components/quick-glance";
+import { CaseQuickGlance } from "@/components/quick-glance";
 import { GoatPanel } from "@/components/goat-panel";
 import type { GoatContext, GoatSection } from "@/lib/goat";
 import { encounterToGoat, goatPeople, goatToday, imagingToGoat, planToGoat, specialistToGoat } from "@/lib/goat-context";
@@ -5181,8 +5181,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   return (
     <div className="space-y-5">
       {checkoutNoteDialog}
-      <div className="grid items-start gap-5 xl:grid-cols-2" data-testid="case-page-top">
-      <section className="panel-card min-w-0 px-4 py-3">
+      {/* Top row: Patient Info | Case Info | Quick Glance | Related Cases over
+          Letters. Four columns once the page is wide enough (container width,
+          so a collapsed sidebar counts), two columns below that, one on phones. */}
+      <div className="@container">
+      <div className="grid items-start gap-5 lg:grid-cols-2 @min-[92rem]:items-stretch @min-[92rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.85fr)]" data-testid="case-page-top">
+      <section className="panel-card min-w-0 px-4 py-3" data-testid="case-top-patient">
         <PatientFileHeader
           alertDraft={alertDraft}
           alerts={patientAlerts}
@@ -5220,7 +5224,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         />
       </section>
 
-      <div className="grid min-w-0 gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
       {!isCashPatient && caseInfoMissing && !caseFieldsOpen && (
         // Added before the case details (e.g. quick add from a text): a gentle
         // nudge, never a blocker. Fields are right below (Case info).
@@ -5243,7 +5247,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         </div>
       )}
 
-      <section className="panel-card @container min-w-0 overflow-hidden" data-goat-section="info">
+      <section className="panel-card @container min-w-0 overflow-hidden flex-1" data-goat-section="info">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-soft)] px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             {isCashPatient && (
@@ -5290,7 +5294,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           <p className="px-4 pt-2 text-right text-sm font-semibold text-[var(--brand-primary)]">{quickTaskStatusMessage}</p>
         )}
         {!isCashPatient && (
-        <div className="grid items-start gap-3 border-b border-[var(--line-soft)] p-4 @md:grid-cols-2 @3xl:grid-cols-3">
+        <div className="grid items-start gap-3 border-b border-[var(--line-soft)] p-4 @min-[21rem]:grid-cols-2 @3xl:grid-cols-3 [&>*]:min-w-0 [&_input]:min-w-0 [&_input]:w-full">
           {showCaseFields && (
             <label className="grid gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Case #</span>
@@ -5336,7 +5340,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           )}
 
           {showCaseFields && (
-            <div className="grid min-w-0 gap-1 self-start">
+            <div className="grid min-w-0 gap-1 self-start @min-[21rem]:col-span-2 @md:col-span-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Email</span>
               <AttorneyEmailCopy contact={matchedAttorneyContact} key={matchedAttorneyContact?.name ?? ""} />
             </div>
@@ -5344,7 +5348,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
           {showCaseFields && (
             <div className="grid gap-1 self-start" data-testid="doi-field">
-              <div className="flex items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <label className="text-sm font-semibold text-[var(--text-muted)]" htmlFor="patient-doi-input">Date Of Injury</label>
                 <button
                   className="text-sm font-semibold text-[var(--brand-primary)] hover:underline"
@@ -5483,17 +5487,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         </div>
         )}
 
-        {/* Every field has a fixed width on sm+ (full width on phones) so the
+        {/* Every field has a fixed width once the case box is wide (two per line in a narrow box) so the
             row wraps tidily. Prior Care is capped; Location is sized to fit the
             longest office name (see locationFieldWidth). A cash case with
             none of these fields skips the row. */}
         {(!isCashPatient || complianceAccess(complianceEnabled, !patientReadOnly).showField || (officeSettings.locations?.length ?? 0) > 1) && (
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--line-soft)] p-4">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--line-soft)] p-4 [&_input]:min-w-0 [&_input]:w-full [&_select]:min-w-0">
           {/* Left: LOP + Prior Care. Right: Case Status / Review / Location,
               right-aligned on the same line; each group wraps as a unit. */}
-          <div className="flex w-full flex-wrap items-end gap-3 sm:w-auto">
+          <div className="flex w-full flex-wrap items-end gap-3 @2xl:w-auto">
           {!isCashPatient && (
-            <label className="grid gap-1 w-full sm:w-44">
+            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-44">
               <span className="text-sm font-semibold text-[var(--text-muted)]">{lienLabel}</span>
               <select
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5510,7 +5514,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           )}
 
           {!isCashPatient && (
-            <label className="grid gap-1 w-full sm:w-[22rem]">
+            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-[22rem]">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Prior Care</span>
               <input
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5521,11 +5525,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </label>
           )}
           </div>
-          <div className="flex w-full flex-wrap items-end gap-3 sm:ml-auto sm:w-auto sm:justify-end">
+          <div className="flex w-full flex-wrap items-end gap-3 @2xl:ml-auto @2xl:w-auto @2xl:justify-end">
           {/* Non-PI (cash) patients don't run through an insurance case
               lifecycle, so they have no Case Status. */}
           {!isCashPatient && (
-            <label className="grid gap-1 w-full sm:w-52">
+            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-52">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Case Status</span>
               <select
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5543,7 +5547,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
           {/* Compliance: optional, shown only while switched on in Settings. */}
           {complianceAccess(complianceEnabled, !patientReadOnly).showField && (
-            <label className="grid gap-1 w-full sm:w-44">
+            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-44">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Compliance</span>
               <select
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5564,7 +5568,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           {/* Review pill: the Additional Details "Review?" status, surfaced here
               so following up on reviews doesn't mean opening that section. */}
           {!isCashPatient && (
-            <label className="grid gap-1 w-full sm:w-44">
+            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-44">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Review</span>
               <select
                 className={`rounded-full border px-3 py-2 font-semibold ${reviewStatusTone(reviewStatus)}`}
@@ -5584,7 +5588,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
               patients.location_id; drives the Patients/Schedule office filter. */}
           {(officeSettings.locations?.length ?? 0) > 1 && (
             <label
-              className="grid gap-1 w-full sm:w-[var(--loc-field-w)]"
+              className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-[var(--loc-field-w)]"
               style={{ "--loc-field-w": locationFieldWidth(officeSettings.locations ?? []) } as CSSProperties}
             >
               <span className="text-sm font-semibold text-[var(--text-muted)]">Location</span>
@@ -5619,7 +5623,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             change a patient's existing contract. Hidden when the Billing
             feature is turned off. */}
         {isCashPatient && isFeatureEnabled("billing") && (
-          <div className="grid gap-4 p-4 lg:grid-cols-2 lg:items-start">
+          <div className="grid gap-4 p-4 @4xl:grid-cols-2 @4xl:items-start">
             <CashPaymentsSection
               patientId={patient.id}
               patientName={patient.fullName || `${firstName} ${lastName}`.trim()}
@@ -5631,6 +5635,172 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         )}
       </section>
       </div>
+
+      {/* Quick Glance — fed from this page's live state so it updates as you
+          edit below. Always open on the patient page. */}
+        <CaseQuickGlance
+          appointments={patientAppointmentRecords}
+          legacyReviewed={{ xray: patient.matrix?.xrayReviewed, mri: patient.matrix?.mriReviewed }}
+          billed={currentBillTotal}
+          doi={dateOfLoss}
+          additionalDois={extraDois}
+          ie={effectiveInitialExam}
+          discharge={hiddenStyle("additionalDetails") ? undefined : dischargeInfo}
+          mriReferrals={mriReferrals}
+          specialistReferrals={specialistReferrals}
+          xrayReferrals={xrayReferrals}
+        />
+
+      <div className="flex min-w-0 flex-col gap-5">
+        <article className="panel-card min-w-0 p-3" style={hiddenStyle("relatedCases")} data-testid="case-related-cases">
+          <h2 className="border-b border-[var(--line-soft)] pb-2 text-lg font-semibold text-[var(--text-main)]">Related Cases</h2>
+            <>
+              <div className="mt-3 flex min-w-0 gap-2">
+                <div className="relative min-w-0 w-full">
+                  <input
+                    className="w-full rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+                    onBlur={() => {
+                      setTimeout(() => setShowRelatedCaseSuggestions(false), 120);
+                    }}
+                    onChange={(event) => {
+                      setRelatedCaseDraft(event.target.value);
+                      setSelectedRelatedPatientId(null);
+                      setRelatedCaseMessage("");
+                      setShowRelatedCaseSuggestions(true);
+                    }}
+                    onFocus={() => setShowRelatedCaseSuggestions(true)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addRelatedCase();
+                      }
+                    }}
+                    placeholder="Search patient..."
+                    value={relatedCaseDraft}
+                  />
+                  {showRelatedCaseSuggestions && (
+                    <div className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-[var(--line-soft)] bg-white shadow-[0_10px_28px_rgba(20,35,52,0.12)]">
+                      {relatedCaseSuggestions.map((entry) => (
+                        <button
+                          key={`related-suggestion-${entry.id}`}
+                          className="block w-full border-b border-[var(--line-soft)] px-3 py-2 text-left text-sm last:border-b-0 hover:bg-[var(--bg-soft)]"
+                          onClick={() => {
+                            setSelectedRelatedPatientId(entry.id);
+                            setRelatedCaseDraft(entry.fullName);
+                            setShowRelatedCaseSuggestions(false);
+                          }}
+                          type="button"
+                        >
+                          <span className="font-semibold">{entry.fullName}</span>{" "}
+                          <span className="text-[var(--text-muted)]">DOI {toUsDate(entry.dateOfLoss)}</span>
+                        </button>
+                      ))}
+                      {relatedCaseSuggestions.length === 0 && (
+                        <p className="px-3 py-2 text-sm text-[var(--text-muted)]">No matching patients.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  onClick={addRelatedCase}
+                  type="button"
+                >
+                  Add
+                </button>
+              </div>
+              {relatedCaseMessage && (
+                <p className="mt-2 text-xs font-semibold text-[#b43b34]">{relatedCaseMessage}</p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {relatedCases.map((entry) => (
+                  <div
+                    key={entry.patientId}
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--line-soft)] bg-white px-3 py-1 text-sm"
+                  >
+                    <button
+                      className="inline-flex items-center gap-2 rounded-full px-1 text-left hover:text-[var(--brand-primary)]"
+                      onClick={(event) => openRelatedCaseNavigatePrompt(entry, event)}
+                      type="button"
+                    >
+                      <span className="font-semibold">{entry.fullName}</span>
+                      <span className="text-[var(--text-muted)]">DOI {toUsDate(entry.dateOfLoss)}</span>
+                    </button>
+                    <button
+                      className="rounded-full border border-[var(--line-soft)] px-2 text-xs font-semibold"
+                      onClick={async () => { if ((await appConfirm("Remove this related case?"))) removeRelatedCase(entry.patientId); }}
+                      type="button"
+                    >
+                      x
+                    </button>
+                  </div>
+                ))}
+                {relatedCases.length === 0 && <p className="text-sm text-[var(--text-muted)]">No related cases linked.</p>}
+              </div>
+            </>
+        </article>
+        <section className="panel-card flex min-w-0 flex-col p-3 @min-[92rem]:flex-1" style={hiddenStyle("letters")} data-testid="case-letters">
+          <h2 className="flex items-center justify-between gap-2 border-b border-[var(--line-soft)] pb-2 text-lg font-semibold text-[var(--text-main)]">
+            <span>Letters</span>
+            {!isCompletePlan && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-muted)]" title="Letters are part of the Complete plan">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4"><path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" /></svg>
+                Complete Plan
+              </span>
+            )}
+          </h2>
+          {isCompletePlan ? (
+            <>
+              <div className="mt-3 grid gap-2">
+                <label className="grid gap-1">
+                  <span className="text-sm font-semibold text-[var(--text-muted)]">Letter Template</span>
+                  <select
+                    className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+                    onChange={(event) => {
+                      setLetterTemplateIdDraft(event.target.value);
+                      setLetterMessage("");
+                    }}
+                    value={selectedLetterTemplate?.id ?? ""}
+                  >
+                    {availableLetterTemplates.length === 0 ? (
+                      <option value="">No letter templates available</option>
+                    ) : (
+                      availableLetterTemplates.map((template) => (
+                        <option key={`patient-letter-template-${template.id}`} value={template.id}>
+                          {template.name}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => generateLetterPdf()}
+                    type="button"
+                  >
+                    Generate PDF
+                  </button>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => openTemplateSettings("generalLetter")}
+                    type="button"
+                  >
+                    Manage Templates
+                  </button>
+                </div>
+              </div>
+
+              {letterMessage && (
+                <p className="mt-2 text-sm font-semibold text-[var(--brand-primary)]">{letterMessage}</p>
+              )}
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-[var(--text-muted)]">Letters are available on the Complete plan.</p>
+          )}
+        </section>
+      </div>
+      </div>
       </div>
 
       <QuestionnaireReviewCards encounters={formEncounters} patientId={patient.id} patientName={patient.fullName} />
@@ -5640,9 +5810,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           Settings → Patient Page Sections; Notes ships on by default
           so a free-form note left by the front desk never gets
           missed during a visit. */}
-      {/* Notes | Quick Glance | G.O.A.T.: equal thirds on wide screens; Notes and
-          Quick Glance pair up (G.O.A.T. full width under them) on medium; all
-          stack on small screens. */}
+      {/* Notes | Case Flow / To-Do | G.O.A.T.: equal thirds on wide screens;
+          Notes and Case Flow pair up (G.O.A.T. full width under them) on
+          medium; all stack on small screens. */}
       <div className="grid items-start gap-5 lg:grid-cols-2 xl:grid-cols-3">
         <section className="panel-card p-4" style={hiddenStyle("notes")} data-goat-section="notes">
           <button
@@ -5660,23 +5830,67 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           )}
         </section>
 
-        {/* Quick Glance — same component as the Encounters side-rail, fed from
-            this page's live state so it updates as you edit below. */}
-        <QuickGlance
-          appointments={patientAppointmentRecords}
-          legacyReviewed={{ xray: patient.matrix?.xrayReviewed, mri: patient.matrix?.mriReviewed }}
-          billed={currentBillTotal}
-          doi={dateOfLoss}
-          additionalDois={extraDois}
-          ie={effectiveInitialExam}
-          discharge={hiddenStyle("additionalDetails") ? undefined : dischargeInfo}
-          mriReferrals={mriReferrals}
-          specialistReferrals={specialistReferrals}
-          xrayReferrals={xrayReferrals}
-        />
+        <article className="panel-card p-4" style={hiddenStyle("reExam")} data-testid="case-flow-panel">
+          <button
+            className="flex w-full items-center justify-between rounded-xl section-bar px-3 py-2 text-center text-lg font-semibold text-white"
+            onClick={() => toggleSectionPanel("reExam")}
+            type="button"
+          >
+            <span>{isCashPatient ? "To-Do" : "Case Flow / To-Do"}</span>
+            <span className="text-xl">{sectionPanelsOpen.reExam ? "−" : "+"}</span>
+          </button>
+          {sectionPanelsOpen.reExam && (
+            <div className="mt-3 grid gap-3">
+              {!isCashPatient && (
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                  Case Flow
+                </div>
+                {patientFlowItems.length === 0 ? (
+                  <p className="mt-1 text-sm text-[var(--text-muted)]">No open flow items.</p>
+                ) : (
+                  <ul className="mt-1 grid gap-2">
+                    {patientFlowItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold">{item.category}</span>
+                          {item.daysFromAnchor !== null && (
+                            <span className="text-xs text-[var(--text-muted)]">
+                              {item.daysFromAnchor}d
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[var(--text-muted)]">{item.stage}</div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              )}
+              <div>
+                <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                  To-Do
+                </div>
+                <PatientTodoList
+                  items={patientTasks.map((task) => ({
+                    id: task.id,
+                    title: task.title,
+                    done: task.done,
+                    priority: task.priority,
+                    dueDate: task.dueDate,
+                  }))}
+                  onToggle={toggleTaskDone}
+                />
+              </div>
+            </div>
+          )}
+        </article>
 
         <div className="lg:col-span-2 xl:col-span-1">
-          <GoatPanel context={goatContext} patientId={patient.id} files={goatFiles} onJump={jumpToGoatSection} onOpenEncounter={canView("encounters") ? openEncounterEditor : undefined} />
+          <GoatPanel alwaysOpen context={goatContext} patientId={patient.id} files={goatFiles} onJump={jumpToGoatSection} onOpenEncounter={canView("encounters") ? openEncounterEditor : undefined} />
         </div>
       </div>
 
@@ -6943,225 +7157,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
               </article>
 
             </div>
-          </>
-        )}
-      </section>
-        <article className="panel-card p-4 order-1 xl:col-span-2" style={hiddenStyle("reExam")}>
-          <button
-            className="flex w-full items-center justify-between rounded-xl section-bar px-3 py-2 text-center text-lg font-semibold text-white"
-            onClick={() => toggleSectionPanel("reExam")}
-            type="button"
-          >
-            <span>{isCashPatient ? "To-Do" : "Case Flow / To-Do"}</span>
-            <span className="text-xl">{sectionPanelsOpen.reExam ? "−" : "+"}</span>
-          </button>
-          {sectionPanelsOpen.reExam && (
-            <div className="mt-3 grid gap-3">
-              {!isCashPatient && (
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                  Case Flow
-                </div>
-                {patientFlowItems.length === 0 ? (
-                  <p className="mt-1 text-sm text-[var(--text-muted)]">No open flow items.</p>
-                ) : (
-                  <ul className="mt-1 grid gap-2">
-                    {patientFlowItems.map((item) => (
-                      <li
-                        key={item.id}
-                        className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold">{item.category}</span>
-                          {item.daysFromAnchor !== null && (
-                            <span className="text-xs text-[var(--text-muted)]">
-                              {item.daysFromAnchor}d
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[var(--text-muted)]">{item.stage}</div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-              )}
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                  To-Do
-                </div>
-                <PatientTodoList
-                  items={patientTasks.map((task) => ({
-                    id: task.id,
-                    title: task.title,
-                    done: task.done,
-                    priority: task.priority,
-                    dueDate: task.dueDate,
-                  }))}
-                  onToggle={toggleTaskDone}
-                />
-              </div>
-            </div>
-          )}
-        </article>
-        <article className="panel-card p-4 order-2 xl:col-span-2" style={hiddenStyle("relatedCases")}>
-          <button
-            className="flex w-full items-center justify-between rounded-xl section-bar px-3 py-2 text-center text-lg font-semibold text-white"
-            onClick={() => toggleSectionPanel("relatedCases")}
-            type="button"
-          >
-            <span>Related Cases</span>
-            <span className="text-xl">{sectionPanelsOpen.relatedCases ? "−" : "+"}</span>
-          </button>
-          {sectionPanelsOpen.relatedCases && (
-            <>
-              <div className="mt-3 flex gap-2">
-                <div className="relative w-full">
-                  <input
-                    className="w-full rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
-                    onBlur={() => {
-                      setTimeout(() => setShowRelatedCaseSuggestions(false), 120);
-                    }}
-                    onChange={(event) => {
-                      setRelatedCaseDraft(event.target.value);
-                      setSelectedRelatedPatientId(null);
-                      setRelatedCaseMessage("");
-                      setShowRelatedCaseSuggestions(true);
-                    }}
-                    onFocus={() => setShowRelatedCaseSuggestions(true)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        addRelatedCase();
-                      }
-                    }}
-                    placeholder="Search patient..."
-                    value={relatedCaseDraft}
-                  />
-                  {showRelatedCaseSuggestions && (
-                    <div className="absolute z-20 mt-1 max-h-52 w-full overflow-auto rounded-xl border border-[var(--line-soft)] bg-white shadow-[0_10px_28px_rgba(20,35,52,0.12)]">
-                      {relatedCaseSuggestions.map((entry) => (
-                        <button
-                          key={`related-suggestion-${entry.id}`}
-                          className="block w-full border-b border-[var(--line-soft)] px-3 py-2 text-left text-sm last:border-b-0 hover:bg-[var(--bg-soft)]"
-                          onClick={() => {
-                            setSelectedRelatedPatientId(entry.id);
-                            setRelatedCaseDraft(entry.fullName);
-                            setShowRelatedCaseSuggestions(false);
-                          }}
-                          type="button"
-                        >
-                          <span className="font-semibold">{entry.fullName}</span>{" "}
-                          <span className="text-[var(--text-muted)]">DOI {toUsDate(entry.dateOfLoss)}</span>
-                        </button>
-                      ))}
-                      {relatedCaseSuggestions.length === 0 && (
-                        <p className="px-3 py-2 text-sm text-[var(--text-muted)]">No matching patients.</p>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={addRelatedCase}
-                  type="button"
-                >
-                  Add
-                </button>
-              </div>
-              {relatedCaseMessage && (
-                <p className="mt-2 text-xs font-semibold text-[#b43b34]">{relatedCaseMessage}</p>
-              )}
-              <div className="mt-3 flex flex-wrap gap-2">
-                {relatedCases.map((entry) => (
-                  <div
-                    key={entry.patientId}
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--line-soft)] bg-white px-3 py-1 text-sm"
-                  >
-                    <button
-                      className="inline-flex items-center gap-2 rounded-full px-1 text-left hover:text-[var(--brand-primary)]"
-                      onClick={(event) => openRelatedCaseNavigatePrompt(entry, event)}
-                      type="button"
-                    >
-                      <span className="font-semibold">{entry.fullName}</span>
-                      <span className="text-[var(--text-muted)]">DOI {toUsDate(entry.dateOfLoss)}</span>
-                    </button>
-                    <button
-                      className="rounded-full border border-[var(--line-soft)] px-2 text-xs font-semibold"
-                      onClick={async () => { if ((await appConfirm("Remove this related case?"))) removeRelatedCase(entry.patientId); }}
-                      type="button"
-                    >
-                      x
-                    </button>
-                  </div>
-                ))}
-                {relatedCases.length === 0 && <p className="text-sm text-[var(--text-muted)]">No related cases linked.</p>}
-              </div>
-            </>
-          )}
-        </article>
-        <section className="panel-card p-4 order-3 xl:col-span-2" style={hiddenStyle("letters")}>
-        <button
-          className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-center text-lg font-semibold text-white ${isCompletePlan ? "section-bar" : "bg-gray-400"}`}
-          onClick={() => isCompletePlan && toggleSectionPanel("letters")}
-          type="button"
-        >
-          <span>Letters{!isCompletePlan ? " — Complete Plan" : ""}</span>
-          {isCompletePlan ? (
-            <span className="text-xl">{sectionPanelsOpen.letters ? "−" : "+"}</span>
-          ) : (
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5"><path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" /></svg>
-          )}
-        </button>
-        {isCompletePlan && sectionPanelsOpen.letters && (
-          <>
-            <p className="mt-2 text-sm text-[var(--text-muted)]">
-              Generate school notes, work notes, gym notes, and other custom letters from saved templates.
-            </p>
-
-            <div className="mt-3 grid gap-3 lg:grid-cols-[1fr_auto_auto]">
-              <label className="grid gap-1">
-                <span className="text-sm font-semibold text-[var(--text-muted)]">Letter Template</span>
-                <select
-                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
-                  onChange={(event) => {
-                    setLetterTemplateIdDraft(event.target.value);
-                    setLetterMessage("");
-                  }}
-                  value={selectedLetterTemplate?.id ?? ""}
-                >
-                  {availableLetterTemplates.length === 0 ? (
-                    <option value="">No letter templates available</option>
-                  ) : (
-                    availableLetterTemplates.map((template) => (
-                      <option key={`patient-letter-template-${template.id}`} value={template.id}>
-                        {template.name}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => generateLetterPdf()}
-                type="button"
-              >
-                Generate PDF
-              </button>
-
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={() => openTemplateSettings("generalLetter")}
-                type="button"
-              >
-                Manage Templates
-              </button>
-            </div>
-
-            {letterMessage && (
-              <p className="mt-2 text-sm font-semibold text-[var(--brand-primary)]">{letterMessage}</p>
-            )}
           </>
         )}
       </section>

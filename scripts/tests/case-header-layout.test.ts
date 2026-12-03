@@ -1,6 +1,7 @@
 /**
  * Case file header: three tight rows, alert under the name, age beside the name.
- * Patient info and case boxes sit side by side from 1280px; fields reflow by box width.
+ * Top row: Patient Info | Case Info | Quick Glance | Related Cases over Letters
+ * (four columns on a wide page, two below that); fields reflow by box width.
  * Run: npx tsx scripts/tests/case-header-layout.test.ts
  */
 import assert from "node:assert/strict";
@@ -17,12 +18,13 @@ assert.ok(caseFile.includes("<PatientFileHeader"));
 assert.ok(!caseFile.includes("case-header-actions"));
 
 assert.ok(caseFile.includes('data-testid="case-page-top"'));
-assert.ok(caseFile.includes("grid items-start gap-5 xl:grid-cols-2"));
+assert.ok(caseFile.includes("grid items-start gap-5 lg:grid-cols-2"));
+assert.ok(caseFile.includes("@min-[92rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.85fr)]"), "four columns once the page is wide");
 assert.ok(
   caseFile.includes("panel-card @container min-w-0 overflow-hidden"),
   "case box is a container so its fields reflow to the narrower column",
 );
-assert.ok(caseFile.includes("@md:grid-cols-2 @3xl:grid-cols-3"));
+assert.ok(caseFile.includes("@min-[21rem]:grid-cols-2 @3xl:grid-cols-3"));
 assert.ok(
   !caseFile.includes("xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.1fr)_minmax(0,0.95fr)_minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,0.9fr)]"),
   "case fields no longer stretch into six viewport columns",
@@ -32,6 +34,20 @@ const patientBoxAt = caseFile.indexOf("<PatientFileHeader", topAt);
 const caseBoxAt = caseFile.indexOf('data-goat-section="info"', topAt);
 const topCloseAt = caseFile.indexOf("<QuestionnaireReviewCards", topAt);
 assert.ok(topAt > -1 && patientBoxAt > topAt && caseBoxAt > patientBoxAt && topCloseAt > caseBoxAt, "the two boxes sit together above the rest of the page");
+const quickGlanceAt = caseFile.indexOf("<CaseQuickGlance", topAt);
+const relatedAt = caseFile.indexOf('data-testid="case-related-cases"', topAt);
+const lettersAt = caseFile.indexOf('data-testid="case-letters"', topAt);
+assert.ok(
+  quickGlanceAt > caseBoxAt && relatedAt > quickGlanceAt && lettersAt > relatedAt && topCloseAt > lettersAt,
+  "Quick Glance, then Related Cases over Letters, complete the top row",
+);
+assert.ok(!caseFile.includes("toggleSectionPanel(\"relatedCases\")"), "Related Cases is always open");
+assert.ok(!caseFile.includes("toggleSectionPanel(\"letters\")"), "Letters is always open");
+const notesRowAt = caseFile.indexOf('data-goat-section="notes"');
+const caseFlowAt = caseFile.indexOf('data-testid="case-flow-panel"');
+const goatAt = caseFile.indexOf("<GoatPanel alwaysOpen", caseFlowAt);
+const xrayAt = caseFile.indexOf('data-goat-section="xray"');
+assert.ok(notesRowAt > topCloseAt && caseFlowAt > notesRowAt && goatAt > caseFlowAt && xrayAt > goatAt, "Notes | Case Flow / To-Do | G.O.A.T. above X-Ray | MRI | Specialist");
 
 const cssBlock = css.slice(css.indexOf(".case-header {"), css.indexOf(".case-header {") + 1200);
 assert.ok(cssBlock.includes('"photo name"'));
