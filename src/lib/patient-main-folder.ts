@@ -68,10 +68,27 @@ function parentNearNewestCase(state: FileManagerState, caseIds: readonly string[
   return state.folders.some((folder) => folder.id === PATIENT_FOLDERS_ROOT_ID) ? PATIENT_FOLDERS_ROOT_ID : null;
 }
 
-function mainFolderDisplayName(fullName: string): string {
+function lettersOf(value: string, count: number): string {
+  return value.replace(/[^A-Za-z]/g, "").slice(0, count).toUpperCase();
+}
+
+/** MMDDYY from the date of birth; "000000" when it is missing or unreadable. */
+export function personFolderCode(dob?: string): string {
+  const key = dobKey(dob);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+  return match ? `${match[2]}${match[3]}${match[1].slice(2)}` : "000000";
+}
+
+/** "090489GEAR Gevorgyan, Aram": birthday, first 2 letters of last and first name, then the name. */
+export function personFolderName(fullName: string, dob?: string): string {
   const [last = "", first = ""] = fullName.split(",").map((part) => part.trim());
   const who = last && first ? `${last}, ${first}` : fullName.trim();
-  return who ? `Main — ${who}` : "Main";
+  return `${personFolderCode(dob)}${lettersOf(last || who, 2)}${lettersOf(first, 2)} ${who}`.trim();
+}
+
+/** "Last, First" back out of a person folder name (also reads older "Main — Last, First" names). */
+export function personNameFromFolderName(folderName: string): string {
+  return folderName.replace(/^(?:\d{6}[A-Za-z]{0,4}\s+|Main\s+[\u2014\u2013-]\s+)/, "");
 }
 
 /**
@@ -90,7 +107,7 @@ export function ensureMainFolder(
   const now = new Date().toISOString();
   const folder: FileFolder = {
     id: mainFolderIdForKey(key),
-    name: mainFolderDisplayName(person.fullName),
+    name: personFolderName(person.fullName, person.dob),
     parentId: parentNearNewestCase(state, caseIds),
     isSystemFolder: true,
     personKey: key,
