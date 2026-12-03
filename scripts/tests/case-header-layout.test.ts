@@ -81,4 +81,14 @@ assert.ok(!rows.includes("min-[720px]:grid-cols-"));
 assert.ok(!header.includes("bg-white"));
 assert.ok(!rows.includes("bg-blue"));
 
+
+const glance = readFileSync("src/components/quick-glance.tsx", "utf8");
+const caseGlance = glance.slice(glance.indexOf("export function CaseQuickGlance"));
+assert.ok(caseGlance.includes('data-quick-glance="key-dates"'));
+assert.ok(caseGlance.includes("flex min-w-0 flex-nowrap items-start justify-between"), "DOI, IE, DC and Billed sit on one line");
+assert.ok(caseGlance.includes("grid grid-cols-1 items-start gap-2 text-xs"), "XR, MR and PM stay in one column");
+assert.ok(!caseGlance.includes("@lg:grid-cols-3") && !caseGlance.includes("grid-cols-3"), "Quick Glance never splits XR/MR/PM into three columns");
+assert.ok(!caseGlance.includes("grid grid-cols-2 gap-x-3"), "key dates are no longer a 2x2");
+assert.ok(glance.includes("export function QuickGlance"), "the Encounters Quick Glance is unchanged");
+
 console.log("case header layout OK");

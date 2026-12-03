@@ -379,8 +379,8 @@ type CaseReferralBlock = { key: string; what: string; steps: CaseStep[] };
 
 /**
  * Quick Glance for the top row of the patient page. Always open (no toggle).
- * DOI | IE and DC | Billed as a 2x2, then one outlined box per XR / MR / PM
- * stacked in a single column with every recorded step of each referral
+ * DOI, IE, DC and Billed on one line, then one outlined box per XR / MR / PM
+ * stacked in a single column (at every width) with every recorded step of each referral
  * (the same step labels the X-Ray / MRI / Specialist lists use), then the
  * appointment status counts. Display only: it reads props, never writes.
  */
@@ -514,39 +514,38 @@ export function CaseQuickGlance({
   return (
     <article className="panel-card min-w-0 p-3" data-testid="case-quick-glance">
       <h2 className="border-b border-[var(--line-soft)] pb-2 text-lg font-semibold text-[var(--text-main)]">Quick Glance</h2>
-      <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
-        <div className="grid grid-cols-[2.25rem_1fr] items-baseline gap-1">
+      <div className="mt-2 flex min-w-0 flex-nowrap items-start justify-between gap-x-2 text-xs" data-quick-glance="key-dates">
+        <div className="flex min-w-0 shrink-0 items-baseline gap-x-1">
           <span className="font-semibold text-[var(--text-muted)]">DOI</span>
-          <span className="min-w-0">
-            <span className="font-semibold tabular-nums">{doiLabel || dash}</span>
+          <span className="font-semibold tabular-nums">
+            <span className="whitespace-nowrap">{doiLabel || dash}</span>
             {(Array.isArray(additionalDois) ? additionalDois : [])
               .filter((iso): iso is string => typeof iso === "string" && iso.trim().length > 0)
               .map((iso) => (
-                <span className="block font-semibold tabular-nums" data-quick-glance="additional-doi" key={iso} title="Additional date of injury">
+                <span className="block whitespace-nowrap" data-quick-glance="additional-doi" key={iso} title="Additional date of injury">
                   + {isoToShortUs(iso)}
                 </span>
               ))}
           </span>
         </div>
-        <div className="grid grid-cols-[2.75rem_1fr] items-baseline gap-1">
+        <div className="flex shrink-0 items-baseline gap-x-1">
           <span className="font-semibold text-[var(--text-muted)]">IE</span>
-          <span className="font-semibold tabular-nums">{ieLabel || dash}</span>
+          <span className="whitespace-nowrap font-semibold tabular-nums">{ieLabel || dash}</span>
         </div>
-        <div className="grid grid-cols-[2.25rem_1fr] items-baseline gap-1" data-quick-glance="discharge">
+        <div className="flex shrink-0 items-baseline gap-x-1" data-quick-glance="discharge">
           <span className="font-semibold text-[var(--text-muted)]">DC</span>
-          <span>{dischargeCell ?? dash}</span>
+          <span className="whitespace-nowrap">{dischargeCell ?? dash}</span>
         </div>
-        <div className="grid grid-cols-[2.75rem_1fr] items-baseline gap-1">
+        <div className="flex shrink-0 items-baseline gap-x-1">
           <span className="font-semibold text-[var(--text-muted)]">Billed</span>
-          <span className="font-semibold tabular-nums">
+          <span className="whitespace-nowrap font-semibold tabular-nums">
             {billedAmount > 0 ? billedAmount.toLocaleString("en-US", { style: "currency", currency: "USD" }) : dash}
           </span>
         </div>
       </div>
 
-      {/* One column in the narrow top-row box; side by side when the box is wide. */}
-      <div className="@container mt-3">
-      <div className="grid items-start gap-2 text-xs @lg:grid-cols-3">
+      {/* Always one column: XR, then MR, then PM — never side by side. */}
+      <div className="mt-3 grid grid-cols-1 items-start gap-2 text-xs">
         {groups.map(([label, blocks]) => (
           <div className="min-w-0 rounded-lg border border-[var(--line-soft)] px-2.5 py-2" data-quick-glance-group={label} key={label}>
             <div className="mb-1 font-semibold text-[var(--text-muted)]">{label}</div>
@@ -573,7 +572,6 @@ export function CaseQuickGlance({
             )}
           </div>
         ))}
-      </div>
       </div>
 
       {appointments && (
