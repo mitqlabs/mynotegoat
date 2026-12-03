@@ -86,7 +86,7 @@ import { caseReviewAnswer, detectPipeline, detectReview, pipelineAnswer, type Pi
 import { buildFollowUpItems } from "@/lib/follow-up-queue";
 import { caseFlowOptions } from "@/lib/case-flow-options";
 import { loadDashboardWorkspaceSettings } from "@/lib/dashboard-workspace-settings";
-import { loadCaseStatuses, loadCaseStatusSettings } from "@/lib/case-statuses";
+import { caseStatusLabel, loadCaseStatuses, loadCaseStatusSettings } from "@/lib/case-statuses";
 import { understandCompliance } from "@/lib/goat-compliance";
 import { birthdayTextsHelp, macSetupHelp, reminderPageHelp, remindersHelp } from "@/lib/goat-reminders-help";
 import { normalizeSmsReminderSettings, SMS_REMINDER_SETTINGS_KEY } from "@/lib/sms-reminders";
@@ -974,7 +974,7 @@ export function GlobalGoatPopup({
     if (ask.mode === "patient") {
       const m = matchPatientsByName(ask.name, d.patients);
       if (m.length > 1) {
-        push({ role: "goat", text: `Which case? (${m.length} match)`, practice: true, choices: m.slice(0, 8).map((p) => ({ label: `${p.fullName} · ${p.caseStatus || "No status"}`, question: `case review for ${p.fullName}` })) });
+        push({ role: "goat", text: `Which case? (${m.length} match)`, practice: true, choices: m.slice(0, 8).map((p) => ({ label: `${p.fullName} · ${p.caseStatus ? caseStatusLabel(loadCaseStatuses(), p.caseStatus) : "No status"}`, question: `case review for ${p.fullName}` })) });
         return;
       }
       patient = m[0];
@@ -3213,7 +3213,7 @@ function OmCard({ data, om, onConfirm, onCancel }: { data: OmData; om: NonNullab
                       <option value="">{r.candidates.length ? `Pick for "${r.typed}"…` : `No match for "${r.typed}"`}</option>
                       {r.candidates.map((id) => {
                         const c = nameOf(id);
-                        return <option key={id} value={id}>{c ? `${c.fullName} · ${c.caseStatus}` : id}</option>;
+                        return <option key={id} value={id}>{c ? `${c.fullName} · ${caseStatusLabel(loadCaseStatuses(), c.caseStatus)}` : id}</option>;
                       })}
                       <option value="__skip">Skip this line</option>
                     </select>
@@ -3231,7 +3231,7 @@ function OmCard({ data, om, onConfirm, onCancel }: { data: OmData; om: NonNullab
                   </td>
                 )}
                 <td className="py-1 align-top text-[var(--text-muted)]">
-                  {p ? (moneyKind ? `${p.caseStatus} · billed ${p.billed ? money(p.billed) : "—"}${p.paid ? ` · paid ${money(p.paid)}` : ""}` : plan.kind === "attorney" ? p.attorney || "no attorney" : p.caseStatus) : ""}
+                  {p ? (moneyKind ? `${caseStatusLabel(loadCaseStatuses(), p.caseStatus)} · billed ${p.billed ? money(p.billed) : "—"}${p.paid ? ` · paid ${money(p.paid)}` : ""}` : plan.kind === "attorney" ? p.attorney || "no attorney" : caseStatusLabel(loadCaseStatuses(), p.caseStatus)) : ""}
                 </td>
               </tr>
             );
@@ -3490,7 +3490,7 @@ function FlowPatientPicker({ picker, patients, disabled, onPick }: { picker: Non
           type="button"
         >
           {p.fullName}
-          <span className="font-normal text-[var(--text-muted)]">{[p.caseNumber, p.caseStatus].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+          <span className="font-normal text-[var(--text-muted)]">{[p.caseNumber, p.caseStatus ? caseStatusLabel(loadCaseStatuses(), p.caseStatus) : ""].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
         </button>
       ))}
     </div>

@@ -4,6 +4,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { appConfirm } from "@/components/app-dialog";
 import { BoxOptions } from "@/components/goat-box-options";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
+import { statusDisplayLabel } from "@/lib/case-statuses";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
 import {
   BOX_TITLES,
@@ -195,7 +196,7 @@ export function GoatPageSettings({
                   onChange={(event) => toggleStatus(status.name, event.target.checked)}
                   type="checkbox"
                 />
-                {status.name}
+                {statusDisplayLabel(status)}
               </label>
             </li>
           ))}

@@ -18,9 +18,11 @@ import {
   type PatientSexValue,
 } from "@/components/patient-person-fields";
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
+import { useCaseStatuses } from "@/hooks/use-case-statuses";
+import { caseStatusLabel } from "@/lib/case-statuses";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 
-export type FolderStatusColumn = { name: string; color: string };
+export type FolderStatusColumn = { name: string; color: string; label?: string };
 
 export type FolderListRow = {
   id: string;
@@ -136,7 +138,8 @@ export function statusPillClass(status: string): string {
 }
 
 export function StatusPill({ status }: { status: string }) {
-  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(status)}`}>{status}</span>;
+  const { statusLabel } = useCaseStatuses();
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${statusPillClass(status)}`}>{statusLabel(status)}</span>;
 }
 
 function TypeBadge({ kind }: { kind: "pi" | "cash" }) {
@@ -259,7 +262,7 @@ export function PatientFolderListView({
                 <th className="px-4 py-3">DOB</th>
                 <th className="px-4 py-3">Phone</th>
                 {statuses.map((status) => (
-                  <th className="px-4 py-3 text-center" key={status.name}>{status.name}</th>
+                  <th className="px-4 py-3 text-center" key={status.name}>{status.label ?? status.name}</th>
                 ))}
                 <th className="px-4 py-3 text-center">Total</th>
               </tr>
@@ -641,6 +644,7 @@ export function PatientFolderCaseView({
   onBack: () => void;
 }) {
   const show = (value: string) => value.trim() || "—";
+  const { statusLabel } = useCaseStatuses();
   return (
     <div className="space-y-4">
       <p className="text-sm text-[var(--text-muted)]">
@@ -653,7 +657,7 @@ export function PatientFolderCaseView({
         <div>
           <h2 className="text-2xl font-semibold text-[var(--text-main)]">{patientName}</h2>
           <p className="text-sm text-[var(--text-muted)]">
-            Case {row.caseNumber} · {row.status} · Date of injury {row.dateOfInjury} · Initial exam {row.initialExam}
+            Case {row.caseNumber} · {statusLabel(row.status)} · Date of injury {row.dateOfInjury} · Initial exam {row.initialExam}
           </p>
         </div>
         <button className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-panel)] px-4 py-2 text-sm font-semibold" onClick={onViewPatient} type="button">
@@ -697,7 +701,7 @@ export function PatientFolderCaseView({
           <ReadOnly label="Date of Injury" value={row.dateOfInjury} />
           <ReadOnly label="Initial Exam" value={row.initialExam} />
           <ReadOnly label="Location" value={row.location} />
-          <ReadOnly label="Case Status" value={row.status} />
+          <ReadOnly label="Case Status" value={statusLabel(row.status)} />
         </div>
       </section>
 

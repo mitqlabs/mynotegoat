@@ -1339,7 +1339,7 @@ function printHtmlWithIframeFallback(printableHtml: string) {
 export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const router = useRouter();
   const { officeSettings } = useOfficeSettings();
-  const { caseStatuses, lienLabel, lienOptions, complianceEnabled } = useCaseStatuses();
+  const { caseStatuses, statusLabel, lienLabel, lienOptions, complianceEnabled } = useCaseStatuses();
   const { options: complianceOptions, shownOptions: complianceShownOptions } = useComplianceOptions();
   const {
     billingMacros,
@@ -5257,7 +5257,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             )}
             {!isCashPatient && (
               <span className="status-pill" style={softPillStyle(statusColor)}>
-                {caseStatus}
+                {statusLabel(caseStatus)}
               </span>
             )}
             {complianceEnabled && complianceOption && (
@@ -5538,7 +5538,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
               >
                 {caseStatuses.map((statusConfigEntry) => (
                   <option key={statusConfigEntry.name} value={statusConfigEntry.name}>
-                    {statusConfigEntry.name}
+                    {statusLabel(statusConfigEntry.name)}
                   </option>
                 ))}
               </select>

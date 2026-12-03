@@ -1,7 +1,10 @@
 import { statusOptions } from "@/lib/mock-data";
 
 export interface CaseStatusConfig {
+  /** Stable key. This is the original status value stored on cases (`case_status`). Never rename this. */
   name: string;
+  /** Display name shown in pickers, filters, and lists. Defaults to `name`. */
+  label: string;
   showOnDashboard: boolean;
   color: string;
   isCaseClosed: boolean;
@@ -128,6 +131,7 @@ const defaultAutoFolderNames = new Set(["dropped", "paid"]);
 export function getDefaultCaseStatuses(): CaseStatusConfig[] {
   return statusOptions.map((name, index) => ({
     name,
+    label: name,
     showOnDashboard: true,
     color: getDefaultColorForStatus(name, index),
     isCaseClosed: defaultClosedStatusNames.has(name.toLowerCase()),
@@ -153,6 +157,81 @@ export function getDefaultCaseStatusSettings(): CaseStatusSettings {
   };
 }
 
+export function reorderCaseStatuses<T>(items: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length
+  ) {
+    return items;
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+
+export function statusDisplayLabel(status: { name: string; label?: string }): string {
+  const label = typeof status.label === "string" ? status.label.trim() : "";
+  return label || status.name;
+}
+
+export function caseStatusLabel(
+  statuses: ReadonlyArray<{ name: string; label?: string }>,
+  storedValue: string,
+): string {
+  const key = storedValue.trim().toLowerCase();
+  if (!key) {
+    return storedValue;
+  }
+  const match = statuses.find((status) => status.name.toLowerCase() === key);
+  return match ? statusDisplayLabel(match) : storedValue;
+}
+
+export function caseStatusLabelMap(
+  statuses: ReadonlyArray<{ name: string; label?: string }>,
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const status of statuses) {
+    map[status.name] = statusDisplayLabel(status);
+  }
+  return map;
+}
+
+/** Rename the display label only. The stable `name` key is never changed. Returns null when the label is empty or a duplicate. */
+export function renameCaseStatusLabel(
+  statuses: CaseStatusConfig[],
+  name: string,
+  nextLabel: string,
+): CaseStatusConfig[] | null {
+  const trimmed = nextLabel.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const index = statuses.findIndex((status) => status.name.toLowerCase() === name.trim().toLowerCase());
+  if (index < 0) {
+    return null;
+  }
+  const taken = statuses.some((status, statusIndex) => {
+    if (statusIndex === index) {
+      return false;
+    }
+    return statusDisplayLabel(status).toLowerCase() === trimmed.toLowerCase();
+  });
+  if (taken) {
+    return null;
+  }
+  if (statusDisplayLabel(statuses[index]) === trimmed) {
+    return statuses;
+  }
+  return statuses.map((status, statusIndex) =>
+    statusIndex === index ? { ...status, label: trimmed } : status,
+  );
+}
+
 export function normalizeCaseStatuses(value: unknown): CaseStatusConfig[] {
   const defaults = getDefaultCaseStatuses();
   if (!Array.isArray(value)) {
@@ -167,8 +246,8 @@ export function normalizeCaseStatuses(value: unknown): CaseStatusConfig[] {
       return;
     }
 
-    const row = item as Partial<CaseStatusConfig>;
-    const name = normalizeStatusName(row.name);
+    const row = item as Partial<CaseStatusConfig> & { id?: unknown };
+    const name = normalizeStatusName(row.name) || normalizeStatusName(row.id);
     if (!name) {
       return;
     }
@@ -180,8 +259,14 @@ export function normalizeCaseStatuses(value: unknown): CaseStatusConfig[] {
 
     seen.add(key);
     const fallbackColor = getDefaultColorForStatus(name, statuses.length);
+    const rawLabel = (row as { label?: unknown }).label;
+    const label =
+      typeof rawLabel === "string" && rawLabel.trim()
+        ? rawLabel.trim()
+        : name;
     statuses.push({
       name,
+      label,
       showOnDashboard: Boolean(row.showOnDashboard),
       color: normalizeColor((row as { color?: string }).color, fallbackColor),
       isCaseClosed:
@@ -220,6 +305,7 @@ export function normalizeCaseStatusSettings(value: unknown): CaseStatusSettings 
     lien?: unknown;
     reviewOptions?: unknown;
     complianceEnabled?: unknown;
+    labels?: unknown;
   };
 
   const nestedLien = payload.lien && typeof payload.lien === "object"
@@ -231,8 +317,26 @@ export function normalizeCaseStatusSettings(value: unknown): CaseStatusSettings 
       ? defaults.statuses
       : normalizeCaseStatuses(statusesSource);
 
+  const labelsSource =
+    payload.labels && typeof payload.labels === "object" && !Array.isArray(payload.labels)
+      ? (payload.labels as Record<string, unknown>)
+      : undefined;
+  const statusesWithLabels = labelsSource
+    ? normalizedStatuses.map((status) => {
+        const mapped = labelsSource[status.name];
+        if (typeof mapped !== "string" || !mapped.trim()) {
+          return status;
+        }
+        // Per-status label wins when it already differs from the key.
+        if (status.label && status.label !== status.name) {
+          return status;
+        }
+        return { ...status, label: mapped.trim() };
+      })
+    : normalizedStatuses;
+
   return {
-    statuses: normalizedStatuses,
+    statuses: statusesWithLabels,
     lienLabel: normalizeLienLabel(payload.lienLabel ?? nestedLien?.label),
     lienOptions: normalizeLienOptions(payload.lienOptions ?? nestedLien?.options),
     reviewOptions: normalizeReviewOptions(payload.reviewOptions),

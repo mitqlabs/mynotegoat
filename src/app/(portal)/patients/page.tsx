@@ -606,7 +606,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   const [listVersion, setListVersion] = useState(0);
   useEffect(() => onLocalChange(PATIENTS_STORAGE_KEY, () => setListVersion((v) => v + 1)), []);
 
-  const { caseStatuses, lienLabel, lienOptions, complianceEnabled } = useCaseStatuses();
+  const { caseStatuses, lienLabel, lienOptions, complianceEnabled, statusLabel } = useCaseStatuses();
   const { allOptions: allComplianceOptions, options: complianceOptions, shownOptions: complianceShownOptions } = useComplianceOptions();
   const { scheduleAppointments, addAppointments } = useScheduleAppointments();
   const { packagesByPatient } = usePatientPackages();
@@ -1315,7 +1315,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         cmp = compareUsDates(initialExamOf(a, initialExamIndex), initialExamOf(b, initialExamIndex));
         datesNeutral = true;
       } else if (sortColumn === "status") {
-        cmp = a.caseStatus.localeCompare(b.caseStatus);
+        cmp = statusLabel(a.caseStatus).localeCompare(statusLabel(b.caseStatus));
       } else if (sortColumn === "compliance") {
         cmp = complianceRank(complianceOf(a), complianceOptions) - complianceRank(complianceOf(b), complianceOptions);
       } else if (sortColumn === "review") {
@@ -1791,7 +1791,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       if (column === "followUp") return a.stage.localeCompare(b.stage);
       if (column === "anchorDate") return (a.anchorDate || "").localeCompare(b.anchorDate || "");
       if (column === "age") return (a.daysFromAnchor ?? -99999) - (b.daysFromAnchor ?? -99999);
-      if (column === "caseStatus") return a.caseStatus.localeCompare(b.caseStatus);
+      if (column === "caseStatus") return statusLabel(a.caseStatus).localeCompare(statusLabel(b.caseStatus));
       return 0;
     };
     // Apply per-user category hide BEFORE sorting so the count of rows
@@ -1887,7 +1887,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       if (colId === "initialExam") return formatLeadingDateDisplay(initialExamOf(patient, initialExamIndex) || "-");
       if (colId === "dateOfLoss") return formatUsDateDisplay(patient.dateOfLoss);
       if (colId === "attorney") return cleanAttorneyLabel(patient.attorney);
-      if (colId === "status") return patient.caseStatus;
+      if (colId === "status") return statusLabel(patient.caseStatus);
       if (colId === "compliance") return normalizeCompliance(complianceOf(patient)) ? complianceDisplay(complianceOf(patient), allComplianceOptions).label : "-";
       if (colId === "review") return reviewOf(patient);
       return "";
@@ -1920,7 +1920,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       if (colId === "followUp") return item.stage;
       if (colId === "anchorDate") return item.anchorDate ? formatUsDateDisplay(item.anchorDate) : "-";
       if (colId === "age") return followUpAgeLabel(item.daysFromAnchor, followUpSettings.staleDaysThreshold);
-      return item.caseStatus;
+      return statusLabel(item.caseStatus);
     };
     // Same as the "Show:" chips on screen: every category not grayed out.
     const shown = cfFollowUpCategoryOrder
@@ -2165,7 +2165,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         label: "Initial Exam",
         cell: (patient: PatientRecord) => formatLeadingDateDisplay(examOrFirstVisitOf(patient) || "-"),
       },
-      { label: "Status", cell: (patient: PatientRecord) => patient.caseStatus },
+      { label: "Status", cell: (patient: PatientRecord) => statusLabel(patient.caseStatus) },
       {
         label: "Balance",
         cell: (patient: PatientRecord) => {
@@ -2536,7 +2536,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                 <option value="ALL">ALL</option>
                 {statusFilterOptions.map((statusOption) => (
                   <option key={statusOption} value={statusOption}>
-                    {statusOption}
+                    {statusLabel(statusOption)}
                   </option>
                 ))}
               </select>
@@ -2659,7 +2659,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                           className="status-pill"
                           style={softPillStyle(statusConfigByName.get(patient.caseStatus.toLowerCase())?.color ?? "#0d79bf")}
                         >
-                          {patient.caseStatus}
+                          {statusLabel(patient.caseStatus)}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums text-[var(--text-main)]">
@@ -2808,7 +2808,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                               className="status-pill"
                               style={softPillStyle(statusConfigByName.get(patient.caseStatus.toLowerCase())?.color ?? "#0d79bf")}
                             >
-                              {patient.caseStatus}
+                              {statusLabel(patient.caseStatus)}
                             </span>
                           </td>
                         );
@@ -3132,7 +3132,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                             className="status-pill"
                             style={softPillStyle(statusConfigByName.get(item.caseStatus.toLowerCase())?.color ?? "#0d79bf")}
                           >
-                            {item.caseStatus}
+                            {statusLabel(item.caseStatus)}
                           </span>
                         </td>
                       );
