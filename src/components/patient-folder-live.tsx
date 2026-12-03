@@ -13,6 +13,8 @@ import { loadOfficeSettings } from "@/lib/office-settings";
 import { caseNumberStampFor, renderCaseNumber } from "@/lib/case-number";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { usDateToIso } from "@/components/patient-person-fields";
+import { buildInitialExamIndex, patientInitialExamIso } from "@/lib/initial-exam-date";
+import { latestIsoDate } from "@/lib/patient-folder-list-sort";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
 import { useTasks } from "@/hooks/use-tasks";
@@ -142,8 +144,10 @@ export function PatientFolderListPage({ onNewPatient }: { onNewPatient: () => vo
   const { getRecord } = usePatientBilling();
   const { caseStatuses } = useCaseStatuses();
   const tick = useFolderTick();
+  const { scheduleAppointments: listAppointments } = useScheduleAppointments();
   const rows: FolderListRow[] = useMemo(() => {
     void tick;
+    const examIndex = buildInitialExamIndex(listAppointments);
     const grouping = groupPatientCases(caseInputs(getRecord));
     const byId = new Map(patients.map((patient) => [patient.id, patient]));
     return grouping.folders
@@ -169,11 +173,13 @@ export function PatientFolderListPage({ onNewPatient }: { onNewPatient: () => vo
           total: members.length,
           hasPi,
           hasCash,
+          // Same Initial Exam date the case page shows, latest one across this person's cases.
+          latestInitialExam: latestIsoDate(members.map((member) => patientInitialExamIso(member, examIndex))),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
     // tick re-reads the module-level patient list and the folder cloud.
-  }, [caseStatuses, getRecord, tick]);
+  }, [caseStatuses, getRecord, tick, listAppointments]);
 
   if (!patientFoldersEnabled()) return null;
 
@@ -299,6 +305,7 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
         priority: task.priority,
         dueDate: task.dueDate,
         caseLabel: task.patientId ? caseLabel.get(task.patientId) : undefined,
+        caseId: task.patientId && caseIds.has(task.patientId) ? task.patientId : undefined,
       }));
   }, [folder, tasks]);
   if (!folder) {

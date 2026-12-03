@@ -77,7 +77,7 @@ function childFolders(state: FileManagerState, parentId: string): { id: string; 
  * storage path as uploading on that case. Rename, email, share, and delete
  * use the same actions as the Patient Files table on the case page.
  */
-export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
+export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup[]; className?: string }) {
   const [state, setState] = useState<FileManagerState>({ folders: [], files: [] });
   const [filter, setFilter] = useState("all");
   const [uploading, setUploading] = useState(false);
@@ -176,7 +176,7 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
 
   return (
     <section
-      className={`panel-card min-w-0 p-3 ${dragOver ? "ring-2 ring-[var(--brand-primary)] ring-inset" : ""}`}
+      className={`panel-card flex min-w-0 flex-col p-3 ${className} ${dragOver ? "ring-2 ring-[var(--brand-primary)] ring-inset" : ""}`}
       onDragEnter={(event) => {
         event.preventDefault();
         setDragOver(true);
@@ -231,7 +231,7 @@ export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
           {fileActions.emailToast}
         </div>
       )}
-      <div className="mt-2 max-h-64 overflow-y-auto text-sm">
+      <div className="mt-2 min-h-0 flex-1 overflow-y-auto text-sm">
         {(filter === "all" ? groups : groups.filter((group) => group.id === filter)).map((group) => (
           <div className="border-t border-[var(--line-soft)] pt-1" key={group.id}>
             <p className="text-xs font-semibold text-[var(--text-muted)]">{group.label}</p>

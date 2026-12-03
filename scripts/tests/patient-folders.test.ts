@@ -353,7 +353,7 @@ const sorted = sortFolderCasesNewestFirst(original);
 assert.deepEqual(original.map((row) => row.id), ["a", "b"], "sorting does not change the stored list");
 assert.deepEqual(sorted.map((row) => row.id), ["b", "a"]);
 const views = readFileSync("src/components/patient-folder-views.tsx", "utf8");
-const casesBox = views.slice(views.indexOf('data-testid="patient-cases"'), views.indexOf("<PatientFolderFiles"));
+const casesBox = views.slice(views.indexOf('data-testid="patient-cases"'), views.indexOf("export function PatientFolderCaseView"));
 assert.match(casesBox, /sortFolderCasesNewestFirst\(folder\.cases\)/);
 assert.doesNotMatch(casesBox, /folder\.cases\.map\(/);
 

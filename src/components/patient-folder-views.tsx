@@ -5,6 +5,9 @@ import { softPillStyle } from "@/lib/color-utils";
 import { ageOn } from "@/lib/age";
 import { PatientPhotoControl } from "@/components/patient-photo-cropper";
 import { formatDobDisplay, formatFolderMoney, formatPhoneDisplay, sortFolderCasesNewestFirst, splitFullName } from "@/lib/patient-folders";
+import { usePatientListSortMode } from "@/hooks/use-patient-list-sort-mode";
+import { sortPatientListRows } from "@/lib/patient-folder-list-sort";
+import { PatientAvatar } from "@/components/patient-avatar";
 import { PatientFolderFiles } from "@/components/patient-folder-files";
 import { PatientTodoList, type PatientTodoDraft, type PatientTodoItem } from "@/components/patient-todo-list";
 import { normalizeMaritalStatus, type MaritalStatus } from "@/lib/marital-status";
@@ -31,6 +34,8 @@ export type FolderListRow = {
   /** Omitted on older fixtures: treated as a PI patient. */
   hasPi?: boolean;
   hasCash?: boolean;
+  /** Newest Initial Exam date across this person's cases (YYYY-MM-DD). Empty when none. */
+  latestInitialExam?: string;
 };
 
 export type FolderNote = { id: string; date: string; author: string; text: string };
@@ -83,6 +88,39 @@ export type FolderDetail = {
   cases: FolderCaseRow[];
   photo?: string;
 };
+
+const ALL_CASES = "all";
+
+/** Small dark dropdown that limits a box to All or one of the patient's cases. */
+function CaseFilter({
+  choices,
+  label,
+  value,
+  onChange,
+}: {
+  choices: { id: string; label: string }[];
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+}) {
+  if (choices.length === 0) return null;
+  return (
+    <select
+      aria-label={`${label} case`}
+      className="max-w-[9rem] rounded-lg border border-[var(--line-soft)] bg-[var(--field-bg)] px-2 py-0.5 text-xs font-semibold text-[var(--text-main)]"
+      data-testid={`patient-${label.toLowerCase().replace(/[^a-z]/g, "")}-case-filter`}
+      onChange={(event) => onChange(event.target.value)}
+      value={value}
+    >
+      <option value={ALL_CASES}>All</option>
+      {choices.map((choice) => (
+        <option key={choice.id} value={choice.id}>
+          {choice.label}
+        </option>
+      ))}
+    </select>
+  );
+}
 
 const FIELD = "w-full rounded-xl border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-2 text-sm text-[var(--text-main)] outline-none focus:border-[var(--brand-primary)]";
 const LABEL = "grid gap-1 text-xs font-semibold text-[var(--text-muted)]";
@@ -137,9 +175,10 @@ export function PatientFolderListView({
 }) {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | "pi" | "cash">("all");
+  const { mode: sortMode, setMode: setSortMode } = usePatientListSortMode();
   const shown = useMemo(
     () =>
-      rows.filter((row) => {
+      sortPatientListRows(rows, sortMode).filter((row) => {
         if (!matchesPatientListQuery(query, [row.name, row.dob, row.phone])) return false;
         const hasPi = row.hasPi !== false;
         const hasCash = row.hasCash === true;
@@ -147,7 +186,7 @@ export function PatientFolderListView({
         if (kind === "cash") return hasCash;
         return true;
       }),
-    [kind, query, rows],
+    [kind, query, rows, sortMode],
   );
   const caseTotal = rows.reduce((sum, row) => sum + row.total, 0);
   return (
@@ -185,6 +224,23 @@ export function PatientFolderListView({
                 {label}
               </button>
             ))}
+            <label className="ml-auto flex items-center gap-2 text-sm font-semibold text-[var(--text-muted)]">
+              Sort
+              <select
+                aria-label="Sort patients"
+                className="rounded-lg border border-[var(--line-soft)] bg-[var(--field-bg)] px-2 py-1 text-sm font-semibold text-[var(--text-main)]"
+                data-testid="patient-list-sort"
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (next === "az" || next === "za" || next === "recent") setSortMode(next);
+                }}
+                value={sortMode}
+              >
+                <option value="recent">Recent</option>
+                <option value="az">A-Z</option>
+                <option value="za">Z-A</option>
+              </select>
+            </label>
           </div>
         </div>
       </section>
@@ -213,10 +269,7 @@ export function PatientFolderListView({
                 <tr className="border-t border-[var(--line-soft)]" key={row.id}>
                   <td className="px-4 py-3">
                     <button className="inline-flex items-center gap-2 font-semibold text-[var(--brand-primary)] underline" onClick={() => onOpen(row.id)} type="button">
-                      {row.photo ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img alt="" className="h-7 w-7 rounded-md object-cover" src={row.photo} />
-                      ) : null}
+                      <PatientAvatar name={row.name} photo={row.photo} />
                       {row.name}
                     </button>
                   </td>
@@ -296,6 +349,8 @@ export function PatientFolderPageView({
   const [addingNote, setAddingNote] = useState(false);
   const [alertDraft, setAlertDraft] = useState("");
   const [addingAlert, setAddingAlert] = useState(false);
+  const [notesCase, setNotesCase] = useState(ALL_CASES);
+  const [todoCase, setTodoCase] = useState(ALL_CASES);
   const [closing, setClosing] = useState(false);
   const saveAndClose = async () => {
     if (closing) return;
@@ -316,6 +371,7 @@ export function PatientFolderPageView({
   const shownNotes = [
     ...folder.notes.map((entry) => ({
       key: entry.id,
+      caseId: undefined as string | undefined,
       label: "General",
       date: entry.date,
       author: entry.author,
@@ -324,16 +380,20 @@ export function PatientFolderPageView({
     ...folder.cases.flatMap((row) => [
       ...row.notes.map((entry) => ({
         key: entry.id,
+        caseId: row.id as string | undefined,
         label: row.caseNumber,
         date: entry.date,
         author: entry.author,
         text: entry.text,
       })),
       ...(row.earlierNotes?.trim()
-        ? [{ key: `${row.id}-earlier`, label: row.caseNumber, date: "", author: "", text: row.earlierNotes.trim() }]
+        ? [{ key: `${row.id}-earlier`, caseId: row.id as string | undefined, label: row.caseNumber, date: "", author: "", text: row.earlierNotes.trim() }]
         : []),
     ]),
   ];
+  const visibleNotes = notesCase === ALL_CASES ? shownNotes : shownNotes.filter((entry) => entry.caseId === notesCase);
+  const visibleTodos = todoCase === ALL_CASES ? todoItems : todoItems.filter((item) => item.caseId === todoCase);
+  const caseChoices = folder.cases.map((row) => ({ id: row.id, label: row.kind === "cash" ? "Cash" : row.caseNumber }));
   return (
     <div className="space-y-2" data-testid="patient-page">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -374,8 +434,9 @@ export function PatientFolderPageView({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 items-stretch gap-2 xl:grid-cols-3 xl:h-[40rem]">
-      <section className="panel-card flex min-h-0 flex-col overflow-hidden p-3">
+      <div className="grid grid-cols-1 items-stretch gap-2 md:grid-cols-2 xl:grid-cols-3" data-testid="patient-top-row">
+        <div className="grid min-h-0 min-w-0 gap-2 md:h-[34rem] md:grid-rows-[minmax(0,3fr)_minmax(0,1fr)] xl:h-[40rem]" data-testid="patient-col-info">
+      <section className="panel-card flex min-h-0 flex-col overflow-hidden p-3" data-testid="patient-info-box">
         <div className="mb-2 flex items-center justify-between gap-2">
           <h3 className="font-semibold text-[var(--text-main)]">Patient Info</h3>
           <button
@@ -391,12 +452,58 @@ export function PatientFolderPageView({
           <PatientPersonFields onChange={setPerson} value={person} />
         </div>
       </section>
-        <section className="panel-card flex min-h-0 min-w-0 flex-col overflow-hidden p-3">
+          <section className="panel-card flex min-h-0 max-h-56 flex-col overflow-hidden p-3 md:max-h-none" data-testid="patient-alerts-box">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <h3 className="font-semibold">Alerts</h3>
+              <button className="text-xs font-semibold text-[var(--brand-primary)]" onClick={() => setAddingAlert((open) => !open)} type="button">
+                {addingAlert ? "Cancel" : "+ Add"}
+              </button>
+            </div>
+            {addingAlert && (
+              <form
+                className="mb-2 flex items-center gap-2"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const text = alertDraft.trim().toUpperCase();
+                  if (!text) return;
+                  onAddAlert(text);
+                  setAlertDraft("");
+                  setAddingAlert(false);
+                }}
+              >
+                <input
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-1.5 text-sm text-[var(--text-main)]"
+                  onChange={(event) => setAlertDraft(event.target.value)}
+                  placeholder="Add Patient Alert (Ex: Hx of Cancer, Broken Rib, etc.)"
+                  value={alertDraft}
+                />
+                <button className="tone-warn rounded-lg border px-3 py-1.5 text-sm font-bold" type="submit">
+                  + Alert
+                </button>
+              </form>
+            )}
+            <ul className="min-h-0 flex-1 overflow-y-auto">
+              {folder.alerts.map((alert, index) => (
+                <li className="py-1" key={`${alert}-${index}`}>
+                  <span className="tone-warn inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-sm font-bold">
+                    ⚠ {alert}
+                  </span>
+                </li>
+              ))}
+              {folder.alerts.length === 0 && <li className="py-1 text-sm text-[var(--text-muted)]">No alerts.</li>}
+            </ul>
+          </section>
+        </div>
+        <div className="grid min-h-0 min-w-0 gap-2 md:h-[34rem] md:grid-rows-[minmax(0,1fr)_minmax(0,1fr)] xl:h-[40rem]" data-testid="patient-col-notes">
+        <section className="panel-card flex min-h-0 min-w-0 max-h-96 flex-col overflow-hidden p-3 md:max-h-none" data-testid="patient-notes-box">
           <div className="mb-1 flex items-center justify-between gap-2">
             <h3 className="font-semibold">Notes</h3>
-            <button className="text-xs font-semibold text-[var(--brand-primary)]" onClick={() => setAddingNote((open) => !open)} type="button">
-              {addingNote ? "Cancel" : "+ Add"}
-            </button>
+            <div className="flex items-center gap-2">
+              <CaseFilter choices={caseChoices} label="Notes" onChange={setNotesCase} value={notesCase} />
+              <button className="text-xs font-semibold text-[var(--brand-primary)]" onClick={() => setAddingNote((open) => !open)} type="button">
+                {addingNote ? "Cancel" : "+ Add"}
+              </button>
+            </div>
           </div>
           {addingNote && (
             <form
@@ -439,8 +546,8 @@ export function PatientFolderPageView({
             </form>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto text-sm">
-            {shownNotes.length === 0 && <p className="py-1 text-[var(--text-muted)]">No notes.</p>}
-            {shownNotes.map((entry) => (
+            {visibleNotes.length === 0 && <p className="py-1 text-[var(--text-muted)]">No notes.</p>}
+            {visibleNotes.map((entry) => (
               <div className="border-b border-[var(--line-soft)] py-1.5 last:border-0" key={entry.key}>
                 <p>
                   <span className="text-xs font-semibold text-[var(--text-muted)]">{entry.label}</span>
@@ -452,66 +559,37 @@ export function PatientFolderPageView({
             ))}
           </div>
         </section>
-        <div className="flex min-h-0 flex-col gap-2">
-          <section className="panel-card flex max-h-36 shrink-0 flex-col overflow-hidden p-3">
+          <section className="panel-card flex min-h-0 max-h-80 flex-col overflow-hidden p-3 md:max-h-none" data-testid="patient-todo-box">
             <div className="mb-1 flex items-center justify-between gap-2">
-              <h3 className="font-semibold">Alerts</h3>
-              <button className="text-xs font-semibold text-[var(--brand-primary)]" onClick={() => setAddingAlert((open) => !open)} type="button">
-                {addingAlert ? "Cancel" : "+ Add"}
-              </button>
+              <h3 className="font-semibold">To-Do</h3>
+              <CaseFilter choices={caseChoices} label="To-Do" onChange={setTodoCase} value={todoCase} />
             </div>
-            {addingAlert && (
-              <form
-                className="mb-2 flex items-center gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const text = alertDraft.trim().toUpperCase();
-                  if (!text) return;
-                  onAddAlert(text);
-                  setAlertDraft("");
-                  setAddingAlert(false);
-                }}
-              >
-                <input
-                  className="min-w-0 flex-1 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-1.5 text-sm text-[var(--text-main)]"
-                  onChange={(event) => setAlertDraft(event.target.value)}
-                  placeholder="Add Patient Alert (Ex: Hx of Cancer, Broken Rib, etc.)"
-                  value={alertDraft}
-                />
-                <button className="tone-warn rounded-lg border px-3 py-1.5 text-sm font-bold" type="submit">
-                  + Alert
-                </button>
-              </form>
-            )}
-            <ul className="min-h-0 flex-1 overflow-y-auto">
-              {folder.alerts.map((alert, index) => (
-                <li className="py-1" key={`${alert}-${index}`}>
-                  <span className="tone-warn inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-sm font-bold">
-                    ⚠ {alert}
-                  </span>
-                </li>
-              ))}
-              {folder.alerts.length === 0 && <li className="py-1 text-sm text-[var(--text-muted)]">No alerts.</li>}
-            </ul>
-          </section>
-          <section className="panel-card flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-            <h3 className="mb-1 font-semibold">To-Do</h3>
             <div className="min-h-0 flex-1 overflow-y-auto">
               <PatientTodoList
                 cases={folder.cases.map((row) => ({ id: row.id, caseNumber: row.kind === "cash" ? "Cash" : row.caseNumber }))}
-                compact
-                items={todoItems}
+                items={visibleTodos}
                 onAdd={onAddTodo}
                 onToggle={onToggleTodo}
               />
             </div>
           </section>
         </div>
+        <div className="flex min-h-0 min-w-0 flex-col md:col-span-2 md:h-[24rem] xl:col-span-1 xl:h-[40rem]" data-testid="patient-col-files">
+          <PatientFolderFiles
+            cases={folder.cases.map((row) => ({
+              id: row.id,
+              label: row.caseNumber,
+              kind: row.kind === "cash" ? "cash" : "pi",
+              sortAt: row.openedOn ?? "",
+            }))}
+            className="min-h-0 flex-1"
+          />
+        </div>
       </div>
 
-      <div className={`grid grid-cols-1 items-start gap-2 ${folder.cases.length > 0 ? "xl:grid-cols-3" : ""}`}>
+      <div>
         {folder.cases.length > 0 && (
-          <section className="panel-card min-w-0 p-3 xl:col-span-2" data-testid="patient-cases">
+          <section className="panel-card min-w-0 p-3" data-testid="patient-cases">
             <h3 className="mb-2 font-semibold">Cases</h3>
             <ul className="grid max-h-64 gap-1 overflow-y-auto">
               {sortFolderCasesNewestFirst(folder.cases).map((row) => {
@@ -542,14 +620,6 @@ export function PatientFolderPageView({
             </ul>
           </section>
         )}
-        <PatientFolderFiles
-          cases={folder.cases.map((row) => ({
-            id: row.id,
-            label: row.caseNumber,
-            kind: row.kind === "cash" ? "cash" : "pi",
-            sortAt: row.openedOn ?? "",
-          }))}
-        />
       </div>
     </div>
   );
