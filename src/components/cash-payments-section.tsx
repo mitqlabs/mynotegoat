@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCashPayments } from "@/hooks/use-cash-payments";
-import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import {
   cashPaymentTypeOptions,
   createCashPayment,
@@ -22,6 +21,8 @@ import type { PatientPackage } from "@/lib/patient-packages";
 import type { ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
 import type { CashPaymentEntry } from "@/lib/mock-data";
 import { loadOfficeSettings } from "@/lib/office-settings";
+import type { EncounterNoteRecord } from "@/lib/encounter-notes";
+import { PAID_GREEN } from "@/lib/paid-status";
 import { appAlert, appConfirm } from "@/components/app-dialog";
 
 /** ISO YYYY-MM-DD → US MM/DD/YYYY (to match encounterDate format). */
@@ -39,6 +40,14 @@ type Props = {
   // when a sibling panel added them (sync race between instances).
   packages: PatientPackage[];
   appointments: ScheduleAppointmentRecord[];
+  // This patient's notes, already merged with the fast per-patient cloud
+  // fetch on the case page, so a checked-out visit shows up here without
+  // waiting for the full encounter table.
+  encounters: EncounterNoteRecord[];
+  // False until that per-patient fetch has settled. When there are no
+  // rows yet, the section stays in a quiet loading state instead of
+  // flashing "No visits yet."
+  encountersReady: boolean;
 };
 
 function getTodayUsDate(): string {
@@ -79,9 +88,8 @@ function compareUsDateDesc(a: string, b: string): number {
   return parse(b) - parse(a);
 }
 
-export function CashPaymentsSection({ patientId, patientName, packages, appointments }: Props) {
+export function CashPaymentsSection({ patientId, patientName, packages, appointments, encounters, encountersReady }: Props) {
   const { paymentsByPatient, updatePatientPayments } = useCashPayments();
-  const { encounters } = useEncounterNotes();
   const entries = useMemo(
     () => paymentsByPatient[patientId] ?? [],
     [paymentsByPatient, patientId],
@@ -569,30 +577,30 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
   };
 
   return (
-    <section className="rounded-2xl border border-[color-mix(in_srgb,var(--brand-primary)_40%,var(--line-soft))] bg-white p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.7)]">
+    <section className="panel-card p-4" data-testid="cash-payments">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xl font-semibold">Payments</h3>
+        <h3 className="text-xl font-semibold text-[var(--text-main)]">Payments</h3>
         <div className="flex flex-wrap items-center gap-2">
           {totalOwed > 0 && (
-            <span className="rounded-full bg-blue-50 px-3 py-1 text-sm font-semibold text-blue-800">
+            <span className="tone-info rounded-full border px-3 py-1 text-sm font-semibold">
               Owed: {formatCashAmount(totalOwed)}
             </span>
           )}
-          <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-800">
+          <span className={`${PAID_GREEN.header} rounded-full px-3 py-1 text-sm font-semibold text-white`}>
             Paid: {formatCashAmount(totalAmount)}
           </span>
           {totalDiscount > 0 && (
-            <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-800">
+            <span className="tone-warn rounded-full border px-3 py-1 text-sm font-semibold">
               Discounts: {formatCashAmount(totalDiscount)}
             </span>
           )}
           {totalOwed > 0 && (
-            <span className="rounded-full bg-[var(--bg-soft)] px-3 py-1 text-sm font-semibold text-[var(--text-main)]">
+            <span className="tone-neutral rounded-full border px-3 py-1 text-sm font-semibold">
               Balance: {formatCashAmount(Math.max(0, totalOwed - totalDiscount - totalAmount))}
             </span>
           )}
           <button
-            className="rounded-full border border-[var(--brand-primary)] bg-white px-3 py-1 text-sm font-semibold text-[var(--brand-primary)] transition-all hover:bg-[var(--brand-primary)] hover:text-white active:scale-[0.97]"
+            className="rounded-full border border-[var(--brand-primary)] bg-[var(--bg-panel)] px-3 py-1 text-sm font-semibold text-[var(--brand-ink)] transition-all hover:bg-[var(--brand-primary)] hover:text-white active:scale-[0.97]"
             onClick={handlePrintBill}
             title="Print a patient statement"
             type="button"
@@ -821,8 +829,19 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
         </div>
       )}
 
-      {encounterRows.length === 0 && (
-        <p className="rounded-xl border border-dashed border-[var(--line-soft)] bg-white px-3 py-4 text-center text-sm text-[var(--text-muted)]">
+      {encounterRows.length === 0 && !encountersReady && (
+        <div
+          aria-busy="true"
+          aria-live="polite"
+          className="h-16 animate-pulse rounded-xl bg-[var(--bg-soft)]"
+          data-testid="payments-loading"
+        >
+          <span className="sr-only">Loading payments</span>
+        </div>
+      )}
+
+      {encounterRows.length === 0 && encountersReady && (
+        <p className="rounded-xl border border-dashed border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-4 text-center text-sm text-[var(--text-muted)]">
           No visits yet. Once you create an encounter with charges, it shows up here automatically.
         </p>
       )}
@@ -845,7 +864,7 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
               {packagePaymentRows.map((row) => (
                 <tr className="border-t border-[var(--line-soft)]" key={row.id}>
                   <td className="px-3 py-2 font-mono">{row.date}</td>
-                  <td className="px-3 py-2 text-right font-semibold text-emerald-700">
+                  <td className="px-3 py-2 text-right font-semibold text-[var(--status-active,#1f9d60)]">
                     {formatCashAmount(row.amount)}
                   </td>
                   <td className="px-3 py-2 text-[var(--text-muted)]">{row.note}</td>

@@ -112,20 +112,20 @@ export function PatientPackagesSection({ patientId }: { patientId: string }) {
   };
 
   return (
-    <section className="rounded-2xl border border-[var(--line-soft)] bg-white p-3">
+    <section className="panel-card p-4" data-testid="treatment-packages">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-base font-semibold">
+        <h3 className="text-xl font-semibold text-[var(--text-main)]">
           Treatment Packages
           {assigned.length > 0 && (
             <span className="ml-2 rounded-full bg-[var(--bg-soft)] px-2 py-0.5 text-xs font-normal text-[var(--text-muted)]">
               {assigned.length}
             </span>
           )}
-        </h4>
+        </h3>
       </div>
 
       {activeTemplates.length === 0 ? (
-        <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+        <p className="tone-warn mt-3 rounded-lg border px-3 py-2 text-xs">
           No active packages defined yet. Configure them in{" "}
           <span className="font-semibold">Settings → Templates → Billing Macros → Package Builder</span>{" "}
           first, then come back to assign one here.

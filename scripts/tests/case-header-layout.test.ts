@@ -43,11 +43,22 @@ assert.ok(
 );
 assert.ok(!caseFile.includes("toggleSectionPanel(\"relatedCases\")"), "Related Cases is always open");
 assert.ok(!caseFile.includes("toggleSectionPanel(\"letters\")"), "Letters is always open");
+const cashStackAt = caseFile.indexOf('data-testid="cash-payments-stack"');
 const notesRowAt = caseFile.indexOf('data-goat-section="notes"');
 const caseFlowAt = caseFile.indexOf('data-testid="case-flow-panel"');
 const goatAt = caseFile.indexOf("<GoatPanel alwaysOpen", caseFlowAt);
 const xrayAt = caseFile.indexOf('data-goat-section="xray"');
 assert.ok(notesRowAt > topCloseAt && caseFlowAt > notesRowAt && goatAt > caseFlowAt && xrayAt > goatAt, "Notes | Case Flow / To-Do | G.O.A.T. above X-Ray | MRI | Specialist");
+assert.ok(
+  cashStackAt > lettersAt && cashStackAt < notesRowAt,
+  "cash Payments and Treatment Packages sit full width under the top row, before Notes",
+);
+assert.ok(caseFile.includes("<CashPaymentsSection") && caseFile.indexOf("<CashPaymentsSection") > cashStackAt);
+assert.ok(caseFile.indexOf("<PatientPackagesSection") > caseFile.indexOf("<CashPaymentsSection"));
+assert.ok(
+  !caseFile.includes("@4xl:grid-cols-2 @4xl:items-start"),
+  "Payments and Treatment Packages are no longer side by side inside Case Info",
+);
 
 const cssBlock = css.slice(css.indexOf(".case-header {"), css.indexOf(".case-header {") + 1200);
 assert.ok(cssBlock.includes('"photo name"'));

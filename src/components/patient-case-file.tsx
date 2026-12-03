@@ -2209,9 +2209,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // button and a Checked In visit showed "+ Encounter" for a note that already
   // existed. Display only: nothing here is written back anywhere.
   const [cloudPatientNotes, setCloudPatientNotes] = useState<typeof encountersByNewest>([]);
+  // False until the fast per-patient fetch settles, so Payments can hold a
+  // quiet loading state instead of flashing "No visits yet." Display only.
+  const [patientNotesReady, setPatientNotesReady] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setCloudPatientNotes([]);
+    setPatientNotesReady(false);
     void import("@/lib/encounter-notes-cloud")
       .then(({ fetchEncounterNotesForPatient }) => fetchEncounterNotesForPatient(patient.id))
       .then((rows) => {
@@ -2219,6 +2223,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       })
       .catch(() => {
         // Fall back to the in-memory list, exactly as before.
+      })
+      .finally(() => {
+        if (!cancelled) setPatientNotesReady(true);
       });
     return () => {
       cancelled = true;
@@ -5618,21 +5625,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         </div>
         )}
 
-        {/* Cash Payments + Treatment Packages side by side (cash-patient
-            only). Packages snapshot the template so later edits don't
-            change a patient's existing contract. Hidden when the Billing
-            feature is turned off. */}
-        {isCashPatient && isFeatureEnabled("billing") && (
-          <div className="grid gap-4 p-4 @4xl:grid-cols-2 @4xl:items-start">
-            <CashPaymentsSection
-              patientId={patient.id}
-              patientName={patient.fullName || `${firstName} ${lastName}`.trim()}
-              packages={getPackagesForPatient(patient.id)}
-              appointments={patientAppointmentRecords}
-            />
-            <PatientPackagesSection patientId={patient.id} />
-          </div>
-        )}
       </section>
       </div>
 
@@ -5802,6 +5794,23 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       </div>
       </div>
       </div>
+
+      {/* Cash: Payments stretches the full page width, with Treatment
+          Packages directly underneath. Kept out of the Case Info column
+          so they are not a small box beside it. Hidden when Billing is off. */}
+      {isCashPatient && isFeatureEnabled("billing") && (
+        <div className="flex flex-col gap-5" data-testid="cash-payments-stack">
+          <CashPaymentsSection
+            patientId={patient.id}
+            patientName={patient.fullName || `${firstName} ${lastName}`.trim()}
+            packages={getPackagesForPatient(patient.id)}
+            appointments={patientAppointmentRecords}
+            encounters={patientEncounterRecords}
+            encountersReady={patientNotesReady}
+          />
+          <PatientPackagesSection patientId={patient.id} />
+        </div>
+      )}
 
       <QuestionnaireReviewCards encounters={formEncounters} patientId={patient.id} patientName={patient.fullName} />
 
