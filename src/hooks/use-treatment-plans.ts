@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  copyPlanDayRegions,
   createTreatmentPlanId,
   loadTreatmentPlans,
   saveTreatmentPlans,
@@ -219,29 +220,16 @@ export function useTreatmentPlans() {
   );
 
   // Copy one weekday's regions/treatments onto another weekday of the same
-  // plan (e.g. Monday → Wednesday). Deep-copied so the two days stay
-  // independent; overwrites the target day.
+  // plan (e.g. Monday → Wednesday). Deep-copied (including left/right
+  // separately lists) so the two days stay independent; overwrites the
+  // target day.
   const copyDayRegions = useCallback(
     (patientId: string, planId: string, fromWeekday: number, toWeekday: number) => {
       if (fromWeekday === toWeekday) return;
       updatePatientList(patientId, (current) =>
         current.map((p) => {
           if (p.id !== planId) return p;
-          const source = (p.days[fromWeekday] ?? []).map((r) => ({
-            macroId: r.macroId,
-            treatments: [...r.treatments],
-            ...(r.answers
-              ? {
-                  answers: Object.fromEntries(
-                    Object.entries(r.answers).map(([k, v]) => [k, [...v]]),
-                  ),
-                }
-              : {}),
-          }));
-          const days = { ...p.days };
-          if (source.length) days[toWeekday] = source;
-          else delete days[toWeekday];
-          return { ...p, days, updatedAt: nowIso() };
+          return { ...p, days: copyPlanDayRegions(p.days, fromWeekday, toWeekday), updatedAt: nowIso() };
         }),
       );
     },

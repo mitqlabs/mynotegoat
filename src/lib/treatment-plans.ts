@@ -358,7 +358,7 @@ export function carryoverDates(
   };
 }
 
-function cloneRegion(region: WeekdayRegion): WeekdayRegion {
+export function cloneWeekdayRegion(region: WeekdayRegion): WeekdayRegion {
   return {
     macroId: region.macroId,
     treatments: [...region.treatments],
@@ -372,6 +372,49 @@ function cloneRegion(region: WeekdayRegion): WeekdayRegion {
 }
 
 /**
+ * Copy one weekday's regions onto another weekday of the same plan
+ * (e.g. Monday → Wednesday). Deep-copies treatments, answers, and
+ * per-side lists so the two days stay independent. Overwrites the
+ * target day. Clearing the source day also clears the target.
+ */
+export function copyPlanDayRegions(
+  days: Record<number, WeekdayRegion[]>,
+  fromWeekday: number,
+  toWeekday: number,
+): Record<number, WeekdayRegion[]> {
+  if (fromWeekday === toWeekday) return days;
+  const source = (days[fromWeekday] ?? []).map(cloneWeekdayRegion);
+  const next = { ...days };
+  if (source.length) next[toWeekday] = source;
+  else delete next[toWeekday];
+  return next;
+}
+
+/**
+ * The Plan-section lines a region will produce on an encounter. Mirrors
+ * the grouping the encounter fill uses: identical left and right lists
+ * collapse to one bilateral line; otherwise shared + left + right.
+ */
+export function planRegionNoteLines(region: WeekdayRegion): string[] {
+  const left = region.sideTreatments?.left ?? [];
+  const right = region.sideTreatments?.right ?? [];
+  const sameBothSides =
+    left.length > 0 &&
+    left.length === right.length &&
+    left.every((treatment) => right.includes(treatment));
+  if (sameBothSides) {
+    return [`bilateral: ${left.join(", ")}`];
+  }
+  const lines: string[] = [];
+  if (region.treatments.length > 0 || !region.sideTreatments) {
+    lines.push(`both: ${region.treatments.join(", ")}`);
+  }
+  if (left.length) lines.push(`left: ${left.join(", ")}`);
+  if (right.length) lines.push(`right: ${right.join(", ")}`);
+  return lines;
+}
+
+/**
  * The CONTENT of a plan, deep-copied for a new plan: the weekday regions
  * (treatments, answers, per-side picks) and the decompression settings.
  * Never the id, patient, dates, active flag or timestamps.
@@ -381,7 +424,7 @@ export function cloneTreatmentPlanContent(
 ): Pick<TreatmentPlan, "days" | "decompression"> {
   const days: Record<number, WeekdayRegion[]> = {};
   for (const [day, regions] of Object.entries(source.days)) {
-    if (regions.length) days[Number(day)] = regions.map(cloneRegion);
+    if (regions.length) days[Number(day)] = regions.map(cloneWeekdayRegion);
   }
   const d = source.decompression;
   return {
@@ -393,7 +436,7 @@ export function cloneTreatmentPlanContent(
             increase: d.increase,
             cycles: d.cycles,
             ...(d.maxWeight !== undefined ? { maxWeight: d.maxWeight } : {}),
-            ...(d.region ? { region: cloneRegion(d.region) } : {}),
+            ...(d.region ? { region: cloneWeekdayRegion(d.region) } : {}),
           },
         }
       : {}),
