@@ -28,6 +28,7 @@ import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings
 import { SetupChecklist } from "@/components/setup-checklist";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
+import { statusDisplayLabel } from "@/lib/case-statuses";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { usePatientPagePrefs } from "@/hooks/use-patient-page-prefs";
 import {
@@ -323,6 +324,54 @@ function isSettingsSectionKey(value: string): value is SettingsSectionKey {
  * committed once on blur (or Enter), at which point the parent runs
  * the patient-record cascade in a single pass.
  */
+function StatusNameInput({
+  statusName,
+  label,
+  onRename,
+}: {
+  statusName: string;
+  label: string;
+  onRename: (nextLabel: string) => boolean;
+}) {
+  const [draft, setDraft] = useState(label);
+  useEffect(() => {
+    setDraft(label);
+  }, [label]);
+
+  const commit = () => {
+    const next = draft.trim();
+    if (!next) {
+      setDraft(label);
+      return;
+    }
+    if (next === label) {
+      return;
+    }
+    if (!onRename(next)) {
+      setDraft(label);
+    }
+  };
+
+  return (
+    <input
+      aria-label={`Status name for ${statusName}`}
+      className="min-w-[140px] rounded-lg border border-[var(--line-soft)] bg-transparent px-2 py-1 font-semibold"
+      onBlur={commit}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === "Escape") {
+          setDraft(label);
+          event.currentTarget.blur();
+        }
+      }}
+      value={draft}
+    />
+  );
+}
+
 function LienOptionRow({
   index,
   option,
@@ -2231,6 +2280,7 @@ function DuplicateGroupCard({
   onUndismiss?: () => void;
   dismissed?: boolean;
 }) {
+  const { statusLabel } = useCaseStatuses();
   const badge =
     group.confidence === "very_likely"
       ? { label: "VERY LIKELY", classes: "bg-red-500/20 text-red-300 border-red-500/40" }
@@ -2266,7 +2316,7 @@ function DuplicateGroupCard({
             </span>
             <span className="font-mono text-[10px] text-[var(--text-muted)]">
               DOB {formatDateForDisplayUs(p.dob)} · DOI{" "}
-              {formatDateForDisplayUs(p.dateOfLoss)} · {p.caseStatus}
+              {formatDateForDisplayUs(p.dateOfLoss)} · {statusLabel(p.caseStatus)}
             </span>
           </li>
         ))}
@@ -2638,6 +2688,9 @@ export default function SettingsPage() {
     setStatusColor,
     setStatusClosed,
     setStatusAutoFolder,
+    moveStatus,
+    reorderStatuses,
+    renameStatus,
     setLienLabel,
     addLienOption,
     updateLienOption,
@@ -2723,6 +2776,7 @@ export default function SettingsPage() {
   const [statusNameDraft, setStatusNameDraft] = useState("");
   const [statusColorDraft, setStatusColorDraft] = useState("#0d79bf");
   const [statusCaseClosedDraft, setStatusCaseClosedDraft] = useState(false);
+  const [statusDragIndex, setStatusDragIndex] = useState<number | null>(null);
   const [lienOptionDraft, setLienOptionDraft] = useState("");
   const [appointmentTypeNameDraft, setAppointmentTypeNameDraft] = useState("");
   const [appointmentTypeColorDraft, setAppointmentTypeColorDraft] = useState("#0d79bf");
@@ -4236,18 +4290,50 @@ export default function SettingsPage() {
         </div>
 
         <div className="space-y-2">
-          {caseStatuses.map((status) => (
+          {caseStatuses.map((status, index) => (
             <div
               key={status.name}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+              className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-card,var(--bg-elevated,transparent))] px-3 py-2 ${
+                statusDragIndex === index ? "opacity-50" : ""
+              }`}
+              onDragOver={(event) => {
+                if (statusDragIndex !== null && statusDragIndex !== index) {
+                  event.preventDefault();
+                }
+              }}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (statusDragIndex !== null) {
+                  reorderStatuses(statusDragIndex, index);
+                  setStatusDragIndex(null);
+                }
+              }}
             >
               <div className="flex items-center gap-2">
+                <span
+                  aria-label="Drag to reorder"
+                  className="cursor-grab select-none px-1 text-base text-[var(--text-muted)] active:cursor-grabbing"
+                  draggable
+                  onDragEnd={() => setStatusDragIndex(null)}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("text/plain", status.name);
+                    setStatusDragIndex(index);
+                  }}
+                  title="Drag to reorder"
+                >
+                  ⠿
+                </span>
                 <span
                   aria-hidden
                   className="inline-block h-3 w-3 rounded-full border border-[var(--line-soft)]"
                   style={{ backgroundColor: status.color }}
                 />
-                <span className="font-semibold">{status.name}</span>
+                <StatusNameInput
+                  label={statusDisplayLabel(status)}
+                  onRename={(nextLabel) => renameStatus(status.name, nextLabel)}
+                  statusName={status.name}
+                />
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <label className="inline-flex items-center gap-2 text-sm" title="Show this status in dashboard counts and case-status filters">
@@ -4284,9 +4370,27 @@ export default function SettingsPage() {
                   />
                 </label>
                 <button
-                  aria-label={`Remove ${status.name}`}
+                  aria-label={`Move ${statusDisplayLabel(status)} up`}
                   className="btn btn-secondary btn-sm"
-                  onClick={async () => { if ((await appConfirm(`Remove status "${status.name}"?`))) removeStatus(status.name); }}
+                  disabled={index === 0}
+                  onClick={() => moveStatus(index, "up")}
+                  type="button"
+                >
+                  ↑
+                </button>
+                <button
+                  aria-label={`Move ${statusDisplayLabel(status)} down`}
+                  className="btn btn-secondary btn-sm"
+                  disabled={index === caseStatuses.length - 1}
+                  onClick={() => moveStatus(index, "down")}
+                  type="button"
+                >
+                  ↓
+                </button>
+                <button
+                  aria-label={`Remove ${statusDisplayLabel(status)}`}
+                  className="btn btn-secondary btn-sm"
+                  onClick={async () => { if ((await appConfirm(`Remove status "${statusDisplayLabel(status)}"?`))) removeStatus(status.name); }}
                   type="button"
                 >
                   Remove

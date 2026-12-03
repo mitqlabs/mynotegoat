@@ -5,8 +5,12 @@ import {
   getDefaultCaseStatusSettings,
   getDefaultLienOptions,
   getDefaultReviewOptions,
+  caseStatusLabel,
   loadCaseStatusSettings,
+  renameCaseStatusLabel,
+  reorderCaseStatuses,
   saveCaseStatusSettings,
+  statusDisplayLabel,
   type CaseStatusConfig,
   type LienLabel,
 } from "@/lib/case-statuses";
@@ -47,13 +51,25 @@ export function useCaseStatuses() {
 
       updateStatuses((current) => {
         const exists = current.some(
-          (status) => status.name.toLowerCase() === normalizedName.toLowerCase(),
+          (status) =>
+            status.name.toLowerCase() === normalizedName.toLowerCase() ||
+            statusDisplayLabel(status).toLowerCase() === normalizedName.toLowerCase(),
         );
         if (exists) {
           return current;
         }
 
-        return [...current, { name: normalizedName, showOnDashboard, color, isCaseClosed, autoFolder: false }];
+        return [
+          ...current,
+          {
+            name: normalizedName,
+            label: normalizedName,
+            showOnDashboard,
+            color,
+            isCaseClosed,
+            autoFolder: false,
+          },
+        ];
       });
     },
     [updateStatuses],
@@ -112,6 +128,44 @@ export function useCaseStatuses() {
       );
     },
     [updateStatuses],
+  );
+
+
+  const moveStatus = useCallback(
+    (index: number, direction: "up" | "down") => {
+      updateStatuses((current) => {
+        const targetIndex = direction === "up" ? index - 1 : index + 1;
+        return reorderCaseStatuses(current, index, targetIndex);
+      });
+    },
+    [updateStatuses],
+  );
+
+  const reorderStatuses = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      updateStatuses((current) => reorderCaseStatuses(current, fromIndex, toIndex));
+    },
+    [updateStatuses],
+  );
+
+  const renameStatus = useCallback(
+    (name: string, nextLabel: string): boolean => {
+      const current = loadCaseStatusSettings();
+      const next = renameCaseStatusLabel(current.statuses, name, nextLabel);
+      if (!next) {
+        return false;
+      }
+      if (next !== current.statuses) {
+        updateStatuses(() => next);
+      }
+      return true;
+    },
+    [updateStatuses],
+  );
+
+  const statusLabel = useCallback(
+    (storedValue: string) => caseStatusLabel(settings.statuses, storedValue),
+    [settings.statuses],
   );
 
   const setLienLabel = useCallback(
@@ -331,6 +385,10 @@ export function useCaseStatuses() {
     setStatusColor,
     setStatusClosed,
     setStatusAutoFolder,
+    moveStatus,
+    reorderStatuses,
+    renameStatus,
+    statusLabel,
     setLienLabel,
     addLienOption,
     updateLienOption,

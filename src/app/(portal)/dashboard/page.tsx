@@ -408,7 +408,7 @@ export default function DashboardPage() {
       // ignore
     }
   };
-  const { caseStatuses } = useCaseStatuses();
+  const { caseStatuses, statusLabel } = useCaseStatuses();
   // Live patient-billing records. The patient page writes paid amount
   // to BOTH this store (canonical) and patient.matrix.paidAmount (legacy
   // mirror). The matrix mirror can drift — SQL-migrated patients may
@@ -1076,7 +1076,7 @@ export default function DashboardPage() {
                 <option value="ALL">ALL</option>
                 {statusFilterOptions.map((statusOption) => (
                   <option key={statusOption} value={statusOption}>
-                    {statusOption}
+                    {statusLabel(statusOption)}
                   </option>
                 ))}
               </select>
@@ -1104,7 +1104,7 @@ export default function DashboardPage() {
                     className="inline-block h-2.5 w-2.5 rounded-full border border-[var(--line-soft)]"
                     style={{ backgroundColor: statusConfig.color }}
                   />
-                  <span className="min-w-0 flex-1 truncate">{statusConfig.name.toUpperCase()}</span>
+                  <span className="min-w-0 flex-1 truncate">{statusLabel(statusConfig.name).toUpperCase()}</span>
                   <span className="font-semibold tabular-nums">{statusCounts[statusConfig.name] ?? 0}</span>
                 </p>
               ))}
@@ -1553,7 +1553,7 @@ export default function DashboardPage() {
                             </td>
                           </>
                         )}
-                        <td className="whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">{row.caseStatus}</td>
+                        <td className="whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">{statusLabel(row.caseStatus)}</td>
                         <td className="px-3 py-2 text-center">
                           <input
                             aria-label={`Mark ${row.name} as done`}

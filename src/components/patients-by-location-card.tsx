@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { NO_ADDRESS_KEY, summarizeLocations, type LocationMode, type LocationPatient, type LocationRow } from "@/lib/patient-locations";
+import { useCaseStatuses } from "@/hooks/use-case-statuses";
 
 /** City / ZIP choice, per user and mirrored to the cloud (registered "user" key). */
 export const LOCATION_MODE_KEY = "casemate.dashboard.location-mode.v1";
@@ -23,6 +24,7 @@ function readMode(): LocationMode {
 }
 
 export function PatientsByLocationCard({ patients, statuses }: { patients: LocationPatient[]; statuses: string[] }) {
+  const { statusLabel } = useCaseStatuses();
   const savedMode = useSyncExternalStore(subscribe, readMode, () => "city" as LocationMode);
   const [modeOverride, setModeOverride] = useState<LocationMode | null>(null);
   const mode = modeOverride ?? savedMode;
@@ -80,7 +82,7 @@ export function PatientsByLocationCard({ patients, statuses }: { patients: Locat
                   <Link className="text-[var(--brand-primary)] hover:underline" href={`/patients/${p.id}`}>
                     {p.fullName}
                   </Link>
-                  <span className="ml-1 text-xs text-[#9ab0c1]">{p.caseStatus}</span>
+                  <span className="ml-1 text-xs text-[#9ab0c1]">{statusLabel(p.caseStatus)}</span>
                 </li>
               ))}
             </ul>
@@ -122,7 +124,7 @@ export function PatientsByLocationCard({ patients, statuses }: { patients: Locat
           <option value="ALL">All patients</option>
           {statuses.map((s) => (
             <option key={s} value={s}>
-              {s}
+              {statusLabel(s)}
             </option>
           ))}
         </select>

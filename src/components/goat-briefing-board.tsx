@@ -36,6 +36,7 @@ import {
   type RowField,
   type SnapshotPeriod,
 } from "@/lib/goat-board";
+import { statusDisplayLabel } from "@/lib/case-statuses";
 import { printGoatHandoff } from "@/lib/print-goat-handoff";
 import { buildInitialExamIndex, isNewPatientAppointmentType } from "@/lib/initial-exam-date";
 import { isInNewPatientIntake } from "@/lib/patient-list-intake";
@@ -349,7 +350,7 @@ export function GoatBriefingBoard({
               >
                 <option value="all">All statuses</option>
                 {caseStatuses.map((status) => (
-                  <option key={status.name} value={status.name}>{status.name}</option>
+                  <option key={status.name} value={status.name}>{statusDisplayLabel(status)}</option>
                 ))}
               </select>
             </label>
@@ -363,9 +364,9 @@ export function GoatBriefingBoard({
               <section key={status.name}>
                 <h3 className="text-xs font-semibold">
                   <span className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: status.color ?? "#94a3b8" }} />
-                  {status.name} <span className="tabular-nums text-[var(--text-muted)]">{list.length}</span>
+                  {statusDisplayLabel(status)} <span className="tabular-nums text-[var(--text-muted)]">{list.length}</span>
                 </h3>
-                <CaseLinks empty={`No ${status.name} cases.`} patients={list} />
+                <CaseLinks empty={`No ${statusDisplayLabel(status)} cases.`} patients={list} />
               </section>
             );
           })}

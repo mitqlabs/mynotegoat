@@ -24,6 +24,7 @@ import {
 import { PATIENT_FOLDERS_KEY } from "@/lib/patient-folder-store";
 import type { LocationPatient } from "@/lib/patient-locations";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
+import { useCaseStatuses } from "@/hooks/use-case-statuses";
 
 export type DemographicSource = LocationPatient & { sex?: string | null; dob?: string | null };
 
@@ -163,12 +164,13 @@ function DemographicBars({
 type SavedDemographics = Record<string, { sex?: string; dob?: string }>;
 
 function PatientLink({ patient }: { patient: DemographicSource }) {
+  const { statusLabel } = useCaseStatuses();
   return (
     <span className="min-w-0 flex-1">
       <Link className="text-[var(--brand-primary)] hover:underline" href={`/patients/${patient.id}`}>
         {patient.fullName}
       </Link>
-      <span className="ml-1 text-xs text-[#9ab0c1]">{patient.caseStatus}</span>
+      <span className="ml-1 text-xs text-[#9ab0c1]">{statusLabel(patient.caseStatus)}</span>
     </span>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useMarketingSettings } from "@/hooks/use-marketing-settings";
 import { useMarketingReps } from "@/hooks/use-marketing-reps";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
+import { statusDisplayLabel } from "@/lib/case-statuses";
 import { DEFAULT_MARKETING_VISIT_TYPES } from "@/lib/marketing";
 import { resolveCaseBucket, type MarketingCaseBucket } from "@/lib/marketing-settings";
 import { appConfirm } from "@/components/app-dialog";
@@ -216,7 +217,7 @@ export function MarketingVisitTypesSection() {
                       className="inline-block h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: status.color }}
                     />
-                    {status.name}
+                    {statusDisplayLabel(status)}
                   </span>
                   <select
                     className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"

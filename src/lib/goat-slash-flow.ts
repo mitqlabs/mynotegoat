@@ -1,3 +1,4 @@
+import { caseStatusLabel, loadCaseStatuses } from "@/lib/case-statuses";
 /**
  * Step-by-step "/" command flows (rules only, pure). Each turn takes what the
  * user typed (or a tapped chip's token) plus the pending step, and returns
@@ -92,7 +93,7 @@ export const TOKEN = "/:";
 export const isFlowToken = (t: string) => t.startsWith(TOKEN);
 
 const ACTIVE = /^(active|new)$/i;
-const label = (p: FlowPatient) => `${p.fullName} · ${p.caseStatus || "No status"}`;
+const label = (p: FlowPatient) => `${p.fullName} · ${p.caseStatus ? caseStatusLabel(loadCaseStatuses(), p.caseStatus) : "No status"}`;
 const CANCEL = /^(cancel|never ?mind|nvm|stop|forget it)\b/i;
 
 const digits = (v: string) => v.replace(/\D/g, "");

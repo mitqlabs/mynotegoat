@@ -17,6 +17,7 @@ import { buildInitialExamIndex, patientInitialExamIso } from "@/lib/initial-exam
 import { latestIsoDate } from "@/lib/patient-folder-list-sort";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
+import { statusDisplayLabel } from "@/lib/case-statuses";
 import { useTasks } from "@/hooks/use-tasks";
 import { currentAuthor } from "@/hooks/use-case-note-entries";
 import { formatEntryDate, CASE_NOTE_ENTRIES_KEY, addEntry, entriesForPatient, loadCaseNoteEntries, makeEntry, saveCaseNoteEntries } from "@/lib/case-note-entries";
@@ -188,7 +189,7 @@ export function PatientFolderListPage({ onNewPatient }: { onNewPatient: () => vo
       onNewPatient={onNewPatient}
       onOpen={(id) => window.location.assign(`/patients/${id}`)}
       rows={rows}
-      statuses={caseStatuses.map((status) => ({ name: status.name, color: status.color }))}
+      statuses={caseStatuses.map((status) => ({ name: status.name, color: status.color, label: statusDisplayLabel(status) }))}
     />
   );
 }

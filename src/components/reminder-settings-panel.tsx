@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, type ReactNode } from "react";
+import { useCaseStatuses } from "@/hooks/use-case-statuses";
 import { NumberInput } from "@/components/number-input";
 import type { DashboardWorkspaceSettings, MriAppearMode, SpecialistAppearWhen } from "@/lib/dashboard-workspace-settings";
 import type { PriorityCaseRules } from "@/lib/priority-cases";
@@ -113,6 +114,7 @@ function ClearChips({
   onToggleCondition: (value: string, enabled: boolean) => void;
   onToggleStatus: (name: string, enabled: boolean) => void;
 }) {
+  const { statusLabel } = useCaseStatuses();
   const chips: { key: string; label: string; selected: boolean; onToggle: (enabled: boolean) => void }[] = [
     ...choices.map(([value, label]) => ({
       key: `c-${value}`,
@@ -122,7 +124,7 @@ function ClearChips({
     })),
     ...statusNames.map((name) => ({
       key: `s-${name}`,
-      label: name,
+      label: statusLabel(name),
       selected: selectedStatuses.includes(name),
       onToggle: (enabled: boolean) => onToggleStatus(name, enabled),
     })),
