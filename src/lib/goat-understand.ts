@@ -15,6 +15,7 @@
  * canonical phrase the existing G.O.A.T. paths already handle (each ends on
  * one confirm card), or one short question when a required detail is missing.
  */
+import { isSpecialistStatusQuestion } from "@/lib/goat-referrals";
 import { parseApptStats } from "@/lib/goat-appt-stats";
 import { acceptHits, isNeverName, isShortTypo, matchNameToken, type TokenHit } from "@/lib/goat-name-guard";
 import { normalizeCasual } from "@/lib/goat-assistant";
@@ -419,6 +420,8 @@ function pickAction(t: string, hasPatient: boolean, attorneys: string[] = []): A
 
 export function understand(raw: string, ctx: UContext): Understood | null {
   if (!raw.trim() || raw.trim().startsWith("/") || raw.trim().startsWith("@")) return null;
+  // "Has Rudy been scheduled for PM yet" is a question about the referral, never a booking.
+  if (isSpecialistStatusQuestion(raw)) return null;
   // Intent first: an office-wide count/list by status ("how many canceled appts do we have")
   // is a schedule question, never "cancel <patient>" and never a patient lookup.
   if (parseApptStats(raw, ctx.today, ctx.patients.map((p) => p.fullName))) return null;

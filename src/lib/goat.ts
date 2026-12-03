@@ -16,7 +16,7 @@ import { sortByRegion } from "@/lib/goat-region-order";
 import { isStructurable, parseSpineFindings, spineBlocks } from "@/lib/spine-findings";
 import { factsForFiles } from "@/lib/goat-facts-store";
 import { imagingFactsAnswer, specialistVisitFactsAnswer, splitQuestion } from "@/lib/goat-facts-answer";
-import { findReferralFacts, referralSentence, SPECIALTIES } from "@/lib/goat-referrals";
+import { findReferralFacts, isSpecialistStatusQuestion, referralSentence, SPECIALTIES, specialistStatusSentence } from "@/lib/goat-referrals";
 import { answerFromFiles, findingsCardFromFile, pendingFilesNote, personNamedIn, reportFromDoctor, recommendationsFromFiles, romFromFiles, type GoatFile, type GoatFilesResult, type GoatPerson } from "@/lib/goat-docs";
 import { groupsInQuestion, makeMatcher, type GoatTermGroup, type TermMatcher } from "@/lib/goat-terms";
 import type { DischargeInfo } from "@/lib/discharge-date";
@@ -1148,7 +1148,7 @@ function askGoatOne(ctx: GoatContext, question: string): GoatResult {
   const refAnswer: GoatAnswer | null = refFacts
     ? {
         title: "Referral & visit",
-        lines: [referralSentence(refFacts)],
+        lines: [isSpecialistStatusQuestion(question) ? specialistStatusSentence(refFacts, ctx.patientName, refFacts.specialty) : referralSentence(refFacts)],
         source: refFacts.fromBox && !refFacts.referralFile && !refFacts.visitFile
           ? "Specialist panel"
           : `Patient Files — ${[refFacts.referralFile?.name, refFacts.visitFile?.name].filter(Boolean).join(", ")}${refFacts.fromBox ? " + Specialist panel" : ""}`,
@@ -1157,6 +1157,15 @@ function askGoatOne(ctx: GoatContext, question: string): GoatResult {
         sources: [refFacts.referralFile, refFacts.visitFile].filter((f): f is { fileId: string; name: string } => !!f),
       }
     : null;
+
+  // "Has Rudy been scheduled for PM yet": yes or no from the referral data, never a booking.
+  if (!refAnswer && isSpecialistStatusQuestion(question) && SPECIALTIES.some((s) => s.ask.test(question))) {
+    const asked = SPECIALTIES.find((s) => s.ask.test(question))?.label ?? "";
+    return {
+      answers: [{ title: "Referral & visit", lines: [specialistStatusSentence(null, ctx.patientName, asked)], source: "Specialist panel and Patient Files", section: "specialist" }],
+      hits: [], terms: [], files: null, filesFirst: false, highlight: [], sourcesCollapsed: true,
+    };
+  }
 
   // Quick plain answers from the per-file facts (imaging date + findings, a specialist's visit + ROM / recs).
   if (!refAnswer && ctx.files?.length) {
