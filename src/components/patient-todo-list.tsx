@@ -12,6 +12,8 @@ export type PatientTodoItem = {
   priority: string;
   dueDate: string;
   caseLabel?: string;
+  /** The case this task is tied to, when there is one. Used by the patient page filter. */
+  caseId?: string;
 };
 
 export type PatientTodoCaseChoice = { id: string; caseNumber: string };
