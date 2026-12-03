@@ -1,5 +1,6 @@
 "use client";
 
+import { photoInitials } from "@/components/patient-avatar";
 import { useEffect, useRef, useState } from "react";
 import { onLocalChange } from "@/lib/local-sync";
 import {
@@ -10,7 +11,6 @@ import {
 } from "@/lib/file-manager";
 import { getSignedUrl } from "@/lib/file-storage";
 import { isChoosableIdFile } from "@/lib/id-file-name";
-import { splitFullName } from "@/lib/patient-folders";
 import {
   cropImageToJpeg,
   initialPortraitCrop,
@@ -192,13 +192,6 @@ export function PatientPhotoCropper({
       </div>
     </div>
   );
-}
-
-function photoInitials(name: string): string {
-  const { firstName, lastName } = splitFullName(name);
-  const first = (firstName[0] || lastName[0] || "?").toUpperCase();
-  const last = firstName ? (lastName[0] || "").toUpperCase() : "";
-  return `${first}${last}`;
 }
 
 function isPdfFile(file: FileRecord): boolean {

@@ -85,6 +85,8 @@ import { buildDischargeIndex, formatMonthDaySpan, monthDaySpan, patientDischarge
 import { buildInitialExamIndex, patientInitialExamIso, type InitialExamIndex } from "@/lib/initial-exam-date";
 import { buildPrintTableHtml, formatPrintedAt, printHtmlDocument, type PrintCell } from "@/lib/print-table";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
+import { PatientAvatar } from "@/components/patient-avatar";
+import { useCasePhotoMap } from "@/hooks/use-case-photo-map";
 import { matchesOfficeFilter, NO_OFFICE_FILTER, NO_OFFICE_LABEL } from "@/lib/location-filter";
 import { loadPatientListSort, nextSort, savePatientListSort } from "@/lib/patient-list-sort";
 import { useClearedTasks } from "@/hooks/use-cleared-tasks";
@@ -631,6 +633,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     if ((await appConfirm(`Clear "${label}"? It stops showing in Case Flow, To-Do and G.O.A.T. and won't come back for this case. Restore it any time under "Show cleared".`))) clearTaskId(id, label);
   };
   const { getRecord: getPatientBillingRecord } = usePatientBilling();
+  const { enabled: avatarsOn, photos: casePhotos } = useCasePhotoMap();
   // Print "Include" picker: which view it's for, and the remembered extras.
   const [printPickerFor, setPrintPickerFor] = useState<"list" | "caseFlow" | null>(null);
   const [printExtras, setPrintExtras] = useState<PrintExtraId[]>(() => loadPrintExtras());
@@ -2622,26 +2625,31 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                   return (
                     <tr key={patient.id} className="border-t border-[var(--line-soft)]">
                       <td className="px-4 py-3 text-[var(--text-main)]">
-                        <Link
-                          href={openHref(patient.id)}
-                          className="font-semibold text-[var(--text)] underline"
-                          title={patient.fullName}
-                        >
-                          {patient.fullName}
-                        </Link>
-                        {patient.phone && (
-                          <p className="text-sm text-[var(--text-muted)]">
-                            <SmsSendMenu
-                              context={{
-                                patient: {
-                                  ...splitFullName(patient.fullName),
-                                  fullName: patient.fullName,
-                                },
-                              }}
-                              phone={patient.phone}
-                            />
-                          </p>
-                        )}
+                        <div className="flex items-start gap-2">
+                          {avatarsOn && <PatientAvatar name={patient.fullName} photo={casePhotos.get(patient.id)} />}
+                          <div className="min-w-0">
+                            <Link
+                              href={openHref(patient.id)}
+                              className="font-semibold text-[var(--text)] underline"
+                              title={patient.fullName}
+                            >
+                              {patient.fullName}
+                            </Link>
+                            {patient.phone && (
+                              <p className="text-sm text-[var(--text-muted)]">
+                                <SmsSendMenu
+                                  context={{
+                                    patient: {
+                                      ...splitFullName(patient.fullName),
+                                      fullName: patient.fullName,
+                                    },
+                                  }}
+                                  phone={patient.phone}
+                                />
+                              </p>
+                            )}
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-[var(--text-main)]">
                         {formatLeadingDateDisplay(examOrFirstVisitOf(patient) || "-")}
@@ -2743,39 +2751,44 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                       if (colId === "patient") {
                         return (
                           <td key={colId} className={`px-4 py-3 text-[var(--text-main)] ${sortedCell}`}>
-                            <div className="flex items-center gap-2">
-                              <Link
-                                href={openHref(patient.id)}
-                                className={`min-w-0 font-semibold text-[var(--text)] underline ${
-                                  multiLocation ? "block w-40 shrink-0 truncate sm:w-56" : ""
-                                }`}
-                                title={patient.fullName}
-                              >
-                                {patient.fullName}
-                              </Link>
-                              {multiLocation && (
-                                <OfficeCellMenu
-                                  locationId={patient.locationId}
-                                  locations={locations}
-                                  onSaved={(id) => setOfficeOverrides((cur) => ({ ...cur, [patient.id]: id }))}
-                                  patientId={patient.id}
-                                  readOnly={!canEdit("patients")}
-                                />
-                              )}
+                            <div className="flex items-start gap-2">
+                              {avatarsOn && <PatientAvatar name={patient.fullName} photo={casePhotos.get(patient.id)} />}
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <Link
+                                    href={openHref(patient.id)}
+                                    className={`min-w-0 font-semibold text-[var(--text)] underline ${
+                                      multiLocation ? "block w-40 shrink-0 truncate sm:w-56" : ""
+                                    }`}
+                                    title={patient.fullName}
+                                  >
+                                    {patient.fullName}
+                                  </Link>
+                                  {multiLocation && (
+                                    <OfficeCellMenu
+                                      locationId={patient.locationId}
+                                      locations={locations}
+                                      onSaved={(id) => setOfficeOverrides((cur) => ({ ...cur, [patient.id]: id }))}
+                                      patientId={patient.id}
+                                      readOnly={!canEdit("patients")}
+                                    />
+                                  )}
+                                </div>
+                                {patient.phone && (
+                                  <p className="text-sm text-[var(--text-muted)]">
+                                    <SmsSendMenu
+                                      context={{
+                                        patient: {
+                                          ...splitFullName(patient.fullName),
+                                          fullName: patient.fullName,
+                                        },
+                                      }}
+                                      phone={patient.phone}
+                                    />
+                                  </p>
+                                )}
+                              </div>
                             </div>
-                            {patient.phone && (
-                              <p className="text-sm text-[var(--text-muted)]">
-                                <SmsSendMenu
-                                  context={{
-                                    patient: {
-                                      ...splitFullName(patient.fullName),
-                                      fullName: patient.fullName,
-                                    },
-                                  }}
-                                  phone={patient.phone}
-                                />
-                              </p>
-                            )}
                           </td>
                         );
                       }
