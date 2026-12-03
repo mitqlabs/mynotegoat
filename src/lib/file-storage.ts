@@ -4,7 +4,7 @@ import { getSupabaseBrowserClient, getSessionUser } from "@/lib/supabase-browser
 import { forgetGoatText, goatSidecarPath, readUploadedFile } from "@/lib/goat-files";
 import { patientIdForFolder, splitCaseNumberPrefix, withCaseNumberPrefix, withPersonNamePrefix } from "@/lib/file-naming";
 import { loadFileManagerState } from "@/lib/file-manager";
-import { isMainFolder, personNameFromFolderName } from "@/lib/patient-main-folder";
+import { isMainFolder } from "@/lib/patient-main-folder";
 import { getPatientById } from "@/lib/mock-data";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 
@@ -14,7 +14,8 @@ export function caseNamedUpload(folderId: string, name: string): string {
     const folders = loadFileManagerState().folders;
     const folder = folders.find((item) => item.id === folderId);
     if (folder && isMainFolder(folder)) {
-      return withPersonNamePrefix(name, personNameFromFolderName(folder.name));
+      const fromName = folder.name.replace(/^Main\s+[\u2014\u2013-]\s+/, "");
+      return withPersonNamePrefix(name, fromName);
     }
     const pid = patientIdForFolder(folders, folderId);
     const patient = pid ? getPatientById(pid) : null;

@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { moveFile, type FileManagerState, type FileRecord } from "../../src/lib/file-manager";
 import { withPersonNamePrefix } from "../../src/lib/file-naming";
-import { personFolderName, personNameFromFolderName, defaultUploadDest, destIdForFile, ensureMainFolder, findMainFolder, isMainFolder, mainFolderIdForKey, personFileKey } from "../../src/lib/patient-main-folder";
+import { defaultUploadDest, destIdForFile, ensureMainFolder, findMainFolder, isMainFolder, mainFolderIdForKey, personFileKey } from "../../src/lib/patient-main-folder";
 import { fileShowChoices } from "../../src/lib/patient-folders";
 
 function empty(): FileManagerState {
@@ -27,10 +27,7 @@ assert.equal(first.state.files.length, 0);
 assert.equal(isMainFolder(first.state.folders[0]!), true);
 assert.equal(first.state.folders[0]!.personKey, key);
 assert.equal(first.state.folders[0]!.id, mainFolderIdForKey(key));
-assert.equal(first.state.folders[0]!.name, "041288GEAR Gevorgyan, Aram");
-assert.equal(personFolderName("Gevorgyan, Aram", ""), "000000GEAR Gevorgyan, Aram");
-assert.equal(personNameFromFolderName("041288GEAR Gevorgyan, Aram"), "Gevorgyan, Aram");
-assert.equal(personNameFromFolderName("Main — Gevorgyan, Aram"), "Gevorgyan, Aram");
+assert.match(first.state.folders[0]!.name, /^Main — Gevorgyan, Aram$/);
 
 const again = ensureMainFolder(first.state, person, ["some-other-case"]);
 assert.equal(again.folderId, first.folderId);
