@@ -549,6 +549,7 @@ export function PatientFolderPageView({
             kind: row.kind === "cash" ? "cash" : "pi",
             sortAt: row.openedOn ?? "",
           }))}
+          person={{ fullName: folder.name, dob: folder.dob }}
         />
       </div>
     </div>

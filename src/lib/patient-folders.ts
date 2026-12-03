@@ -677,7 +677,7 @@ export function cashCaseSummary(input: {
   return parts.join(" · ");
 }
 
-/** Patient Files "Show" list: All, then Cash, then each PI case number. */
+/** Patient Files "Show" list: All, Main, then Cash, then each PI case number. */
 export function fileShowChoices(
   cases: readonly { id: string; label: string; kind?: "pi" | "cash" }[],
 ): { id: string; label: string }[] {
@@ -685,6 +685,7 @@ export function fileShowChoices(
   const pi = cases.filter((row) => row.kind !== "cash");
   return [
     { id: "all", label: "All" },
+    { id: "main", label: "Main" },
     ...cash.map((row, index) => ({ id: row.id, label: cash.length > 1 ? `Cash ${index + 1}` : "Cash" })),
     ...pi.map((row) => ({ id: row.id, label: row.label })),
   ];

@@ -14,6 +14,8 @@ export type FileFolder = {
   parentId: string | null;
   isSystemFolder: boolean;
   patientId?: string;
+  /** Stable name + DOB key for a person-level Main folder. Additive; older folders omit it. */
+  personKey?: string;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;

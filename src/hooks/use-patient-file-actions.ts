@@ -5,12 +5,14 @@ import { appConfirm } from "@/components/app-dialog";
 import { loadEmailSettings, renderEmailTemplate } from "@/lib/email-settings";
 import {
   loadFileManagerState,
+  moveFile,
   renameFileRecord,
   removeFileRecord,
   saveFileManagerState,
   type FileManagerState,
   type FileRecord,
 } from "@/lib/file-manager";
+import { caseFolderId, ensureMainFolder, MAIN_DEST_ID } from "@/lib/patient-main-folder";
 import { joinCaseNumberPrefix, patientIdForFolder, splitCaseNumberPrefix } from "@/lib/file-naming";
 import { caseNamePrefixFor, deleteFileFromStorage, downloadFile, getSignedUrl } from "@/lib/file-storage";
 import { caseNumberOf } from "@/lib/follow-up-queue";
@@ -46,9 +48,13 @@ function patientForFile(file: FileRecord, fallback?: PatientRecord | null): Pati
  */
 export function usePatientFileActions(options?: {
   patient?: PatientRecord | null;
+  person?: { fullName: string; dob?: string } | null;
+  caseIds?: readonly string[];
   onStateChange?: (state: FileManagerState) => void;
 }) {
   const fallbackPatient = options?.patient ?? null;
+  const person = options?.person ?? (fallbackPatient ? { fullName: fallbackPatient.fullName, dob: fallbackPatient.dob } : null);
+  const caseIds = options?.caseIds ?? (fallbackPatient ? [fallbackPatient.id] : []);
   const onStateChange = options?.onStateChange;
 
   const commit = useCallback(
@@ -176,7 +182,29 @@ export function usePatientFileActions(options?: {
     }
   }, []);
 
+  const handleMovePatientFile = useCallback(
+    (file: FileRecord, destId: string) => {
+      commit((current) => {
+        let state = current;
+        let folderId: string | null = null;
+        if (destId === MAIN_DEST_ID) {
+          if (!person?.fullName) return current;
+          const ensured = ensureMainFolder(state, person, caseIds);
+          state = ensured.state;
+          folderId = ensured.folderId;
+        } else {
+          folderId = caseFolderId(state, destId);
+        }
+        if (!folderId) return current;
+        const result = moveFile(state, file.id, folderId);
+        return result.ok ? result.state : current;
+      });
+    },
+    [caseIds, commit, person],
+  );
+
   return {
+    handleMovePatientFile,
     renamingFileId,
     renameDraft,
     setRenameDraft,
