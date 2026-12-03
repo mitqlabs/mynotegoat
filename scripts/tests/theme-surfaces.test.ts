@@ -17,6 +17,16 @@ assert.ok(patient.includes("tone-warn-badge"), "Patient Refused keeps a theme-mi
 assert.equal(encounter.includes("bg-[#f6f9fc]"), false, "prior charges must not use a fixed light panel");
 assert.equal(encounter.includes("bg-[#fef9e7]"), false, "encounter alert chips must not use a fixed beige fill");
 
+const popup = readFileSync(new URL("../../src/components/new-patient-case-popup.tsx", import.meta.url), "utf8");
+assert.equal(popup.includes("bg-[#fdf4f3]"), false, "slot conflict box must not use a fixed light-pink fill");
+assert.ok(popup.includes("tone-alert"), "slot conflict box uses the themed alert surface");
+assert.ok(popup.includes("text-[var(--danger)]"), "taken-slot text stays a danger accent");
+
+const paid = readFileSync(new URL("../../src/lib/paid-status.ts", import.meta.url), "utf8");
+assert.equal(paid.includes("bg-[#e9f7ee]"), false, "paid summary panel must not use a fixed mint fill");
+assert.ok(paid.includes("tone-ok"), "paid summary panel uses the themed ok surface");
+assert.ok(paid.includes('header: "bg-[#1e7b4c]"'), "paid header keeps the solid money-green bar");
+
 const colorRow = themes.slice(themes.indexOf("function ColorRow"));
 assert.ok(colorRow.startsWith("function ColorRow"), "ColorRow is present");
 assert.equal(colorRow.includes("<label"), false, "the color row must not be a label, or the empty space opens the picker");

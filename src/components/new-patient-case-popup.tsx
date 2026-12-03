@@ -317,8 +317,8 @@ function SlotConflict({
   onBookAnyway: (on: boolean) => void;
 }) {
   return (
-    <div className="grid gap-2 rounded-xl border border-[#efc9c5] bg-[#fdf4f3] px-3 py-2.5" data-testid="new-patient-slot-issue" role="alert">
-      <p className="text-sm font-semibold text-[#b43b34]">
+    <div className="tone-alert grid gap-2 rounded-xl border px-3 py-2.5" data-testid="new-patient-slot-issue" role="alert">
+      <p className="text-sm font-semibold text-[var(--danger)]">
         {to12hLabel(conflict.time)} {conflict.reason === "outside" ? "is outside office hours that day." : "is taken."}
       </p>
       {conflict.suggestions.length > 0 && (

@@ -1146,6 +1146,51 @@ button.bg-white {
   color: var(--text) !important;
 }
 
+/* Alert / error boxes that used a fixed light-red or pink fill.
+   The fill follows the surface, with a danger edge. Accent text
+   (text-red-700 and the taken-slot red) stays --danger. Solid
+   red bars (bg-red-400 and darker) are left alone. */
+.bg-red-50,
+.bg-red-50\/50,
+.bg-red-100,
+.bg-rose-50,
+.bg-pink-50,
+.bg-\[\#fdf4f3\],
+.bg-\[\#fff4f1\],
+.bg-\[\#fff7f7\],
+.bg-\[\#fde8e8\],
+.bg-\[\#fff5f5\],
+.bg-\[\#fef2f2\],
+.bg-\[\#fee2e2\] {
+  background-color: color-mix(in srgb, var(--status-alert, #c9423a) 16%, var(--bg-panel)) !important;
+  color: var(--text-main) !important;
+  border-color: color-mix(in srgb, var(--status-alert, #c9423a) 48%, var(--line-soft)) !important;
+}
+
+/* Paid / success boxes that used a fixed mint or light-green fill.
+   Solid green bars (bg-emerald-400 / bg-green-400 and darker) are left alone. */
+.bg-green-50,
+.bg-emerald-50,
+.bg-emerald-50\/40,
+.bg-emerald-50\/60,
+.bg-emerald-100,
+.bg-\[\#e9f7ee\],
+.bg-\[\#f0fdf4\],
+.bg-\[\#ecfdf5\],
+.bg-\[\#dcfce7\] {
+  background-color: color-mix(in srgb, var(--status-active, #1f9d60) 18%, var(--bg-panel)) !important;
+  color: var(--text-main) !important;
+  border-color: color-mix(in srgb, var(--status-active, #1f9d60) 48%, var(--line-soft)) !important;
+}
+.bg-green-50 :is(.text-green-700, .text-green-800, .text-emerald-700, .text-emerald-800, .text-emerald-900),
+.bg-emerald-50 :is(.text-green-700, .text-green-800, .text-emerald-700, .text-emerald-800, .text-emerald-900),
+.bg-emerald-50\/40 :is(.text-emerald-700, .text-emerald-800, .text-emerald-900),
+.bg-emerald-50\/60 :is(.text-emerald-700, .text-emerald-800, .text-emerald-900),
+.bg-emerald-100 :is(.text-emerald-700, .text-emerald-800, .text-emerald-900),
+.bg-\[\#e9f7ee\] :is(.text-emerald-700, .text-emerald-800, .text-emerald-900) {
+  color: var(--text-main) !important;
+}
+
 /* Read-only fields and saved-entry surfaces. background (not background-color)
    so a gradient field fill still paints. */
 .theme-field {

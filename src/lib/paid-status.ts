@@ -7,8 +7,9 @@ export function isPaidFilled(paidDate: string, paidAmount: string | number): boo
   return paidDate.trim().length > 0 && Number.isFinite(amount) && amount > 0;
 }
 
-/** Money green; white header text on it passes WCAG AA (≈5.4:1). */
+/** Money-green header (white text, WCAG AA ≈5.4:1). The summary panel
+ *  uses the themed ok surface so it stays readable in NoteGoat Blue dark. */
 export const PAID_GREEN = {
   header: "bg-[#1e7b4c]",
-  panel: "border-[#9fd3b2] bg-[#e9f7ee]",
+  panel: "tone-ok border",
 } as const;
