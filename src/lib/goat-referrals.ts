@@ -153,11 +153,25 @@ export function reportVisitDate(text: string, opts: { after?: string; avoid?: st
 export const isReferralFile = (f: Pick<GoatFile, "name">) => /referr?al|referred/i.test(f.name);
 export const isReportFile = (f: Pick<GoatFile, "name">) => !isReferralFile(f) && /report|consult|eval|visit|follow[\s_-]?up|f\/u|note/i.test(f.name);
 
+/**
+ * "Has Rudy been scheduled for pain management yet", "is she referred to ortho", "did he go to PM":
+ * a yes/no status question about a specialist. Answered from the referral data, never a booking.
+ */
+export function isSpecialistStatusQuestion(q: string): boolean {
+  const t = (q ?? "").trim().toLowerCase();
+  if (!/^(?:has|have|had|is|was|were|did|does|do|are)\b/.test(t)) return false;
+  if (/\b(?:you|u)\s+(?:book|schedule)\b/.test(t)) return false;
+  const status = /\b(?:schedul\w*|book\w*|referr\w*|sent|set\s+up|seen|see|saw|go|gone|went|visit\w*|appointment|appt|scheduled)\b/.test(t);
+  const subject = SPECIALTIES.some((s) => s.ask.test(t)) || /\b(?:specialist|mri|ct|x-?ray)\b/.test(t);
+  return status && subject;
+}
+
 /** Asking when someone was referred / went to / was seen by a specialist. */
 export function isReferralWhenQuestion(q: string): boolean {
   const t = q.toLowerCase();
+  if (isSpecialistStatusQuestion(q)) return true;
   const when = /\b(when|what\s+date|which\s+date|date)\b/.test(t);
-  const refer = /\brefer\w*/.test(t);
+  const refer = /\b(?:refer\w*)/.test(t);
   const went = /\b(go|goes|went|gone|seen|see|saw|visit\w*|consult\w*|appointment|appt)\b/.test(t);
   return when && (refer || went);
 }
@@ -327,4 +341,16 @@ export function referralFactLines(f: ReferralFacts): string[] {
     f.referredOn ? `Referred on ${f.referredOn}${f.referralFile ? ` (from ${f.referralFile.name})` : " (Specialist box)"}.` : "Referral date not found.",
     f.seenOn ? `Seen on ${f.seenOn}${f.visitFile ? ` (from ${f.visitFile.name})` : " (Specialist box)"}.` : f.scheduledFor ? `Scheduled for ${f.scheduledFor}.` : "Visit date not found.",
   ];
+}
+
+/** Yes/no answer for a specialist status question, from the referral facts (or "none found"). */
+export function specialistStatusSentence(f: ReferralFacts | null, patient: string, asked: string): string {
+  const who = firstName(patient);
+  const label = asked || "the specialist";
+  if (!f) return `No ${label} referral or appointment found for ${who}. I only read what's in the Specialist panel and the files.`;
+  const to = [f.specialty || label, f.doctor ? `(${f.doctor})` : ""].filter(Boolean).join(" ");
+  if (f.seenOn) return `Yes — ${who} was seen by ${to} on ${f.seenOn}.`;
+  if (f.scheduledFor) return `Yes — ${who} is scheduled with ${to} for ${f.scheduledFor}.`;
+  if (f.referredOn) return `Not scheduled yet. ${who} was referred to ${to} on ${f.referredOn}, but I found no appointment date.`;
+  return `No ${label} referral or appointment found for ${who}.`;
 }

@@ -601,6 +601,14 @@ export function GlobalGoatPopup({
 
   /** "book kara tmrw at 3": a confirm card; nothing is saved until Confirm. */
   const startBooking = (question: string, patient: PatientRecord) => {
+    try {
+      startBookingInner(question, patient);
+    } catch (err) {
+      console.error(err);
+      push({ role: "goat", text: `I couldn't set up that booking for ${displayName(patient.fullName)}. Nothing was booked. Open New Appointment to book it.`, practice: true, patientName: displayName(patient.fullName), formLaunch: { kind: "newAppointment", label: "Open New Appointment", patientId: patient.id } });
+    }
+  };
+  const startBookingInner = (question: string, patient: PatientRecord) => {
     const data = practiceData();
     const settings = scheduleSettings() ?? loadScheduleSettings();
     const step = planBooking({ question, patient: { id: patient.id, fullName: patient.fullName }, todayIso: data.today, appointments: data.appointments, settings, types: [...new Set(data.appointments.map((a) => a.appointmentType).filter(Boolean))] });
