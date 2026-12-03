@@ -59,6 +59,11 @@ assert.match(css, /\.callout/, "shared callout class exists");
 assert.match(css, /\.bg-amber-50[\s\S]{0,400}var\(--bg-panel\)/, "amber-50 fill follows the surface");
 assert.match(css, /\.bg-yellow-50/, "yellow-50 fill is themed");
 assert.match(css, /\.bg-\\\[\\#fef9e7\\\]/, "cream #fef9e7 fill is themed");
+assert.match(css, /\.bg-red-50[\s\S]{0,500}var\(--bg-panel\)/, "red-50 fill follows the surface");
+assert.match(css, /\.bg-green-50[\s\S]{0,400}var\(--bg-panel\)/, "green-50 fill follows the surface");
+assert.match(css, /\.bg-emerald-50/, "emerald-50 fill is themed");
+assert.match(css, /\.bg-\\\[\\#fdf4f3\\\]/, "slot-conflict #fdf4f3 fill is themed");
+assert.match(css, /\.bg-\\\[\\#e9f7ee\\\]/, "paid-panel #e9f7ee fill is themed");
 const checklist = readFileSync(new URL("../../src/components/reminder-setup-checklist.tsx", import.meta.url), "utf8");
 assert.equal(/bg-(?:amber|yellow)-50|bg-white|bg-\[#fef9e7\]/.test(checklist), false, "setup steps use theme fills only (no cream REQUIRED box)");
 
