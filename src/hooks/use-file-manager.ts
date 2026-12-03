@@ -25,6 +25,7 @@ import {
   saveFileManagerState,
   syncPatientFolders,
 } from "@/lib/file-manager";
+import { ensureMainFolder } from "@/lib/patient-main-folder";
 import {
   uploadFileToStorage,
   deleteFilesFromStorage,
@@ -166,6 +167,19 @@ export function useFileManager(patients: PatientRecord[], caseStatuses: CaseStat
         // Soft-delete — no storage paths to delete
         saveFileManagerState(result.state);
         return result.state;
+      });
+    },
+    [],
+  );
+
+  /** Create a person's folder (the Main folder) the first time a file goes into it. */
+  const ensurePersonFolder = useCallback(
+    (person: { fullName: string; dob?: string }, caseIds: readonly string[]) => {
+      setState((current) => {
+        const ensured = ensureMainFolder(current, person, caseIds);
+        if (ensured.state === current) return current;
+        saveFileManagerState(ensured.state);
+        return ensured.state;
       });
     },
     [],
@@ -366,6 +380,7 @@ export function useFileManager(patients: PatientRecord[], caseStatuses: CaseStat
     updateFolderName,
     deleteUserFolder,
     uploadFile,
+    ensurePersonFolder,
     renameFile,
     deleteFile,
     moveFile,

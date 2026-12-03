@@ -7,6 +7,7 @@ import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFileManager } from "@/hooks/use-file-manager";
+import { groupPersonFoldersForDisplay, isPersonFolderId, personFolderIndex } from "@/lib/person-folder-view";
 import { getFormalTitle } from "@/lib/honorifics";
 import {
   type FileFolder,
@@ -109,11 +110,12 @@ export default function MyFilesPage() {
   const patients = patientRecords;
   const [caseStatuses] = useState(() => loadCaseStatuses());
   const {
-    state,
+    state: storedState,
     createFolder,
     updateFolderName,
     deleteUserFolder,
     uploadFile,
+    ensurePersonFolder,
     renameFile,
     deleteFile,
     moveFile,
@@ -125,6 +127,10 @@ export default function MyFilesPage() {
     deletedFiles,
     deletedFolders,
   } = useFileManager(patients, caseStatuses);
+  // Display only: people with several cases get one person folder. The stored
+  // folders and files are untouched; the move picker below still uses storedState.
+  const state = useMemo(() => groupPersonFoldersForDisplay(storedState, patients), [storedState, patients]);
+  const personIndex = useMemo(() => personFolderIndex(patients), [patients]);
 
   // "Move to..." picker state. When a file/folder's Move button is
   // clicked we capture which item is being moved (and its kind so
@@ -282,6 +288,10 @@ export default function MyFilesPage() {
     setUploadError("");
     let successCount = 0;
     let lastError = "";
+
+    // A person folder is created the first time a file goes into it.
+    const person = isPersonFolderId(currentFolderId) ? personIndex.get(currentFolderId) : undefined;
+    if (person) ensurePersonFolder({ fullName: person.fullName, dob: person.dob }, person.caseIds);
 
     for (const file of Array.from(files)) {
       const result = await uploadFile(currentFolderId, file);
@@ -1498,7 +1508,7 @@ export default function MyFilesPage() {
           (the folder itself + its descendants if we're moving a
           folder). Click a row to move there. */}
       {moveTarget && (() => {
-        const allFolders = state.folders.filter((f) => !f.deleted);
+        const allFolders = storedState.folders.filter((f) => !f.deleted);
         const invalidIds = new Set<string>();
         if (moveTarget.kind === "folder") {
           invalidIds.add(moveTarget.id);
