@@ -2,22 +2,15 @@
 
 import { getSupabaseBrowserClient, getSessionUser } from "@/lib/supabase-browser";
 import { forgetGoatText, goatSidecarPath, readUploadedFile } from "@/lib/goat-files";
-import { patientIdForFolder, splitCaseNumberPrefix, withCaseNumberPrefix, withPersonNamePrefix } from "@/lib/file-naming";
+import { patientIdForFolder, splitCaseNumberPrefix, withCaseNumberPrefix } from "@/lib/file-naming";
 import { loadFileManagerState } from "@/lib/file-manager";
-import { isMainFolder } from "@/lib/patient-main-folder";
 import { getPatientById } from "@/lib/mock-data";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 
 /** "<CASE#> <Last>, <First> <name>" for a file going into a patient's folder (or its subfolders). */
 export function caseNamedUpload(folderId: string, name: string): string {
   try {
-    const folders = loadFileManagerState().folders;
-    const folder = folders.find((item) => item.id === folderId);
-    if (folder && isMainFolder(folder)) {
-      const fromName = folder.name.replace(/^Main\s+[\u2014\u2013-]\s+/, "");
-      return withPersonNamePrefix(name, fromName);
-    }
-    const pid = patientIdForFolder(folders, folderId);
+    const pid = patientIdForFolder(loadFileManagerState().folders, folderId);
     const patient = pid ? getPatientById(pid) : null;
     if (!patient) return name;
     return withCaseNumberPrefix(name, caseNumberOf(patient), patient.fullName);
@@ -29,10 +22,7 @@ export function caseNamedUpload(folderId: string, name: string): string {
 /** The locked "<CASE#> <Last>, <First>" part of a patient file's name, if it has one. */
 export function caseNamePrefixFor(folderId: string, name: string): { prefix: string; label: string } | null {
   try {
-    const folders = loadFileManagerState().folders;
-    const folder = folders.find((item) => item.id === folderId);
-    if (folder && isMainFolder(folder)) return null;
-    const pid = patientIdForFolder(folders, folderId);
+    const pid = patientIdForFolder(loadFileManagerState().folders, folderId);
     const patient = pid ? getPatientById(pid) : null;
     if (!patient) return null;
     return splitCaseNumberPrefix(name, caseNumberOf(patient), patient.fullName);

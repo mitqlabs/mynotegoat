@@ -18,16 +18,6 @@ import {
 } from "@/lib/file-manager";
 import { formatFileSize, uploadFileToStorage } from "@/lib/file-storage";
 import { fileShowChoices } from "@/lib/patient-folders";
-import {
-  MAIN_DEST_ID,
-  caseFolderId,
-  defaultUploadDest,
-  destIdForFile,
-  ensureMainFolder,
-  findMainFolder,
-  isMainFolder,
-  personFileKey,
-} from "@/lib/patient-main-folder";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
@@ -40,18 +30,21 @@ type CaseGroup = {
   id: string;
   label: string;
   kind?: "pi" | "cash";
-  /** ISO day. Used to list cases newest first. */
+  /** ISO day. The newest one is the default and receives uploads while All is selected. */
   sortAt?: string;
 };
 
-type PersonInfo = { fullName: string; dob?: string };
+function latestCaseId(cases: CaseGroup[]): string {
+  const ranked = [...cases].sort((a, b) => (b.sortAt || "").localeCompare(a.sortAt || "") || b.id.localeCompare(a.id));
+  return ranked[0]?.id ?? "";
+}
 
 const FILES_KEY = "casemate.files.v1";
 const FILE_ACCEPT = "image/*,application/pdf,.doc,.docx,.xls,.xlsx,.csv,.txt";
 
 function systemFolder(state: FileManagerState, caseId: string): FileFolder | null {
   return (
-    state.folders.find((folder) => folder.patientId === caseId && folder.isSystemFolder && !folder.deleted && !isMainFolder(folder)) ?? null
+    state.folders.find((folder) => folder.patientId === caseId && folder.isSystemFolder && !folder.deleted) ?? null
   );
 }
 
@@ -84,26 +77,14 @@ function childFolders(state: FileManagerState, parentId: string): { id: string; 
  * storage path as uploading on that case. Rename, email, share, and delete
  * use the same actions as the Patient Files table on the case page.
  */
-export function PatientFolderFiles({ cases, person }: { cases: CaseGroup[]; person?: PersonInfo }) {
+export function PatientFolderFiles({ cases }: { cases: CaseGroup[] }) {
   const [state, setState] = useState<FileManagerState>({ folders: [], files: [] });
   const [filter, setFilter] = useState("all");
-  const [uploadDest, setUploadDest] = useState(MAIN_DEST_ID);
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [message, setMessage] = useState("");
-  const caseIds = useMemo(() => cases.map((item) => item.id), [cases]);
-  const newestCaseIds = useMemo(
-    () => [...cases].sort((a, b) => (b.sortAt || "").localeCompare(a.sortAt || "") || b.id.localeCompare(a.id)).map((item) => item.id),
-    [cases],
-  );
-  const destOptions = useMemo(() => fileShowChoices(cases).filter((item) => item.id !== "all"), [cases]);
-  const moveTargets = destOptions;
-  const fileActions = usePatientFileActions({
-    person,
-    caseIds,
-    onStateChange: setState,
-  });
+  const fileActions = usePatientFileActions({ onStateChange: setState });
 
   useEffect(() => {
     const reload = () => setState(loadFileManagerState());
@@ -112,38 +93,24 @@ export function PatientFolderFiles({ cases, person }: { cases: CaseGroup[]; pers
   }, []);
 
   useEffect(() => {
-    if (filter !== "all" && filter !== MAIN_DEST_ID && !cases.some((item) => item.id === filter)) {
-      setFilter("all");
-    }
+    if (filter !== "all" && !cases.some((item) => item.id === filter)) setFilter(latestCaseId(cases));
   }, [cases, filter]);
-  useEffect(() => {
-    setUploadDest(defaultUploadDest(filter));
-  }, [filter]);
+  const uploadCaseId = filter === "all" ? latestCaseId(cases) : filter;
   const showOptions = fileShowChoices(cases);
+  const selectedLabel = showOptions.find((item) => item.id === filter)?.label ?? "";
+
   const groups = useMemo(() => {
     const labels = new Map(fileShowChoices(cases).map((item) => [item.id, item.label]));
-    const mainKey = person ? personFileKey(person.fullName, person.dob) : "";
-    const main = mainKey ? findMainFolder(state, mainKey) : null;
-    const mainGroup = {
-      id: MAIN_DEST_ID,
-      label: "Main",
-      sortAt: "",
-      rootFiles: main ? getFilesInFolder(state, main.id) : [],
-      folders: [] as { id: string; name: string; files: FileRecord[] }[],
-    };
-    const caseGroups = [...cases]
-      .sort((a, b) => (b.sortAt || "").localeCompare(a.sortAt || "") || b.id.localeCompare(a.id))
-      .map((item) => {
-        const root = systemFolder(state, item.id);
-        return {
-          ...item,
-          label: labels.get(item.id) ?? item.label,
-          rootFiles: root ? getFilesInFolder(state, root.id) : [],
-          folders: root ? childFolders(state, root.id) : [],
-        };
-      });
-    return [mainGroup, ...caseGroups];
-  }, [cases, person, state]);
+    return cases.map((item) => {
+      const root = systemFolder(state, item.id);
+      return {
+        ...item,
+        label: labels.get(item.id) ?? item.label,
+        rootFiles: root ? getFilesInFolder(state, root.id) : [],
+        folders: root ? childFolders(state, root.id) : [],
+      };
+    });
+  }, [cases, state]);
 
   const ensureFolder = (patientId: string): string | null => {
     const current = loadFileManagerState();
@@ -166,28 +133,14 @@ export function PatientFolderFiles({ cases, person }: { cases: CaseGroup[]; pers
     return folder.id;
   };
 
-  const resolveUploadFolder = (): string | null => {
-    if (uploadDest === MAIN_DEST_ID) {
-      if (!person?.fullName) return null;
-      const current = loadFileManagerState();
-      const ensured = ensureMainFolder(current, person, newestCaseIds);
-      if (ensured.state !== current) {
-        saveFileManagerState(ensured.state);
-        setState(ensured.state);
-      }
-      return ensured.folderId;
-    }
-    return ensureFolder(uploadDest) ?? caseFolderId(loadFileManagerState(), uploadDest);
-  };
-
   const uploadFiles = async (list: FileList | File[] | null) => {
     const files = list ? Array.from(list) : [];
-    if (files.length === 0) return;
+    if (!uploadCaseId || files.length === 0) return;
     setUploading(true);
     setMessage("");
-    const folderId = resolveUploadFolder();
+    const folderId = ensureFolder(uploadCaseId);
     if (!folderId) {
-      setMessage("That folder is not ready yet.");
+      setMessage("That case has no file folder yet.");
       setUploading(false);
       return;
     }
@@ -258,28 +211,19 @@ export function PatientFolderFiles({ cases, person }: { cases: CaseGroup[]; pers
         </select>
       </label>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button className="btn btn-primary btn-sm" disabled={uploading} onClick={pickFiles} type="button">
+        <button className="btn btn-primary btn-sm" disabled={uploading || !uploadCaseId} onClick={pickFiles} type="button">
           {uploading ? "Uploading..." : "Upload"}
         </button>
-        <button className="btn btn-secondary btn-sm" disabled={uploading} onClick={() => setScannerOpen(true)} type="button">
+        <button className="btn btn-secondary btn-sm" disabled={uploading || !uploadCaseId} onClick={() => setScannerOpen(true)} type="button">
           Scan
         </button>
       </div>
-      <p className={`mt-2 flex items-center justify-center gap-2 rounded-xl border-2 border-dashed px-2 py-2 text-center text-xs ${dragOver ? "border-[var(--brand-primary)] text-[var(--brand-primary)]" : "border-[var(--line-soft)] text-[var(--text-muted)]"}`}>
-        <span>{dragOver ? "Drop files here" : "Upload to"}</span>
-        <select
-          className="rounded-lg border border-[var(--line-soft)] bg-[var(--field-bg)] px-2 py-1 text-xs text-[var(--text-main)]"
-          data-testid="patient-files-upload-to"
-          onChange={(event) => setUploadDest(event.target.value)}
-          onClick={(event) => event.stopPropagation()}
-          value={uploadDest}
-        >
-          {destOptions.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </select>
+      <p className={`mt-2 rounded-xl border-2 border-dashed px-2 py-2 text-center text-xs ${dragOver ? "border-[var(--brand-primary)] text-[var(--brand-primary)]" : "border-[var(--line-soft)] text-[var(--text-muted)]"}`}>
+        {dragOver
+          ? "Drop files here to upload"
+          : filter === "all"
+            ? "Drop files to upload into the latest record."
+            : `Drop files to upload into ${selectedLabel || "the selected record"}.`}
       </p>
       {message && <p className="mt-1 text-xs font-semibold text-[#b43b34]">{message}</p>}
       {fileActions.emailToast && (
@@ -294,14 +238,14 @@ export function PatientFolderFiles({ cases, person }: { cases: CaseGroup[]; pers
             {group.rootFiles.length === 0 && group.folders.length === 0 && (
               <p className="py-1 text-[var(--text-muted)]">No files.</p>
             )}
-            <FileList actions={fileActions} caseIds={caseIds} files={group.rootFiles} moveTargets={moveTargets} state={state} />
+            <FileList actions={fileActions} files={group.rootFiles} />
             {group.folders.map((folder) => (
               <div className="pl-2" key={folder.id}>
                 <p className="pt-1 text-xs font-semibold">{folder.name}</p>
                 {folder.files.length === 0 ? (
                   <p className="py-1 text-[var(--text-muted)]">No files.</p>
                 ) : (
-                  <FileList actions={fileActions} caseIds={caseIds} files={folder.files} moveTargets={moveTargets} state={state} />
+                  <FileList actions={fileActions} files={folder.files} />
                 )}
               </div>
             ))}
@@ -322,15 +266,9 @@ export function PatientFolderFiles({ cases, person }: { cases: CaseGroup[]; pers
 function FileList({
   files,
   actions,
-  moveTargets,
-  state,
-  caseIds,
 }: {
   files: FileRecord[];
   actions: ReturnType<typeof usePatientFileActions>;
-  moveTargets: { id: string; label: string }[];
-  state: FileManagerState;
-  caseIds: readonly string[];
 }) {
   if (files.length === 0) return null;
   return (
@@ -354,14 +292,11 @@ function FileList({
           <span className="inline-flex shrink-0">
             <PatientFileActionButtons
               canShare={actions.canShare}
-              currentMoveId={destIdForFile(state, file, caseIds)}
               emailing={actions.emailingFileId === file.id}
               file={file}
-              moveTargets={moveTargets}
               onDelete={actions.handlePatientFileDelete}
               onDownload={actions.downloadPatientFile}
               onEmail={actions.handleEmailPatientFile}
-              onMove={actions.handleMovePatientFile}
               onPreview={actions.handlePatientFilePreview}
               onRename={actions.startRenameFile}
               onShare={actions.handleSharePatientFile}

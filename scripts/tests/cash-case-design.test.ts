@@ -24,8 +24,8 @@ const shows = fileShowChoices([
   { id: "p1", label: "090126NGLE", kind: "pi" },
   { id: "p2", label: "010125NGLE", kind: "pi" },
 ]);
-assert.deepEqual(shows.map((item) => item.label), ["All", "Main", "Cash", "090126NGLE", "010125NGLE"]);
-assert.equal(shows[2].id, "c1");
+assert.deepEqual(shows.map((item) => item.label), ["All", "Cash", "090126NGLE", "010125NGLE"]);
+assert.equal(shows[1].id, "c1");
 
 const cash = createPatientRecord({
   lastName: "Preview",
