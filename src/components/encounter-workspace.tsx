@@ -36,6 +36,7 @@ import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import { mergePatientCloudNotes } from "@/lib/encounter-merge";
 import { encounterDisplayType } from "@/lib/encounter-link";
+import { findAdjacentAppointment, listNavigableAppointments } from "@/lib/adjacent-encounter";
 import { draftKeyFor } from "@/lib/draft-recovery";
 import { normalizeEditorBlocks } from "@/lib/soap-html-normalize";
 import {
@@ -2946,73 +2947,69 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     );
   };
 
-  // Jump to the patient's NEXT non-cancelled appointment after the current
-  // encounter (chronological). Opens its encounter if one exists, otherwise
-  // starts one — so the user can tap through visits without hunting the
-  // "+ Enc." row in the appointments list.
-  const handleGoToNextEncounter = () => {
+  // Jump to the patient's previous or next non-cancelled appointment
+  // (same chronological list for both directions). Opens its encounter
+  // if one exists, otherwise starts one — so the user can tap through
+  // visits without hunting the "+ Enc." row in the appointments list.
+  const previousAppointment = selectedEncounter
+    ? findAdjacentAppointment(allPatientAppointments, selectedEncounter, "prev", toUsDate)
+    : null;
+  const nextAppointment = selectedEncounter
+    ? findAdjacentAppointment(allPatientAppointments, selectedEncounter, "next", toUsDate)
+    : null;
+  const handleGoToAdjacentEncounter = (direction: "next" | "prev") => {
     if (!selectedEncounter) return;
-    const usToIso = (us: string) => {
-      const m = us.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-      return m ? `${m[3]}-${m[1]}-${m[2]}` : "";
-    };
-    const list = allPatientAppointments
-      .filter((a) => a.status !== "Canceled" && a.status !== "No Show")
-      .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
-    if (!list.length) {
-      setMessage("No appointments found for this patient.");
-      return;
-    }
-    // Locate the current encounter's appointment (by date + type, else date).
-    let idx = list.findIndex(
-      (a) =>
-        toUsDate(a.date) === selectedEncounter.encounterDate &&
-        a.appointmentType.toLowerCase() === selectedEncounter.appointmentType.toLowerCase(),
+    const target = findAdjacentAppointment(
+      allPatientAppointments,
+      selectedEncounter,
+      direction,
+      toUsDate,
     );
-    if (idx === -1) {
-      idx = list.findIndex((a) => toUsDate(a.date) === selectedEncounter.encounterDate);
-    }
-    const currentIso = usToIso(selectedEncounter.encounterDate);
-    const next =
-      idx >= 0 ? list[idx + 1] ?? null : list.find((a) => a.date > currentIso) ?? null;
-    if (!next) {
-      setMessage("No later appointment for this patient.");
+    if (!target) {
+      const navigable = listNavigableAppointments(allPatientAppointments);
+      setMessage(
+        navigable.length === 0
+          ? "No appointments found for this patient."
+          : direction === "next"
+            ? "No later appointment for this patient."
+            : "No earlier appointment for this patient.",
+      );
       return;
     }
-    const dateUs = toUsDate(next.date);
+    const dateUs = toUsDate(target.date);
     // Open an existing encounter for that appointment if there is one.
     const existing =
       encountersByNewest.find(
         (e) =>
-          e.patientId === next.patientId &&
+          e.patientId === target.patientId &&
           e.encounterDate === dateUs &&
-          e.appointmentType.toLowerCase() === next.appointmentType.toLowerCase(),
+          e.appointmentType.toLowerCase() === target.appointmentType.toLowerCase(),
       ) ??
       encountersByNewest.find(
-        (e) => e.patientId === next.patientId && e.encounterDate === dateUs,
+        (e) => e.patientId === target.patientId && e.encounterDate === dateUs,
       );
     if (existing) {
       // Heal the durable link if this encounter never got an appointmentId
       // (e.g. an older encounter), so it can't orphan into "Encounter Only".
       if (!existing.appointmentId) {
-        updateEncounter(existing.id, { appointmentId: next.id });
+        updateEncounter(existing.id, { appointmentId: target.id });
       }
       setSelectedEncounterId(existing.id);
-      setMessage(`Opened ${dateUs} — ${next.appointmentType || "visit"}.`);
+      setMessage(`Opened ${dateUs} — ${target.appointmentType || "visit"}.`);
       return;
     }
     const newId = createEncounter({
-      patientId: next.patientId,
-      patientName: next.patientName,
+      patientId: target.patientId,
+      patientName: target.patientName,
       provider: officeSettings.doctorName || "Provider",
-      appointmentType: next.appointmentType || "Follow-Up",
+      appointmentType: target.appointmentType || "Follow-Up",
       encounterDate: dateUs,
       // Durable link to the appointment so date/type edits never orphan it.
-      appointmentId: next.id,
+      appointmentId: target.id,
     });
     if (newId) {
       setSelectedEncounterId(newId);
-      setMessage(`Started ${dateUs} — ${next.appointmentType || "visit"}.`);
+      setMessage(`Started ${dateUs} — ${target.appointmentType || "visit"}.`);
     }
   };
 
@@ -3890,9 +3887,27 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                       </button>
                     )}
                     <button
-                      className="rounded-lg border border-[var(--brand-primary)] bg-[color-mix(in_srgb,var(--brand-primary)_8%,transparent)] px-2 py-1 text-[11px] font-semibold text-[var(--brand-primary)] transition-all active:scale-[0.97]"
-                      onClick={handleGoToNextEncounter}
-                      title={`Open the next non-cancelled appointment for ${selectedEncounter.patientName} (starts it if needed)`}
+                      className="rounded-lg border border-[var(--brand-primary)] bg-[color-mix(in_srgb,var(--brand-primary)_8%,transparent)] px-2 py-1 text-[11px] font-semibold text-[var(--brand-primary)] transition-all active:scale-[0.97] disabled:opacity-40"
+                      disabled={!previousAppointment}
+                      onClick={() => handleGoToAdjacentEncounter("prev")}
+                      title={
+                        previousAppointment
+                          ? `Open the previous non-cancelled appointment for ${selectedEncounter.patientName} (starts it if needed)`
+                          : "No earlier appointment for this patient."
+                      }
+                      type="button"
+                    >
+                      ← Prev Enc.
+                    </button>
+                    <button
+                      className="rounded-lg border border-[var(--brand-primary)] bg-[color-mix(in_srgb,var(--brand-primary)_8%,transparent)] px-2 py-1 text-[11px] font-semibold text-[var(--brand-primary)] transition-all active:scale-[0.97] disabled:opacity-40"
+                      disabled={!nextAppointment}
+                      onClick={() => handleGoToAdjacentEncounter("next")}
+                      title={
+                        nextAppointment
+                          ? `Open the next non-cancelled appointment for ${selectedEncounter.patientName} (starts it if needed)`
+                          : "No later appointment for this patient."
+                      }
                       type="button"
                     >
                       Next Enc. →
