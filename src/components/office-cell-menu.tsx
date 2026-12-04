@@ -7,8 +7,22 @@ import { officeCellLabel, officeMenuChoices, officePatch } from "@/lib/office-as
 
 type Loc = { id: string; name?: string; nickname?: string };
 
+function Chevron() {
+  return (
+    <svg aria-hidden="true" className="h-3 w-3 shrink-0 text-[var(--text-muted)]" fill="none" viewBox="0 0 12 12">
+      <path
+        d="M2.5 4.25 6 7.75 9.5 4.25"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.25"
+      />
+    </svg>
+  );
+}
+
 /**
- * Patients list office cell: the gray office pill, clickable to pick an office.
+ * Patients and Case list office cell: a slim outlined dropdown to pick an office.
  * Saves right away through the normal patient save path (local record +
  * patients-table dual-write, then a forced sync) and shows Saving/Saved/Failed.
  */
@@ -69,26 +83,31 @@ export function OfficeCellMenu({
     }
   };
 
-  // Fixed width so every row's pill starts at the same x and has the same size;
-// long office names truncate with an ellipsis (full name in the tooltip).
-const pill = `inline-flex w-[8.5rem] max-w-full shrink-0 items-center justify-between gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-    assigned ? "bg-[var(--bg-soft)] text-[var(--text-main)]" : "bg-[var(--bg-soft)] text-[var(--text-muted)]"
+  // Fixed width so every row's control starts at the same x and has the same size;
+  // long office names truncate with an ellipsis (full name in the tooltip).
+  const trigger = `inline-flex h-6 w-[8.5rem] max-w-full shrink-0 items-center justify-between gap-1 rounded-md border border-[var(--line-soft)] bg-transparent px-1.5 text-sm font-normal leading-none ${
+    assigned ? "text-[var(--text-main)]" : "text-[var(--text-muted)]"
   }`;
 
-  if (readOnly) return <span className={pill} title={label}><span className="min-w-0 truncate">{label}</span></span>;
+  if (readOnly)
+    return (
+      <span className={trigger} title={label}>
+        <span className="min-w-0 truncate">{label}</span>
+      </span>
+    );
 
   return (
     <span className="relative inline-flex shrink-0 items-center" ref={boxRef}>
       <button
         aria-expanded={open}
         aria-haspopup="menu"
-        className={`${pill} hover:ring-1 hover:ring-[var(--brand-primary)]`}
+        className={`${trigger} hover:border-[color-mix(in_srgb,var(--text-muted)_50%,var(--line-soft))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--brand-primary)]`}
         onClick={() => setOpen((o) => !o)}
         title={`${label} — choose this patient's office`}
         type="button"
       >
         <span className="min-w-0 truncate">{label}</span>
-        <span aria-hidden="true">▾</span>
+        <Chevron />
       </button>
       {state === "error" && (
         <span
@@ -100,7 +119,7 @@ const pill = `inline-flex w-[8.5rem] max-w-full shrink-0 items-center justify-be
       )}
       {open && (
         <span
-          className="absolute left-0 top-full z-30 mt-1 grid w-max min-w-[12rem] rounded-xl border border-[var(--line-soft)] bg-white py-1 shadow-lg"
+          className="absolute left-0 top-full z-30 mt-1 grid w-max min-w-[12rem] rounded-md border border-[var(--line-soft)] bg-[var(--bg-panel)] py-1 shadow-lg"
           role="menu"
         >
           {officeMenuChoices(locations).map((c) => (
