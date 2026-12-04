@@ -202,7 +202,7 @@ export function goatContextFromRecords(input: {
     billing:
       isHidden("additionalDetails") || isHidden("billingFigures")
         ? null
-        : { ...input.billing, rbSent: usDate(m.rbSent) },
+        : { ...input.billing, rbSent: usDate(m.rbSent), redReqSigned: usDate(m.redReqSigned) },
   };
 }
 

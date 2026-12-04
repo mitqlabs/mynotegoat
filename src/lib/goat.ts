@@ -143,7 +143,7 @@ export interface GoatContext {
   diagnoses: Array<{ code: string; description: string }> | null;
   /** discharge: MM/DD/YYYY as the Discharge box shows it (saved, or from the Discharge visit). */
   details: { discharge: string; dischargeInfo?: DischargeInfo } | null;
-  billing: { billed: string; paid: string; paidDate: string; rbSent: string } | null;
+  billing: { billed: string; paid: string; paidDate: string; rbSent: string; redReqSigned?: string } | null;
   /** The office's words & synonym groups (Settings → G.O.A.T.). */
   termGroups?: GoatTermGroup[];
   /** Referred specialists + Specialist contacts, for "PM" → the doctor. */
@@ -775,6 +775,7 @@ function billingAnswer(ctx: GoatContext): GoatAnswer {
     lines.unshift(`Balance: ${bal.toLocaleString("en-US", { style: "currency", currency: "USD" })}.`);
   }
   if (dayStamp(b.rbSent) !== null) lines.push(`R&B sent: ${shown(b.rbSent)}.`);
+  if (dayStamp(b.redReqSigned ?? "") !== null) lines.push(`RedReq signed: ${shown(b.redReqSigned ?? "")}.`);
   return { title: "Billing", lines, source: "Additional Details", section: "details" };
 }
 

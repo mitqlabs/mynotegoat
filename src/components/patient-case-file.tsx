@@ -1718,6 +1718,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const [dischargeDate, setDischargeDate] = useState(toUsDate(patient.matrix?.discharge ?? ""));
   const [rbSentDate, setRbSentDate] = useState(toUsDate(patient.matrix?.rbSent ?? ""));
+  const [redReqSignedDate, setRedReqSignedDate] = useState(toUsDate(patient.matrix?.redReqSigned ?? ""));
   const [billedAmount, setBilledAmount] = useState(() => {
     if (patientBillingRecord) {
       return patientBillingRecord.billedAmount.toString();
@@ -2631,7 +2632,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       billing:
         isHidden("additionalDetails") || isHidden("billingFigures")
           ? null
-          : { billed: billedAmount, paid: paidAmount, paidDate, rbSent: rbSentDate },
+          : { billed: billedAmount, paid: paidAmount, paidDate, rbSent: rbSentDate, redReqSigned: redReqSignedDate },
       termGroups: goatTermGroups,
       people: goatPeople(
         specialistReferrals.map((r) => ({ name: r.specialist, sentDate: r.sentDate })),
@@ -2646,7 +2647,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     caseStatus, lienStatus, reviewStatus, isCashPatient, dateOfLoss, additionalDois, patient.dateOfLoss, effectiveInitialExam, priorCare, xrayFindings,
     mriCtFindings, specialistRecommendations, xrayReferrals, mriReferrals, specialistReferrals, patientNotes,
     patientAppointmentRecords, patientEncounterRecords, patientDiagnoses, effectiveDischargeDate, dischargeInfo, billedAmount,
-    paidAmount, paidDate, rbSentDate,
+    paidAmount, paidDate, rbSentDate, redReqSignedDate,
   ]);
 
   // G.O.A.T. "Suggested from MRI" for the Diagnosis Codes box. Built from the
@@ -3792,6 +3793,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       additional: {
         dischargeDate: reportDischargeDate,
         rbSentDate,
+        redReqSignedDate,
         paidDate,
         billedAmount: currentBillTotal.toFixed(2),
         paidAmount,
@@ -4823,6 +4825,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         notes: patientNotes.trim(),
         discharge: toIsoDateFromUsDate(dischargeDate),
         rbSent: toIsoDateFromUsDate(rbSentDate),
+        redReqSigned: toIsoDateFromUsDate(redReqSignedDate),
         billed: currentBillTotal.toString(),
         paidAmount: paidAmount || "0",
         paidDate: toIsoDateFromUsDate(paidDate),
@@ -4863,6 +4866,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         matrix: {
           discharge: rec.matrix?.discharge ?? "",
           rbSent: rec.matrix?.rbSent ?? "",
+          redReqSigned: rec.matrix?.redReqSigned ?? "",
           review: normalizeReviewStatus(rec.matrix?.review),
           additionalDois: serializeAdditionalDois(parseAdditionalDois(rec.matrix?.additionalDois)),
         },
@@ -4875,6 +4879,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         else if (k === "attorney") setAttorney(v);
         else if (k === "matrix.discharge") setDischargeDate(toUsDate(v ?? ""));
         else if (k === "matrix.rbSent") setRbSentDate(toUsDate(v ?? ""));
+        else if (k === "matrix.redReqSigned") setRedReqSignedDate(toUsDate(v ?? ""));
         else if (k === "matrix.review") setReviewStatus(v);
         else if (k === "matrix.additionalDois") setAdditionalDois(parseAdditionalDois(v));
         base[k] = incoming[k];
@@ -5138,6 +5143,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   };
 
   const rbSentDateValue = parseUsDate(rbSentDate);
+  const redReqSignedDateValue = parseUsDate(redReqSignedDate);
   const paidDateValue = parseUsDate(paidDate);
 
   // Same span calculation the Patients list uses (lib/discharge-date).
@@ -5145,6 +5151,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const dischargeToRb = formatMonthDaySpan(monthDaySpan(effectiveDischargeDate, rbSentDate));
   const rbToPaid = formatMonthDayDiff(
     rbSentDateValue && paidDateValue ? getMonthDayDiff(rbSentDateValue, paidDateValue) : null,
+  );
+  const redReqSignedToPaid = formatMonthDayDiff(
+    redReqSignedDateValue && paidDateValue ? getMonthDayDiff(redReqSignedDateValue, paidDateValue) : null,
   );
   const billedAmountValue = currentBillTotal;
   const paidAmountValue = Number.parseFloat(paidAmount);
@@ -7853,7 +7862,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </div>
           ) : (
           <>
-            <div className="mt-4 grid items-start gap-3 sm:grid-cols-2">
+            <div className="mt-4 grid items-start gap-3 sm:grid-cols-2" data-testid="additional-details-fields">
+              <div className="grid gap-3">
               <div className="grid gap-1">
                 <label className="grid gap-1">
                   <span className="text-sm font-semibold text-[var(--text-muted)]">Discharge</span>
@@ -7906,23 +7916,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </span>
                 )}
               </div>
-              <label className="grid gap-1">
-                <span className="text-sm font-semibold text-[var(--text-muted)]">R&B Sent</span>
-                <input
-                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
-                  inputMode="numeric"
-                  maxLength={10}
-                  onChange={(event) => setRbSentDate(formatUsDateInput(event.target.value))}
-                  placeholder="MM/DD/YYYY"
-                  value={rbSentDate}
-                />
-              </label>
-              {/* The money: billed, paid date, paid amount. Hidden from
-                  anyone whose role doesn't include the billing figures
-                  (Settings → Team, patient-page sections) — an inline
-                  style, like the panels, so Tailwind still extracts the
-                  grid classes. */}
-              <div className="contents" style={hiddenStyle("billingFigures")}>
+              {/* The money: billed and paid amount. Hidden from anyone whose
+                  role doesn't include the billing figures (Settings → Team,
+                  patient-page sections) — an inline style, like the panels,
+                  so Tailwind still extracts the grid classes. */}
+              <div className="grid gap-3" style={hiddenStyle("billingFigures")}>
               <label className="grid gap-1">
                 <span className="text-sm font-semibold text-[var(--text-muted)]">
                   $ Billed
@@ -7941,17 +7939,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 />
               </label>
               <label className="grid gap-1">
-                <span className="text-sm font-semibold text-[var(--text-muted)]">Paid Date</span>
-                <input
-                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
-                  inputMode="numeric"
-                  maxLength={10}
-                  onChange={(event) => setPaidDate(formatUsDateInput(event.target.value))}
-                  placeholder="MM/DD/YYYY"
-                  value={paidDate}
-                />
-              </label>
-              <label className="grid gap-1">
                 <span className="text-sm font-semibold text-[var(--text-muted)]">$ Paid Amount</span>
                 <input
                   className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 tabular-nums"
@@ -7961,6 +7948,43 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   onFocus={() => setPaidFocused(true)}
                   placeholder="0.00"
                   value={paidFocused ? paidAmount : paidAmount.trim() ? formatUsdCurrency(Number.parseFloat(paidAmount) || 0) : ""}
+                />
+              </label>
+              </div>
+              </div>
+              <div className="grid gap-3">
+              <label className="grid gap-1">
+                <span className="text-sm font-semibold text-[var(--text-muted)]">R&B Sent</span>
+                <input
+                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+                  inputMode="numeric"
+                  maxLength={10}
+                  onChange={(event) => setRbSentDate(formatUsDateInput(event.target.value))}
+                  placeholder="MM/DD/YYYY"
+                  value={rbSentDate}
+                />
+              </label>
+              <label className="grid gap-1">
+                <span className="text-sm font-semibold text-[var(--text-muted)]">RedReq Signed</span>
+                <input
+                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+                  data-testid="redreq-signed"
+                  inputMode="numeric"
+                  maxLength={10}
+                  onChange={(event) => setRedReqSignedDate(formatUsDateInput(event.target.value))}
+                  placeholder="MM/DD/YYYY"
+                  value={redReqSignedDate}
+                />
+              </label>
+              <label className="grid gap-1" style={hiddenStyle("billingFigures")}>
+                <span className="text-sm font-semibold text-[var(--text-muted)]">Paid Date</span>
+                <input
+                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+                  inputMode="numeric"
+                  maxLength={10}
+                  onChange={(event) => setPaidDate(formatUsDateInput(event.target.value))}
+                  placeholder="MM/DD/YYYY"
+                  value={paidDate}
                 />
               </label>
               </div>
@@ -7978,7 +8002,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex flex-col gap-4">
                 <dl className="min-w-0 flex-1 space-y-2 text-sm sm:text-base">
                   <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
@@ -7991,6 +8015,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">R&amp;B To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                    <dt className="font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
+                    <dd className="font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
                   </div>
                   <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">% Paid:</dt>

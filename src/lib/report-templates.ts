@@ -110,6 +110,7 @@ export const narrativeReportAutoFields: NarrativeReportAutoField[] = [
   // is still resolved by report-generator so any pre-existing template
   // that references it keeps rendering (just resolves to "").
   { token: "RB_SENT_DATE", label: "R&B Sent Date" },
+  { token: "REDREQ_SIGNED_DATE", label: "RedReq Signed Date" },
   { token: "PAID_DATE", label: "Paid Date" },
   { token: "REVIEW_STATUS", label: "Review Status" },
   { token: "FIRST_ENCOUNTER_DATE", label: "First Encounter Date" },

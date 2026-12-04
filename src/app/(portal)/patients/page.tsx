@@ -384,11 +384,13 @@ const detailRowsTemplate: DetailRow[] = [
   { label: "Re-Exam 3", key: "reExam3" },
   { label: "Discharge", key: "discharge" },
   { label: "R&B Sent", key: "rbSent" },
+  { label: "RedReq Signed", key: "redReqSigned" },
   { label: "Billed", key: "billed" },
   { label: "Initial To Discharge", key: "initialToDischarge" },
   { label: "Discharge To R&B", key: "dischargeToRb" },
   { label: "Paid Date", key: "paidDate" },
   { label: "R&B To Paid", key: "rbToPaid" },
+  { label: "RedReq Signed To Paid", key: "redReqSignedToPaid" },
   { label: "Paid Amount", key: "paidAmount" },
   { label: "Bill %", key: "billPercent" },
   { label: "Notes", key: "notes" },
@@ -414,6 +416,7 @@ const dateMatrixFields = new Set<PatientMatrixField>([
   "reExam3",
   "discharge",
   "rbSent",
+  "redReqSigned",
   "paidDate",
 ]);
 
@@ -566,6 +569,9 @@ function getDetailValue(patient: PatientRecord, key: DetailRow["key"], discharge
   }
   if (key === "dischargeToRb") {
     return formatMonthDaySpan(monthDaySpan(dischargeIso, patient.matrix?.rbSent ?? ""));
+  }
+  if (key === "redReqSignedToPaid") {
+    return formatMonthDaySpan(monthDaySpan(patient.matrix?.redReqSigned ?? "", patient.matrix?.paidDate ?? ""));
   }
   const value = (key === "initialExam" ? initialExam : patient.matrix?.[key]) || "-";
   if (dateMatrixFields.has(key)) {
