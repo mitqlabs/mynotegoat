@@ -1,3 +1,4 @@
+import { isBodyRegionMacroName } from "@/lib/soap-macro-groups";
 /**
  * Optional office setting: after a New Patient exam, start the next regular
  * visit's Objective with only the sections the office keeps (by default each
@@ -24,12 +25,15 @@ export interface NpObjectiveTrimConfig {
   keep: Record<NpTrimKind, boolean>;
   /** Keep a region's Range of Motion only when it has no Musculature. */
   romOnlyIfNoMusculature: boolean;
+  /** Copy Objective from a New Patient note leaves out the History sections. */
+  copyLeavesOutHistory: boolean;
 }
 
 export const defaultNpObjectiveTrim: NpObjectiveTrimConfig = {
   enabled: false,
   keep: { musculature: true, rom: true, ortho: false, neuro: false, exam: false, vitals: false },
   romOnlyIfNoMusculature: true,
+  copyLeavesOutHistory: true,
 };
 
 export function normalizeNpObjectiveTrim(value: unknown): NpObjectiveTrimConfig {
@@ -43,6 +47,7 @@ export function normalizeNpObjectiveTrim(value: unknown): NpObjectiveTrimConfig 
     enabled: row.enabled === true,
     keep,
     romOnlyIfNoMusculature: row.romOnlyIfNoMusculature !== false,
+    copyLeavesOutHistory: row.copyLeavesOutHistory !== false,
   };
 }
 
@@ -207,4 +212,20 @@ export function trimNpObjective(html: string, config: NpObjectiveTrimConfig): st
     .join("");
   const cleaned = out.replace(/^(\s*<\/[^>]+>)+/, "").trim();
   return stripTags(cleaned) ? cleaned : null;
+}
+
+/**
+ * Copy Objective from a New Patient note: leave out the History sections
+ * (what the SOAP macros' History group inserts) and keep the body-region
+ * Exam sections. Uses the same body-region test as the macro groups: the
+ * copy starts at the first heading that names a body region (Head Exam,
+ * Cervical Exam, ...). Returns null when no such heading is found.
+ */
+export function dropNpHistory(html: string): string | null {
+  if (!html || !html.trim()) return null;
+  const sections = findSections(html);
+  const first = sections.find((s) => isBodyRegionMacroName(s.label));
+  if (!first || first.start === 0) return first ? html : null;
+  const out = html.slice(first.start).replace(/^(\s*<\/[^>]+>)+/, "").trim();
+  return stripTags(out) ? out : null;
 }

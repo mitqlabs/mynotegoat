@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { groupSoapMacros, isBodyRegionMacroName, orderComplaintMacros, soapMacroChipClass, soapNonRegionLabel } from "../../src/lib/soap-macro-groups";
+import { groupSoapMacros, isBodyRegionMacroName, orderComplaintMacros, soapMacroChipClass, soapNonRegionLabel, soapRegionLabel } from "../../src/lib/soap-macro-groups";
 
 const names = [
   "MVC HX",
@@ -34,11 +34,14 @@ const groups = groupSoapMacros(chipMacros);
 assert.deepEqual(groups.map((group) => group.label), ["History", "Body regions"]);
 assert.deepEqual(groupSoapMacros(chipMacros, "Exam").map((group) => group.label), ["Exam", "Body regions"]);
 assert.equal(soapNonRegionLabel("subjective"), "History");
-assert.equal(soapNonRegionLabel("objective"), "Exam");
+assert.equal(soapNonRegionLabel("objective"), "History");
 assert.equal(soapNonRegionLabel("assessment"), "Assessment");
 assert.equal(soapNonRegionLabel("plan"), "Plan");
 assert.equal(soapNonRegionLabel("plan", "Treatments"), "Treatments");
-assert.equal(soapNonRegionLabel("objective", "  "), "Exam");
+assert.equal(soapNonRegionLabel("objective", "  "), "History");
+assert.equal(soapNonRegionLabel("objective", "Exam"), "History");
+assert.equal(soapRegionLabel("objective"), "Exam");
+assert.equal(soapRegionLabel("plan"), "Body regions");
 assert.equal(soapNonRegionLabel("plan", "Special Studies"), "Special Studies");
 assert.deepEqual(
   groupSoapMacros(
@@ -73,7 +76,7 @@ const ordered = orderComplaintMacros(
 assert.deepEqual(ordered.map((macro) => macro.buttonName), ["Headaches", "Cervical", "Knee", "Ankle/Foot", "Extra chip"]);
 
 const workspace = readFileSync(new URL("../../src/components/encounter-workspace.tsx", import.meta.url), "utf8");
-assert.match(workspace, /groupSoapMacros\(group\.macros, soapNonRegionLabel\(activeSection, group\.folder\)\)/);
+assert.match(workspace, /groupSoapMacros\(group\.macros, soapNonRegionLabel\(activeSection, group\.folder\), soapRegionLabel\(activeSection\)\)/);
 assert.match(workspace, /soapNonRegionLabel/);
 assert.match(workspace, /orderComplaintMacros\(group\.macros\)/);
 assert.match(workspace, /Complaints/);

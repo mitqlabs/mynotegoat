@@ -5,7 +5,7 @@ import { matchesSearchQuery } from "@/lib/search-match";
 import { NumberInput } from "@/components/number-input";
 import { NoteOpenTag, useCheckoutNoteGuard } from "@/components/checkout-note-guard";
 import { toInlineMacroHtml } from "@/lib/macro-inline";
-import { groupSoapMacros, orderComplaintMacros, soapMacroChipClass, soapNonRegionLabel } from "@/lib/soap-macro-groups";
+import { groupSoapMacros, orderComplaintMacros, soapMacroChipClass, soapNonRegionLabel, soapRegionLabel } from "@/lib/soap-macro-groups";
 import { ResizableColumns } from "@/components/resizable-columns";
 import { SplitPane } from "@/components/split-pane";
 import { buildDischargeIndex, patientDischargeInfo, type DischargeIndex } from "@/lib/discharge-date";
@@ -85,7 +85,7 @@ import { EncounterGoat } from "@/components/encounter-goat";
 import { useTreatmentPlanSettings } from "@/hooks/use-treatment-plan-settings";
 import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from "@/lib/mock-data";
 import { hasSoapContent, mergeNotesByNewest, pickSaltSource } from "@/lib/salt-source";
-import { isNewPatientExamType, isRegularVisitType, trimNpObjective } from "@/lib/np-objective-trim";
+import { dropNpHistory, isNewPatientExamType, isRegularVisitType, trimNpObjective } from "@/lib/np-objective-trim";
 import { carryForwardNoteText, decideOpenNoteUpdate } from "@/lib/plan-carry-forward";
 import { buildSoapPrintDocument } from "@/lib/print-soap";
 import { decideFillVisit, fillDateSpan, fillPromptText } from "@/lib/fill-plan-rules";
@@ -2755,10 +2755,22 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       setMessage("Select a prior encounter first.");
       return;
     }
-    const sourceText = saltSourceEncounter.soap[activeSection].trim();
+    let sourceText = saltSourceEncounter.soap[activeSection].trim();
     if (!sourceText) {
       setMessage(`No ${sectionLabels[activeSection]} text found in selected prior encounter.`);
       return;
+    }
+    // Optional office setting: Copy Objective from a New Patient exam leaves
+    // out the History sections. Any other source copies exactly as before.
+    const npTrimSetting = macroLibrary.saltDefaults.npObjectiveTrim;
+    if (
+      activeSection === "objective" &&
+      npTrimSetting?.enabled &&
+      npTrimSetting.copyLeavesOutHistory &&
+      isNewPatientExamType(saltSourceEncounter.appointmentType ?? "")
+    ) {
+      const withoutHistory = dropNpHistory(sourceText);
+      if (withoutHistory) sourceText = withoutHistory;
     }
     const currentText = selectedEncounter.soap[activeSection].trim();
     if (currentText && currentText !== sourceText) {
@@ -4077,7 +4089,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                               ? group.macros.length
                                 ? [{ label: "Complaints" as const, quiet: false, macros: orderComplaintMacros(group.macros) }]
                                 : []
-                              : groupSoapMacros(group.macros, soapNonRegionLabel(activeSection, group.folder))
+                              : groupSoapMacros(group.macros, soapNonRegionLabel(activeSection, group.folder), soapRegionLabel(activeSection))
                             ).map((macroGroup) => (
                             <div className="[&+div]:mt-2" key={macroGroup.label}>
                               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">

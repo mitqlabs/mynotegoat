@@ -574,6 +574,14 @@ export function MacroSettingsPanel() {
                 />
                 Range of Motion only if no Musculature
               </label>
+              <label className="inline-flex items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm font-semibold">
+                <input
+                  checked={macroLibrary.saltDefaults.npObjectiveTrim.copyLeavesOutHistory}
+                  onChange={(event) => setNpObjectiveTrim({ copyLeavesOutHistory: event.target.checked })}
+                  type="checkbox"
+                />
+                Copy Objective from a New Patient exam: leave out History
+              </label>
             </div>
           ) : null}
         </div>
