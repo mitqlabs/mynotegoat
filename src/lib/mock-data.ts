@@ -41,11 +41,13 @@ export type PatientMatrixField =
   | "reExam3"
   | "discharge"
   | "rbSent"
+  | "redReqSigned"
   | "billed"
   | "initialToDischarge"
   | "dischargeToRb"
   | "paidDate"
   | "rbToPaid"
+  | "redReqSignedToPaid"
   | "paidAmount"
   | "billPercent"
   | "notes"
@@ -266,11 +268,13 @@ const matrixFieldList: PatientMatrixField[] = [
   "reExam3",
   "discharge",
   "rbSent",
+  "redReqSigned",
   "billed",
   "initialToDischarge",
   "dischargeToRb",
   "paidDate",
   "rbToPaid",
+  "redReqSignedToPaid",
   "paidAmount",
   "billPercent",
   "notes",

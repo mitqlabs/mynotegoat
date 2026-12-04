@@ -49,6 +49,7 @@ type NarrativePatientContext = {
 type NarrativeAdditionalContext = {
   dischargeDate: string;
   rbSentDate: string;
+  redReqSignedDate: string;
   paidDate: string;
   billedAmount: string;
   paidAmount: string;
@@ -681,6 +682,7 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
 
     DISCHARGE_DATE: toUsDate(input.additional.dischargeDate),
     RB_SENT_DATE: toUsDate(input.additional.rbSentDate),
+    REDREQ_SIGNED_DATE: toUsDate(input.additional.redReqSignedDate),
     PAID_DATE: toUsDate(input.additional.paidDate),
     BILLED_AMOUNT: formatAmount(input.additional.billedAmount),
     PAID_AMOUNT: formatAmount(input.additional.paidAmount),

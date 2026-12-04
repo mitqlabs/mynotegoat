@@ -684,6 +684,7 @@ function mapLegacyPatients(rows: unknown[]) {
     const notes = readLegacyField(fields, ["notes", "patient notes", "case notes"]);
     const dischargeRaw = readLegacyField(fields, ["discharge date", "date discharged"]);
     const rbSentRaw = readLegacyField(fields, ["r&b sent date", "rb sent date", "r and b sent date"]);
+    const redReqSignedRaw = readLegacyField(fields, ["redreq signed", "redreq signed date", "reduction request signed", "reduction request signed date"]);
     const billedAmount = readLegacyField(fields, ["billed amount", "billed", "total billed"]);
     const paidDateRaw = readLegacyField(fields, ["paid date", "date paid"]);
     const paidAmount = readLegacyField(fields, ["paid amount", "amount paid"]);
@@ -692,8 +693,9 @@ function mapLegacyPatients(rows: unknown[]) {
     const initialExamDate = toIsoDate(initialExamRaw) || initialExamRaw;
     const dischargeDate = toIsoDate(dischargeRaw) || dischargeRaw;
     const rbSentDate = toIsoDate(rbSentRaw) || rbSentRaw;
+    const redReqSignedDate = toIsoDate(redReqSignedRaw) || redReqSignedRaw;
     const paidDate = toIsoDate(paidDateRaw) || paidDateRaw;
-    const lastUpdate = [paidDate, rbSentDate, dischargeDate, initialExamDate, dateOfLoss]
+    const lastUpdate = [paidDate, redReqSignedDate, rbSentDate, dischargeDate, initialExamDate, dateOfLoss]
       .map((value) => toIsoDate(value) || value)
       .find((value) => Boolean(value)) || dateOfLoss;
 
@@ -718,6 +720,9 @@ function mapLegacyPatients(rows: unknown[]) {
     }
     if (rbSentDate) {
       matrix.rbSent = rbSentDate;
+    }
+    if (redReqSignedDate) {
+      matrix.redReqSigned = redReqSignedDate;
     }
     if (billedAmount) {
       matrix.billed = billedAmount;
