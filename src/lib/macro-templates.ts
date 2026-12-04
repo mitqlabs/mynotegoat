@@ -1,3 +1,4 @@
+import { normalizeNpObjectiveTrim, type NpObjectiveTrimConfig } from "@/lib/np-objective-trim";
 import {
   answersOmittingHidden,
   isMacroQuestionVisible,
@@ -111,6 +112,8 @@ export interface MacroLibraryConfig {
   saltDefaults: {
     enabled: boolean;
     sections: Record<MacroSection, boolean>;
+    /** After a New Patient exam, trim the next visit's Objective. Off by default. */
+    npObjectiveTrim: NpObjectiveTrimConfig;
   };
   templates: MacroTemplate[];
 }
@@ -209,6 +212,7 @@ export function getDefaultMacroLibrary(): MacroLibraryConfig {
         assessment: true,
         plan: true,
       },
+      npObjectiveTrim: normalizeNpObjectiveTrim(undefined),
     },
     templates: [
       defaultMacroTemplate("macro-objective-mvc-hx", "objective", "MVC HX", defaultObjectiveBody, [
@@ -435,6 +439,7 @@ function normalizeSaltDefaults(
   return {
     enabled,
     sections,
+    npObjectiveTrim: normalizeNpObjectiveTrim((row as { npObjectiveTrim?: unknown }).npObjectiveTrim),
   };
 }
 

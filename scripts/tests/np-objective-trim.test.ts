@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import {
+  defaultNpObjectiveTrim,
+  isNewPatientExamType,
+  isRegularVisitType,
+  normalizeNpObjectiveTrim,
+  trimNpObjective,
+} from "../../src/lib/np-objective-trim";
+
+const h = (t: string) => `<p><strong><u>${t}</u></strong></p>`;
+const on = { ...defaultNpObjectiveTrim, enabled: true };
+const np =
+  h("History of Injury") + "<p>MVC story</p>" + h("Vitals") + "<p>BP</p>" +
+  h("Cervical Exam") + "<p>ok</p>" + h("Cervical Range of Motion") + "<p>Flex 40/50</p>" +
+  h("Knee Exam- right") + "<p>swelling</p>" + h("Knee Range of Motion") +
+  "<p>Flexion: 100/135 degrees | Extension: 40/0 degrees</p>" + h("Orthopedic Assessment") + "<p>neg</p>" +
+  h("Musculature") + "<p><b>Cervical Musculature</b>: hypertonic</p><p><b>Lumbar Musculature</b>: spasm</p>";
+
+const out = trimNpObjective(np, on)!;
+assert.ok(out.includes("Cervical Musculature") && out.includes("Lumbar Musculature"));
+assert.ok(out.includes("Knee Range of Motion") && out.includes("100/135"));
+assert.ok(out.indexOf("Knee Range") < out.indexOf("<u>Musculature"), "order kept");
+for (const gone of ["History of Injury", "Vitals", "Cervical Exam", "Cervical Range", "Knee Exam", "Orthopedic", "MVC"]) {
+  assert.ok(!out.includes(gone), gone);
+}
+assert.ok(!trimNpObjective(np, { ...on, keep: { ...on.keep, rom: false } })!.includes("Knee"));
+const both = trimNpObjective(np, { ...on, romOnlyIfNoMusculature: false })!;
+assert.ok(both.includes("Cervical Range of Motion") && both.includes("Knee Range"));
+const ortho = trimNpObjective(np, { ...on, keep: { ...on.keep, ortho: true, vitals: true } })!;
+assert.ok(ortho.includes("Orthopedic") && ortho.includes("Vitals") && !ortho.includes("Cervical Exam"));
+assert.equal(trimNpObjective("<p>no headings here</p>", on), null);
+assert.equal(trimNpObjective(h("Vitals") + "<p>x</p>", on), null);
+assert.equal(normalizeNpObjectiveTrim(undefined).enabled, false);
+assert.ok(isNewPatientExamType("New Patient") && isNewPatientExamType("Initial Exam"));
+assert.ok(isRegularVisitType("Follow-Up") && !isRegularVisitType("Re-Exam") && !isRegularVisitType("New Patient"));
+// Generic Musculature block with palpation paragraphs -> per-region headings.
+const np2 = h("Vitals") + "<p>BP</p>" + h("Cervical Range of Motion") + "<p>C ROM</p>" + h("Knee Range of Motion") + "<p>K ROM</p>" + h("Musculature") +
+  "<p>Palpation of the cervical musculature revealed hypertonicity.</p><p>Palpation of the lumbar musculature revealed spasm.</p><p>Palpation of the left shoulder musculature revealed tenderness.</p>";
+const o2 = trimNpObjective(np2, on)!;
+assert.ok(o2.includes("<p><strong><u>Cervical Musculature</u></strong></p><p>Palpation of the cervical"), o2);
+assert.ok(o2.includes("<u>Shoulder Musculature</u>") && o2.includes("Palpation of the left shoulder musculature revealed tenderness."));
+assert.ok(!o2.includes("<u>Musculature</u>") && !o2.includes("C ROM") && o2.includes("K ROM") && o2.includes("<p><br></p>"));
+console.log("np-objective-trim ok");

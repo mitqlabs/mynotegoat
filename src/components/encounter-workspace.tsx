@@ -85,6 +85,7 @@ import { EncounterGoat } from "@/components/encounter-goat";
 import { useTreatmentPlanSettings } from "@/hooks/use-treatment-plan-settings";
 import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from "@/lib/mock-data";
 import { hasSoapContent, mergeNotesByNewest, pickSaltSource } from "@/lib/salt-source";
+import { isNewPatientExamType, isRegularVisitType, trimNpObjective } from "@/lib/np-objective-trim";
 import { carryForwardNoteText, decideOpenNoteUpdate } from "@/lib/plan-carry-forward";
 import { buildSoapPrintDocument } from "@/lib/print-soap";
 import { decideFillVisit, fillDateSpan, fillPromptText } from "@/lib/fill-plan-rules";
@@ -845,7 +846,13 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
    * Returns a human-readable suffix describing what it copied, or "".
    */
   const applySaltToNewEncounter = useCallback(
-    (newEncounterId: string, patientId: string, encounterDateUs: string, pool?: readonly (typeof encountersByNewest)[number][]): string => {
+    (
+      newEncounterId: string,
+      patientId: string,
+      encounterDateUs: string,
+      pool?: readonly (typeof encountersByNewest)[number][],
+      newAppointmentType?: string,
+    ): string => {
       const selectedSections = encounterSections.filter(
         (section) => macroLibrary.saltDefaults.sections[section],
       );
@@ -863,9 +870,24 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       );
       if (!sourceEncounter) return "";
 
+      // Optional office setting: right after a New Patient exam, a regular
+      // visit's Objective starts with only the kept sections (Musculature, or
+      // a region's Range of Motion). Falls back to the full copy when nothing
+      // matches. Every other case is unchanged.
+      const npTrim = macroLibrary.saltDefaults.npObjectiveTrim;
+      const trimObjective =
+        npTrim?.enabled &&
+        newAppointmentType !== undefined &&
+        isRegularVisitType(newAppointmentType) &&
+        isNewPatientExamType(sourceEncounter.appointmentType ?? "");
+
       let copiedCount = 0;
       selectedSections.forEach((section) => {
-        const sourceText = sourceEncounter.soap[section].trim();
+        let sourceText = sourceEncounter.soap[section].trim();
+        if (section === "objective" && trimObjective) {
+          const trimmed = trimNpObjective(sourceText, npTrim);
+          if (trimmed) sourceText = trimmed;
+        }
         if (!sourceText) return;
         // Re-key every data-macro-run-id in the source HTML, then carry the
         // underlying macro runs over so the copy stays editable as macros.
@@ -1007,7 +1029,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         return;
       }
       const createdNow = !known.some((entry) => entry.id === newId);
-      const saltNote = createdNow ? applySaltToNewEncounter(newId, appointment.patientId, dateUs, known) : "";
+      const saltNote = createdNow ? applySaltToNewEncounter(newId, appointment.patientId, dateUs, known, appointment.appointmentType || "Follow-Up") : "";
       setEncounterSearch(appointment.patientName);
       setSelectedEncounterId(newId);
       setMessage(
@@ -3177,7 +3199,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           });
           if (!newId) return;
           const createdNow = !encountersByNewest.some((entry) => entry.id === newId);
-          const saltNote = createdNow ? applySaltToNewEncounter(newId, patientId, date) : "";
+          const saltNote = createdNow ? applySaltToNewEncounter(newId, patientId, date, undefined, appointmentType) : "";
           setEncounterSearch(patientName);
           setSelectedEncounterId(newId);
           setMessage(createdNow ? `Encounter created for ${date}.${saltNote}` : `Opened ${date}.`);
