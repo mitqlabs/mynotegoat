@@ -85,7 +85,7 @@ import { EncounterGoat } from "@/components/encounter-goat";
 import { useTreatmentPlanSettings } from "@/hooks/use-treatment-plan-settings";
 import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from "@/lib/mock-data";
 import { hasSoapContent, mergeNotesByNewest, pickSaltSource } from "@/lib/salt-source";
-import { dropNpHistory, isNewPatientExamType, isRegularVisitType, trimNpObjective } from "@/lib/np-objective-trim";
+import { dropNpHistory, isNewPatientExamType, shouldTrimExamObjective, trimNpObjective } from "@/lib/np-objective-trim";
 import { carryForwardNoteText, decideOpenNoteUpdate } from "@/lib/plan-carry-forward";
 import { buildSoapPrintDocument } from "@/lib/print-soap";
 import { decideFillVisit, fillDateSpan, fillPromptText } from "@/lib/fill-plan-rules";
@@ -870,16 +870,15 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       );
       if (!sourceEncounter) return "";
 
-      // Optional office setting: right after a New Patient exam, a regular
-      // visit's Objective starts with only the kept sections (Musculature, or
-      // a region's Range of Motion). Falls back to the full copy when nothing
-      // matches. Every other case is unchanged.
+      // Optional office setting: after an exam (New Patient or Re-Exam), a
+      // regular visit's Objective starts with only the kept sections
+      // (Musculature, or a region's Range of Motion). Falls back to the full
+      // copy when nothing matches. Every other case is unchanged.
       const npTrim = macroLibrary.saltDefaults.npObjectiveTrim;
       const trimObjective =
-        npTrim?.enabled &&
+        !!npTrim &&
         newAppointmentType !== undefined &&
-        isRegularVisitType(newAppointmentType) &&
-        isNewPatientExamType(sourceEncounter.appointmentType ?? "");
+        shouldTrimExamObjective(sourceEncounter.appointmentType ?? "", newAppointmentType, npTrim);
 
       let copiedCount = 0;
       selectedSections.forEach((section) => {
@@ -2760,17 +2759,24 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       setMessage(`No ${sectionLabels[activeSection]} text found in selected prior encounter.`);
       return;
     }
-    // Optional office setting: Copy Objective from a New Patient exam leaves
-    // out the History sections. Any other source copies exactly as before.
+    // Optional office setting: when the target is a regular visit and the
+    // source is an exam (NP or Re-Exam), trim Objective to the kept sections.
+    // When the target is a Re-Exam, Copy Objective from an NP still leaves
+    // out History; a Re-Exam source copies in full.
     const npTrimSetting = macroLibrary.saltDefaults.npObjectiveTrim;
-    if (
-      activeSection === "objective" &&
-      npTrimSetting?.enabled &&
-      npTrimSetting.copyLeavesOutHistory &&
-      isNewPatientExamType(saltSourceEncounter.appointmentType ?? "")
-    ) {
-      const withoutHistory = dropNpHistory(sourceText);
-      if (withoutHistory) sourceText = withoutHistory;
+    if (activeSection === "objective" && npTrimSetting?.enabled) {
+      const sourceType = saltSourceEncounter.appointmentType ?? "";
+      const targetType = selectedEncounter.appointmentType ?? "";
+      if (shouldTrimExamObjective(sourceType, targetType, npTrimSetting)) {
+        const trimmed = trimNpObjective(sourceText, npTrimSetting);
+        if (trimmed) sourceText = trimmed;
+      } else if (
+        npTrimSetting.copyLeavesOutHistory &&
+        isNewPatientExamType(sourceType)
+      ) {
+        const withoutHistory = dropNpHistory(sourceText);
+        if (withoutHistory) sourceText = withoutHistory;
+      }
     }
     const currentText = selectedEncounter.soap[activeSection].trim();
     if (currentText && currentText !== sourceText) {
@@ -2868,8 +2874,20 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     }
     let totalSections = 0;
     let totalMacros = 0;
+    const npTrimSetting = macroLibrary.saltDefaults.npObjectiveTrim;
+    const trimObjective =
+      !!npTrimSetting &&
+      shouldTrimExamObjective(
+        saltSourceEncounter.appointmentType ?? "",
+        selectedEncounter.appointmentType ?? "",
+        npTrimSetting,
+      );
     sectionsWithText.forEach((section) => {
-      const sourceText = saltSourceEncounter.soap[section].trim();
+      let sourceText = saltSourceEncounter.soap[section].trim();
+      if (section === "objective" && trimObjective) {
+        const trimmed = trimNpObjective(sourceText, npTrimSetting);
+        if (trimmed) sourceText = trimmed;
+      }
       const { html: rewrittenText, idMap } = rewriteMacroRunIds(sourceText);
       setSoapSection(selectedEncounter.id, section, rewrittenText);
       idMap.forEach((newId, oldId) => {

@@ -545,7 +545,7 @@ export function MacroSettingsPanel() {
               onChange={(event) => setNpObjectiveTrim({ enabled: event.target.checked })}
               type="checkbox"
             />
-            After a New Patient exam, start the next visit&apos;s Objective with only:
+            After an exam (New Patient or Re-Exam), start the next visit&apos;s Objective with only:
           </label>
           {macroLibrary.saltDefaults.npObjectiveTrim.enabled ? (
             <div className="mt-2 flex flex-wrap items-center gap-2">
