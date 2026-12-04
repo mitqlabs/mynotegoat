@@ -889,6 +889,31 @@ export function NewAppointmentModal({
         : [],
     [draft, openRecurringDays, holidayCancelRule, typeDuration, keyDates],
   );
+  // Heads-up only (never blocks): the chosen patient already has a live
+  // (not canceled / no-show) appointment on the chosen date, or on any
+  // date of the recurring series.
+  const patientSameDayBookings = useMemo(() => {
+    if (!draft.patientId) return [] as { dateIso: string; items: ScheduleAppointmentRecord[] }[];
+    const dates = draft.isRecurring
+      ? [...new Set(seriesPlans.flatMap((plan) => plan.dates))]
+      : draft.startDate
+        ? [draft.startDate]
+        : [];
+    if (dates.length === 0) return [];
+    const wanted = new Set(dates);
+    const byDate = new Map<string, ScheduleAppointmentRecord[]>();
+    for (const entry of scheduleAppointments) {
+      if (entry.patientId !== draft.patientId || !wanted.has(entry.date)) continue;
+      if (entry.status === "Canceled" || entry.status === "No Show") continue;
+      byDate.set(entry.date, [...(byDate.get(entry.date) ?? []), entry]);
+    }
+    return [...byDate.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([dateIso, items]) => ({
+        dateIso,
+        items: [...items].sort((x, y) => x.startTime.localeCompare(y.startTime)),
+      }));
+  }, [draft.patientId, draft.isRecurring, draft.startDate, seriesPlans, scheduleAppointments]);
   const totalPlannedVisits = useMemo(
     () => seriesPlans.reduce((sum, plan) => sum + countActiveDates(plan.draft, plan.dates, holidayCancelRule), 0),
     [seriesPlans, holidayCancelRule],
@@ -1846,6 +1871,18 @@ export function NewAppointmentModal({
             scheduleAppointments={scheduleAppointments}
             excludeAppointmentId={null}
           />
+          {patientSameDayBookings.length > 0 && (
+            <p className="tone-warn-text mt-1 text-sm font-medium" data-testid="same-day-booking-warning">
+              ⚠ Already booked{draft.isRecurring ? ":" : " this day:"}{" "}
+              {patientSameDayBookings
+                .map(({ dateIso, items }) =>
+                  `${draft.isRecurring ? `${formatUsDateFromIso(dateIso)} ` : ""}${items
+                    .map((item) => `${formatTimeLabel(item.startTime)} ${item.appointmentType}`.trim())
+                    .join(", ")}`,
+                )
+                .join(" · ")}
+            </p>
+          )}
         </div>
 
         {draft.isRecurring && (

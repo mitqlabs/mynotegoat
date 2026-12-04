@@ -2508,6 +2508,19 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     () => patientAppointmentRecords.filter((entry) => entry.status === "No Show").length,
     [patientAppointmentRecords],
   );
+  // Dates with 2+ live (not canceled / no-show) appointments, for a small
+  // same-day warning in the Appointments panel. Display only.
+  const sameDayAppointmentDates = useMemo(() => {
+    const byDate = new Map<string, number>();
+    for (const entry of patientAppointmentRecords) {
+      if (entry.status === "Canceled" || entry.status === "No Show") continue;
+      if (!entry.date) continue;
+      byDate.set(entry.date, (byDate.get(entry.date) ?? 0) + 1);
+    }
+    return [...byDate.entries()]
+      .filter(([, n]) => n >= 2)
+      .sort(([a], [b]) => a.localeCompare(b));
+  }, [patientAppointmentRecords]);
   // Count of appointments by their type (Cervical Decompression, Lumbar
   // Decompression, New Patient, Discharge, …), most-frequent first.
   // Per type, split by status so each chip reads "scheduled / checked in /
@@ -6623,6 +6636,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   .join(", ")}{" "}
                 — reschedule so the patient doesn&apos;t arrive to a closed office.
               </div>
+            )}
+            {sameDayAppointmentDates.length > 0 && (
+              <p className="tone-warn-text mt-2 text-sm font-medium" data-testid="same-day-appt-warning">
+                ⚠ Multiple appointments on the same day:{" "}
+                {sameDayAppointmentDates.map(([d, n]) => `${toUsDate(d)} (${n})`).join(", ")}
+              </p>
             )}
             {appointmentTypeCounts.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
