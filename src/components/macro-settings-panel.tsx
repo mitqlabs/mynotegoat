@@ -1,5 +1,7 @@
 "use client";
 
+import { npTrimKindLabels, npTrimKinds } from "@/lib/np-objective-trim";
+
 import { isDecompressionSinglePick } from "@/lib/treatment-plans";
 import { matchesSearchQuery } from "@/lib/search-match";
 import { useRef, useMemo, useState } from "react";
@@ -154,6 +156,7 @@ export function MacroSettingsPanel() {
     setSetName,
     setSaltOnCreateDefault,
     toggleSaltSectionDefault,
+    setNpObjectiveTrim,
     addMacro,
     updateMacro,
     deleteMacro,
@@ -534,6 +537,45 @@ export function MacroSettingsPanel() {
               {macroSectionLabels[section]}
             </label>
           ))}
+        </div>
+        <div className="mt-3 border-t border-[var(--line-soft)] pt-3" data-testid="np-objective-trim">
+          <label className="inline-flex items-center gap-2 text-sm font-semibold">
+            <input
+              checked={macroLibrary.saltDefaults.npObjectiveTrim.enabled}
+              onChange={(event) => setNpObjectiveTrim({ enabled: event.target.checked })}
+              type="checkbox"
+            />
+            After a New Patient exam, start the next visit&apos;s Objective with only:
+          </label>
+          {macroLibrary.saltDefaults.npObjectiveTrim.enabled ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {npTrimKinds.map((kind) => (
+                <label
+                  key={`np-trim-${kind}`}
+                  className="inline-flex items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm font-semibold"
+                >
+                  <input
+                    checked={macroLibrary.saltDefaults.npObjectiveTrim.keep[kind]}
+                    onChange={(event) =>
+                      setNpObjectiveTrim({
+                        keep: { ...macroLibrary.saltDefaults.npObjectiveTrim.keep, [kind]: event.target.checked },
+                      })
+                    }
+                    type="checkbox"
+                  />
+                  {npTrimKindLabels[kind]}
+                </label>
+              ))}
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]">
+                <input
+                  checked={macroLibrary.saltDefaults.npObjectiveTrim.romOnlyIfNoMusculature}
+                  onChange={(event) => setNpObjectiveTrim({ romOnlyIfNoMusculature: event.target.checked })}
+                  type="checkbox"
+                />
+                Range of Motion only if no Musculature
+              </label>
+            </div>
+          ) : null}
         </div>
       </div>
 

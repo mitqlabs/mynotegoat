@@ -1,5 +1,7 @@
 "use client";
 
+import type { NpObjectiveTrimConfig } from "@/lib/np-objective-trim";
+
 import { useCallback, useState } from "react";
 import {
   createEmptyMacro,
@@ -229,6 +231,14 @@ export function useMacroTemplates() {
         saltDefaults: {
           ...current.saltDefaults,
           enabled,
+        },
+      })),
+    setNpObjectiveTrim: (patch: Partial<NpObjectiveTrimConfig>) =>
+      updateLibrary((current) => ({
+        ...current,
+        saltDefaults: {
+          ...current.saltDefaults,
+          npObjectiveTrim: { ...current.saltDefaults.npObjectiveTrim, ...patch },
         },
       })),
     toggleSaltSectionDefault: (section: MacroSection) =>
