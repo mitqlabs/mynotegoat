@@ -193,6 +193,12 @@ export function trimNpObjective(html: string, config: NpObjectiveTrimConfig): st
   });
   const keep = rows.map((r, i) => ({ ...r, i })).filter((r) => {
     if (!r.kind || !config.keep[r.kind]) return false;
+    // A bare generic "Musculature" heading with no paragraph of its own is
+    // dropped when region-specific Musculature sections follow.
+    if (r.kind === "musculature" && !r.region && !split.has(r.i) && muscRegions.size > 0) {
+      const own = stripTags(html.slice(r.start, r.end)).replace(/[:\s]+$/, "");
+      if (own === r.label) return false;
+    }
     if (r.kind === "rom" && config.keep.musculature && config.romOnlyIfNoMusculature) {
       return !!r.region && !muscRegions.has(r.region);
     }
