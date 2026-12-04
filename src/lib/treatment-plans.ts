@@ -11,6 +11,7 @@
  * One blob per workspace, dual-written to the "billing" KV namespace.
  */
 import { markLocalWrite } from "@/lib/local-sync";
+import { withoutLateralityAnswers } from "@/lib/plan-region-lines";
 
 const STORAGE_KEY = "casemate.treatment-plans.v1";
 export const STORAGE_KEY_TREATMENT_PLANS = STORAGE_KEY;
@@ -359,12 +360,18 @@ export function carryoverDates(
 }
 
 export function cloneWeekdayRegion(region: WeekdayRegion): WeekdayRegion {
+  // In separately mode the side is decided by the left/right lists. A leftover
+  // Left/Right pick from single-list mode must not ride along (it was
+  // producing "Right Shoulders" after a copy-to-day).
+  const answers = region.sideTreatments
+    ? withoutLateralityAnswers(region.answers)
+    : region.answers
+      ? Object.fromEntries(Object.entries(region.answers).map(([k, v]) => [k, [...v]]))
+      : undefined;
   return {
     macroId: region.macroId,
     treatments: [...region.treatments],
-    ...(region.answers
-      ? { answers: Object.fromEntries(Object.entries(region.answers).map(([k, v]) => [k, [...v]])) }
-      : {}),
+    ...(answers ? { answers } : {}),
     ...(region.sideTreatments
       ? { sideTreatments: { left: [...region.sideTreatments.left], right: [...region.sideTreatments.right] } }
       : {}),

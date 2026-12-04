@@ -45,6 +45,12 @@ import {
   type WeekdayRegion,
   type DecompressionProgression,
 } from "@/lib/treatment-plans";
+import {
+  maybePluralizeForLaterality,
+  planRegionFillGroups,
+  pluralizeRegionInHtml,
+  removeEmptyPromptSpan,
+} from "@/lib/plan-region-lines";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
@@ -136,117 +142,6 @@ function rewriteMacroRunIds(html: string): { html: string; idMap: Map<string, st
  *   formatChargeDelta(["Laser"], ["Massage"]) === " Charges added: Laser. Charges removed: Massage."
  *   formatChargeDelta([], []) === ""
  */
-/**
- * Body-region names live in lib/soap-macro-groups.ts so the chip board
- * and the bilateral pluraliser share one list.
- */
-
-/**
- * The macro question that asks which side — "LEFT/RIGHT", "Side",
- * "Laterality". A treatment-plan day can set treatments per side, and each
- * side is emitted as its own line with this question answered for it.
- */
-function findLateralityQuestion<T extends { label: string; options?: string[] }>(
-  questions: T[],
-): T | undefined {
-  return questions.find((question) => {
-    const label = question.label.toLowerCase();
-    return (
-      /\blateral/.test(label) ||
-      /\bside\b/.test(label) ||
-      (/\bleft\b/.test(label) && /\bright\b/.test(label))
-    );
-  });
-}
-
-/**
- * The wording to answer that question with. Prefers an option the office
- * actually configured ("Bilateral", "BL", "Left"), so the note reads in
- * their own words; falls back to plain text when they never added one —
- * the same as typing into the question's Other box.
- */
-function lateralityAnswerFor(side: "left" | "right", options: string[]): string {
-  const match = (test: RegExp) => options.find((option) => test.test(option.trim()));
-  if (side === "left") return match(/^left\b|^l$|^\(l\)$/i) ?? "Left";
-  return match(/^right\b|^r$|^\(r\)$/i) ?? "Right";
-}
-
-/**
- * Drop an unanswered prompt pill from rendered macro text.
- *
- * A bilateral line has no side to state — the plural region name says it.
- * Left in place, the empty pill renders as a stray blank the user has to
- * delete by hand, which is exactly what it was doing.
- */
-function removeEmptyPromptSpan(html: string, promptId: string): string {
-  const id = promptId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return html
-    .replace(
-      new RegExp(
-        `<span class="macro-prompt"[^>]*data-prompt-id="${id}"[^>]*>(?:&nbsp;|\\s)*</span>`,
-        "g",
-      ),
-      "",
-    )
-    // Tidy what the pill left behind: a doubled space, or a space before
-    // the colon that followed it.
-    .replace(/ {2,}/g, " ")
-    .replace(/(<p>|<div>|^)\s+/g, "$1")
-    .replace(/\s+:/g, ":");
-}
-
-/** Nouns whose plural isn't just "+s". Small on purpose — body parts. */
-const IRREGULAR_PLURALS: Record<string, string> = {
-  foot: "feet",
-  hand: "hands",
-  thumb: "thumbs",
-  calf: "calves",
-  vertebra: "vertebrae",
-};
-
-function pluralizeWord(word: string): string {
-  const lower = word.toLowerCase();
-  const irregular = IRREGULAR_PLURALS[lower];
-  const plural = irregular ?? (/(s|x|z|ch|sh)$/i.test(lower) ? `${lower}es` : `${lower}s`);
-  // Keep the original capitalisation: Knee → Knees, KNEE → KNEES.
-  if (word === word.toUpperCase()) return plural.toUpperCase();
-  if (word[0] === word[0]?.toUpperCase()) return plural.charAt(0).toUpperCase() + plural.slice(1);
-  return plural;
-}
-
-/**
- * Both sides treated the same reads better as "Knees" than "Knee". When a
- * plan day is bilateral, the region's own name is pluralised wherever it
- * appears in the rendered text — "Ankle/Foot" becomes "Ankles/Feet".
- *
- * Only the words of the region's own name are touched, only outside HTML
- * tags (so span ids and attributes are never rewritten). The surrounding
- * grammar is left alone: a template that says "the knee was treated"
- * becomes "the knees was treated", so word templates in the singular
- * rather than writing around it.
- */
-function pluralizeRegionInHtml(html: string, regionName: string): string {
-  const words = regionName
-    .split(/[^A-Za-z]+/)
-    .map((word) => word.trim())
-    .filter((word) => word.length > 2);
-  if (words.length === 0) return html;
-  // Split on tags so replacements only ever hit visible text.
-  return html
-    .split(/(<[^>]*>)/)
-    .map((segment) => {
-      if (segment.startsWith("<")) return segment;
-      let out = segment;
-      for (const word of words) {
-        out = out.replace(
-          new RegExp(`\\b${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"),
-          (match) => pluralizeWord(match),
-        );
-      }
-      return out;
-    })
-    .join("");
-}
 
 /**
  * The regions a plan prescribes for one weekday: that weekday's regions plus
@@ -1536,11 +1431,19 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     // unchanged.
     const rulesOn = questionsHaveShowIf(macro.questions);
     const insertParts = macroInsertParts(macro.body, macro.questions, answers);
-    const generatedText = renderMacroTemplateWithPromptSpans(
+    let generatedText = renderMacroTemplateWithPromptSpans(
       insertParts.template,
       insertParts.answers,
       context,
       snippetId,
+    );
+    // A Bilateral side pick must read "Bilateral Shoulders", not
+    // "Bilateral Shoulder" or a leftover "Right Shoulders".
+    generatedText = maybePluralizeForLaterality(
+      generatedText,
+      insertParts.answers,
+      macro.questions,
+      macro.buttonName,
     );
     if (!generatedText && !(existingRun && rulesOn)) {
       setMessage("Generated macro output was empty.");
@@ -1961,64 +1864,13 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     for (const region of orderedRegions) {
       const macro = macroLibraryById.get(region.macroId);
       if (!macro || !macro.active) continue;
-      // A region can carry treatments for both sides plus extras for one
-      // side only. Each non-empty group becomes its own line in the note,
-      // which is what makes "EMS and LLLT to both knees, shockwave to the
-      // right" read correctly instead of collapsing into one list.
-      const lateralityQuestion = findLateralityQuestion(macro.questions);
-      const left = region.sideTreatments?.left ?? [];
-      const right = region.sideTreatments?.right ?? [];
-      // Both sides getting exactly the same treatments IS bilateral — so it
-      // reads as one line rather than the same sentence twice. Ticking the
-      // sides differently is what splits it in two. Nothing to switch on:
-      // the shape of the day decides the shape of the note.
-      const sameBothSides =
-        left.length > 0 &&
-        left.length === right.length &&
-        left.every((treatment) => right.includes(treatment));
-      const sideGroups: Array<{ side: "both" | "left" | "right"; treatments: string[] }> =
-        sameBothSides
-          ? [{ side: "both", treatments: left }]
-          : (
-              [
-                { side: "both" as const, treatments: region.treatments },
-                { side: "left" as const, treatments: left },
-                { side: "right" as const, treatments: right },
-              ]
-            ).filter(
-              (group, index) =>
-                // The shared group still emits when empty but the region uses
-                // no sides at all — a plain region with nothing ticked,
-                // exactly as it behaved before per-side existed.
-                group.treatments.length > 0 || (index === 0 && !region.sideTreatments),
-            );
-      for (const group of sideGroups) {
-      // The treatments question is the charge-linked multi-select (same
-      // resolution the Treatment Plan editor uses to list the options).
-      const treatmentsQuestion =
-        macro.questions.find((question) => question.linksCharges) ??
-        macro.questions.find((question) => (question.options?.length ?? 0) > 0);
-      // Pre-picked answers to the macro's OTHER questions (e.g. Left/Right)
-      // come first; the charge-linked treatments answer is layered on top.
-      const answers: MacroAnswerMap = {};
-      for (const [questionId, values] of Object.entries(region.answers ?? {})) {
-        answers[questionId] = [...values];
-      }
-      if (treatmentsQuestion) {
-        // Emit the treatments in the macro's own option-list order (the order
-        // shown in the picker) rather than however they were stored/selected,
-        // so "Cervical: Therapeutic Massage, Cryotherapy, TPT, and LLLT" always
-        // reads in the same predictable sequence. Anything not in the option
-        // list (shouldn't happen) sorts to the end, preserving relative order.
-        const optionOrder = new Map(
-          (treatmentsQuestion.options ?? []).map((opt, i) => [opt, i]),
-        );
-        answers[treatmentsQuestion.id] = [...group.treatments].sort((a, b) => {
-          const ai = optionOrder.has(a) ? (optionOrder.get(a) as number) : Number.MAX_SAFE_INTEGER;
-          const bi = optionOrder.has(b) ? (optionOrder.get(b) as number) : Number.MAX_SAFE_INTEGER;
-          return ai - bi;
-        });
-      }
+      // Same treatments on both sides → one Bilateral (plural) line.
+      // Different left/right lists → two singular lines. A leftover
+      // Left/Right pick from single-list mode is never written onto a
+      // both-sides or plural line.
+      const fillGroups = planRegionFillGroups(region, macro.questions);
+      for (const group of fillGroups) {
+      const answers: MacroAnswerMap = { ...group.answers };
       // Fill the decompression macro's OWN Weight / Cycles input fields (the
       // pills in its body) rather than appending a separate line: set the
       // computed stepped weight and the configured cycles as answers so they
@@ -2033,25 +1885,6 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           answers[cyclesQ.id] = [decompConfig.cycles.trim()];
         }
       }
-      // Answer the side question for this group — only when the day
-      // actually uses sides, so existing plans keep their own pick.
-      // Only a one-sided line names a side. Bilateral says it with the
-      // plural region name instead, so the side pill stays empty and is
-      // stripped below.
-      if (lateralityQuestion && region.sideTreatments && group.side !== "both") {
-        answers[lateralityQuestion.id] = [
-          lateralityAnswerFor(group.side, lateralityQuestion.options ?? []),
-        ];
-      }
-      // Bilateral, two ways: the day ticks both sides identically, or the
-      // region has a side question that was deliberately left unpicked —
-      // "pick one, bilateral if not picked". Either way the region reads
-      // in the plural: Knee becomes Knees, Ankle/Foot becomes Ankles/Feet.
-      const unpickedSide =
-        Boolean(lateralityQuestion) &&
-        !region.sideTreatments &&
-        (answers[lateralityQuestion!.id] ?? []).length === 0;
-      const isBilateral = group.side === "both" && (Boolean(region.sideTreatments) || unpickedSide);
       const snippetId = createEncounterMacroRunId();
       const rendered = renderMacroTemplateWithPromptSpans(
         macro.body,
@@ -2060,11 +1893,13 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         snippetId,
       );
       const html = stripBlankWrappers(
-        isBilateral
-          ? removeEmptyPromptSpan(
-              pluralizeRegionInHtml(rendered, macro.buttonName),
-              lateralityQuestion?.id ?? "",
-            )
+        group.isBilateral
+          ? group.writeBilateralWord
+            ? pluralizeRegionInHtml(rendered, macro.buttonName)
+            : removeEmptyPromptSpan(
+                pluralizeRegionInHtml(rendered, macro.buttonName),
+                group.lateralityQuestionId ?? "",
+              )
           : rendered,
       );
       if (!html) continue;

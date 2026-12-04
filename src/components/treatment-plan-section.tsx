@@ -17,6 +17,10 @@ import {
   type DecompressionProgression,
   isDecompressionSinglePickLabel,
 } from "@/lib/treatment-plans";
+import {
+  isLateralityQuestionLabel,
+  pluralizeRegionName,
+} from "@/lib/plan-region-lines";
 import { appConfirm } from "@/components/app-dialog";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -41,36 +45,6 @@ function usDateWeekday(us: string): number | null {
   const m = us.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (!m) return null;
   return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])).getDay();
-}
-
-/** "Knee" → "Knees", "Ankle/Foot" → "Ankles/Feet". Mirrors what the note
- *  does when a day is bilateral, so the hint shows the real wording. */
-const IRREGULAR_REGION_PLURALS: Record<string, string> = {
-  foot: "feet",
-  calf: "calves",
-};
-
-function pluralizeRegionName(name: string): string {
-  return name.replace(/[A-Za-z]+/g, (word) => {
-    if (word.length <= 2) return word;
-    const lower = word.toLowerCase();
-    const plural =
-      IRREGULAR_REGION_PLURALS[lower] ??
-      (/(s|x|z|ch|sh)$/i.test(lower) ? `${lower}es` : `${lower}s`);
-    return word[0] === word[0]?.toUpperCase()
-      ? plural.charAt(0).toUpperCase() + plural.slice(1)
-      : plural;
-  });
-}
-
-/** True for the macro question that asks which side (LEFT/RIGHT, Side…). */
-function isLateralityQuestionLabel(label: string): boolean {
-  const text = label.toLowerCase();
-  return (
-    /\blateral/.test(text) ||
-    /\bside\b/.test(text) ||
-    (/\bleft\b/.test(text) && /\bright\b/.test(text))
-  );
 }
 
 type PlanRegion = {
@@ -489,7 +463,13 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                           setDay(
                             dayRegions.map((r) => {
                               if (r.macroId !== region.macroId) return r;
-                              return {
+                              const answers = { ...(r.answers ?? {}) };
+                              for (const question of region.otherQuestions) {
+                                if (isLateralityQuestionLabel(question.label)) {
+                                  delete answers[question.id];
+                                }
+                              }
+                              const next = {
                                 ...r,
                                 treatments: [],
                                 sideTreatments: {
@@ -497,6 +477,9 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                                   right: [...r.treatments],
                                 },
                               };
+                              if (Object.keys(answers).length) next.answers = answers;
+                              else delete next.answers;
+                              return next;
                             }),
                           );
                         };
@@ -728,7 +711,7 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                                     </button>
                                     {readsBilateral && (
                                       <span className="text-[11px] text-[var(--text-muted)]">
-                                        Same both sides — writes one bilateral line.
+                                        Same both sides — writes Bilateral {pluralizeRegionName(region.name)}.
                                       </span>
                                     )}
                                   </div>
