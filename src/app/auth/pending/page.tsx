@@ -60,7 +60,12 @@ export default function PendingApprovalPage() {
   return (
     <div className="space-y-5">
       <div>
-        <img src="/mynotegoatlogo.png" alt="My Note Goat" className="mx-auto mb-3 h-24 w-auto" />
+        <img
+          src="/goat-avatar/tablet-256.png"
+          alt="My Note Goat"
+          className="mx-auto mb-3 h-28 w-28 rounded-full object-cover"
+        />
+        <p className="text-center text-xl font-semibold text-[var(--text-main)]">My Note Goat</p>
         <h1 className="mt-2 text-3xl font-semibold text-[var(--text-main)]">Pending Approval</h1>
         <p className="mt-2 text-[15px] text-[var(--text-muted)]">
           Your email is verified. Your account still needs admin approval before workspace access.
