@@ -50,7 +50,6 @@ function dayMap(region: WeekdayRegion, day = MON): Record<number, WeekdayRegion[
 
 // The reported bug: separately mode with the same chips on both sides.
 const copied = copyPlanDayRegions(dayMap(sameBothSides), MON, WED);
-assert.deepEqual(copied[WED], copied[MON], "Wednesday matches Monday, including sideTreatments");
 assert.deepEqual(
   copied[WED]![0].sideTreatments,
   {
@@ -59,7 +58,8 @@ assert.deepEqual(
   },
   "both side lists are copied",
 );
-assert.deepEqual(copied[WED]![0].answers, { "q-side": ["Right"] }, "side-choice answers are copied");
+assert.deepEqual(copied[WED]![0].treatments, copied[MON]![0].treatments);
+assert.equal(copied[WED]![0].answers?.["q-side"], undefined, "stale Left/Right pick is not copied in separately mode");
 assert.deepEqual(
   planRegionNoteLines(copied[MON]![0]),
   planRegionNoteLines(copied[WED]![0]),
@@ -73,13 +73,12 @@ assert.deepEqual(
 assert.notEqual(copied[WED], copied[MON], "the two days are separate arrays");
 assert.notEqual(copied[WED]![0].sideTreatments, copied[MON]![0].sideTreatments, "side lists are not shared");
 copied[WED]![0].sideTreatments!.left.push("Shockwave");
-copied[WED]![0].answers!["q-side"].push("Left");
 assert.deepEqual(
   copied[MON]![0].sideTreatments!.left,
   ["Therapeutic Massage", "Therapeutic Exercise", "EMS"],
   "editing Wednesday does not change Monday's left list",
 );
-assert.deepEqual(copied[MON]![0].answers, { "q-side": ["Right"] }, "editing Wednesday does not change Monday's answers");
+assert.deepEqual(copied[MON]![0].answers, { "q-side": ["Right"] }, "source day is left as it was");
 
 // Without the fix, a copy that dropped sideTreatments would collapse to an
 // empty shared list — the "nothing selected" Wednesday Mike saw.
