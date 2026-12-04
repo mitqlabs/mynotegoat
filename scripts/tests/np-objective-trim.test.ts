@@ -20,7 +20,9 @@ const np =
 const out = trimNpObjective(np, on)!;
 assert.ok(out.includes("Cervical Musculature") && out.includes("Lumbar Musculature"));
 assert.ok(out.includes("Knee Range of Motion") && out.includes("100/135"));
-assert.ok(out.indexOf("Knee Range") < out.indexOf("<u>Musculature"), "order kept");
+assert.ok(out.indexOf("Knee Range") < out.indexOf("Cervical Musculature"), "order kept");
+assert.ok(!out.includes("<u>Musculature</u>"), "bare generic heading dropped");
+assert.ok(trimNpObjective(h("Musculature") + "<p>General tightness.</p>", on)!.includes("<u>Musculature</u>"), "generic with its own paragraph kept");
 for (const gone of ["History of Injury", "Vitals", "Cervical Exam", "Cervical Range", "Knee Exam", "Orthopedic", "MVC"]) {
   assert.ok(!out.includes(gone), gone);
 }
