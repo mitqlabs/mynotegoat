@@ -57,8 +57,24 @@ const NOT_REGULAR = /re-?\s?exam|discharge|new\s*patient|initial|evaluation|\bev
 export function isNewPatientExamType(type: string): boolean {
   return NEW_PATIENT.test(type ?? "");
 }
+const RE_EXAM = /re-?\s?exam/i;
+export function isReExamType(type: string): boolean {
+  return RE_EXAM.test(type ?? "");
+}
+export function isExamNoteType(type: string): boolean {
+  return isNewPatientExamType(type) || isReExamType(type);
+}
 export function isRegularVisitType(type: string): boolean {
   return !NOT_REGULAR.test(type ?? "");
+}
+
+/** Trim Objective when carrying an exam (NP or Re-Exam) into a regular visit. */
+export function shouldTrimExamObjective(
+  sourceType: string,
+  targetType: string,
+  config: NpObjectiveTrimConfig,
+): boolean {
+  return !!config?.enabled && isExamNoteType(sourceType) && isRegularVisitType(targetType);
 }
 
 // Tags that start or end a line.

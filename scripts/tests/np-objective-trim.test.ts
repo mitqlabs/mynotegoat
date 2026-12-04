@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import {
   defaultNpObjectiveTrim,
   dropNpHistory,
+  isExamNoteType,
+  isReExamType,
+  shouldTrimExamObjective,
   isNewPatientExamType,
   isRegularVisitType,
   normalizeNpObjectiveTrim,
@@ -35,7 +38,14 @@ assert.equal(trimNpObjective("<p>no headings here</p>", on), null);
 assert.equal(trimNpObjective(h("Vitals") + "<p>x</p>", on), null);
 assert.equal(normalizeNpObjectiveTrim(undefined).enabled, false);
 assert.ok(isNewPatientExamType("New Patient") && isNewPatientExamType("Initial Exam"));
+assert.ok(isReExamType("Personal Injury Re-Exam") && isExamNoteType("Re-Exam") && isExamNoteType("New Patient"));
 assert.ok(isRegularVisitType("Follow-Up") && !isRegularVisitType("Re-Exam") && !isRegularVisitType("New Patient"));
+assert.ok(shouldTrimExamObjective("New Patient", "Personal Injury Office Visit", on));
+assert.ok(shouldTrimExamObjective("Personal Injury Re-Exam", "Follow-Up", on));
+assert.ok(!shouldTrimExamObjective("Personal Injury Re-Exam", "Personal Injury Re-Exam", on));
+assert.ok(!shouldTrimExamObjective("New Patient", "Re-Exam", on));
+assert.ok(!shouldTrimExamObjective("Follow-Up", "Follow-Up", on));
+assert.ok(!shouldTrimExamObjective("Re-Exam", "Follow-Up", { ...on, enabled: false }));
 // Generic Musculature block with palpation paragraphs -> per-region headings.
 const np2 = h("Vitals") + "<p>BP</p>" + h("Cervical Range of Motion") + "<p>C ROM</p>" + h("Knee Range of Motion") + "<p>K ROM</p>" + h("Musculature") +
   "<p>Palpation of the cervical musculature revealed hypertonicity.</p><p>Palpation of the lumbar musculature revealed spasm.</p><p>Palpation of the left shoulder musculature revealed tenderness.</p>";
