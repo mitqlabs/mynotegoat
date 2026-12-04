@@ -98,26 +98,33 @@ export type SoapMacroGroup<T> = {
  */
 const SECTION_NON_REGION_LABEL: Record<string, string> = {
   subjective: "History",
-  objective: "Exam",
+  objective: "History",
   assessment: "Assessment",
   plan: "Plan",
 };
 
 export function soapNonRegionLabel(section: string, folder?: string): string {
   const category = folder?.trim();
-  if (category) return category;
+  // Objective: the history chips were labelled "Exam"; that name now means the body regions.
+  if (category && !(section === "objective" && /^exam$/i.test(category))) return category;
   return SECTION_NON_REGION_LABEL[section] ?? "History";
+}
+
+/** Objective's body-region chips are the "Exam"; other sections keep "Body regions". */
+export function soapRegionLabel(section: string): string {
+  return section === "objective" ? "Exam" : "Body regions";
 }
 
 export function groupSoapMacros<T extends { buttonName: string }>(
   macros: T[],
   nonRegionLabel = "History",
+  regionLabel = "Body regions",
 ): SoapMacroGroup<T>[] {
   const history = macros.filter((macro) => !isBodyRegionMacroName(macro.buttonName));
   const regions = macros.filter((macro) => isBodyRegionMacroName(macro.buttonName));
   const groups: SoapMacroGroup<T>[] = [];
   if (history.length > 0) groups.push({ label: nonRegionLabel, quiet: false, macros: history });
-  if (regions.length > 0) groups.push({ label: "Body regions", quiet: false, macros: regions });
+  if (regions.length > 0) groups.push({ label: regionLabel, quiet: false, macros: regions });
   return groups;
 }
 

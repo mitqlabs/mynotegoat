@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   defaultNpObjectiveTrim,
+  dropNpHistory,
   isNewPatientExamType,
   isRegularVisitType,
   normalizeNpObjectiveTrim,
@@ -40,4 +41,11 @@ const o2 = trimNpObjective(np2, on)!;
 assert.ok(o2.includes("<p><strong><u>Cervical Musculature</u></strong></p><p>Palpation of the cervical"), o2);
 assert.ok(o2.includes("<u>Shoulder Musculature</u>") && o2.includes("Palpation of the left shoulder musculature revealed tenderness."));
 assert.ok(!o2.includes("<u>Musculature</u>") && !o2.includes("C ROM") && o2.includes("K ROM") && o2.includes("<p><br></p>"));
+// Copy Objective from NP: History left out, starting at the first body-region heading.
+const r = dropNpHistory(np)!;
+assert.ok(r.startsWith("<p><strong><u>Cervical Exam") && !r.includes("Vitals") && r.includes("Orthopedic"));
+const withHead = dropNpHistory(h("Vitals") + "<p>x</p>" + h("Head Exam") + "<p>ok</p>" + h("Cervical Exam") + "<p>y</p>")!;
+assert.ok(withHead.startsWith("<p><strong><u>Head Exam"));
+assert.equal(dropNpHistory("<p>no headings</p>"), null);
+assert.equal(normalizeNpObjectiveTrim({}).copyLeavesOutHistory, true);
 console.log("np-objective-trim ok");
