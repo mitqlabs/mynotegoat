@@ -50,7 +50,7 @@ assert.ok(!shouldTrimExamObjective("Re-Exam", "Follow-Up", { ...on, enabled: fal
 const np2 = h("Vitals") + "<p>BP</p>" + h("Cervical Range of Motion") + "<p>C ROM</p>" + h("Knee Range of Motion") + "<p>K ROM</p>" + h("Musculature") +
   "<p>Palpation of the cervical musculature revealed hypertonicity.</p><p>Palpation of the lumbar musculature revealed spasm.</p><p>Palpation of the left shoulder musculature revealed tenderness.</p>";
 const o2 = trimNpObjective(np2, on)!;
-assert.ok(o2.includes("<p><strong><u>Cervical Musculature</u></strong></p><p>Palpation of the cervical"), o2);
+assert.ok(o2.includes("<p><strong><u>Cervical Musculature</u></strong><br>Palpation of the cervical"), o2);
 assert.ok(o2.includes("<u>Shoulder Musculature</u>") && o2.includes("Palpation of the left shoulder musculature revealed tenderness."));
 assert.ok(!o2.includes("<u>Musculature</u>") && !o2.includes("C ROM") && o2.includes("K ROM") && o2.includes("<p><br></p>"));
 // Copy Objective from NP: History left out, starting at the first body-region heading.
@@ -86,13 +86,13 @@ const real =
   "<p><br></p>" +
   "<p>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</p>";
 const expectedReal =
-  "<p><strong><u>Cervical Musculature</u></strong></p><p>Palpation of the cervical musculature revealed tenderness of the upper trapezius.</p>" +
+  "<p><strong><u>Cervical Musculature</u></strong><br>Palpation of the cervical musculature revealed tenderness of the upper trapezius.</p>" +
   "<p><br></p>" +
-  "<p><strong><u>Lumbar Musculature</u></strong></p><p>Palpation of the lumbar musculature revealed tenderness of the paraspinals.</p>" +
+  "<p><strong><u>Lumbar Musculature</u></strong><br>Palpation of the lumbar musculature revealed tenderness of the paraspinals.</p>" +
   "<p><br></p>" +
-  "<p><strong><u>Knee Range of Motion</u></strong></p><p>Flexion: 100/135 degrees | Extension: 40/0 degrees</p>" +
+  "<p><strong><u>Knee Range of Motion</u></strong><br>Flexion: 100/135 degrees | Extension: 40/0 degrees</p>" +
   "<p><br></p>" +
-  "<p><strong><u>Shoulder Musculature</u></strong></p><p>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</p>";
+  "<p><strong><u>Shoulder Musculature</u></strong><br>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</p>";
 assert.equal(trimNpObjective(real, on), expectedReal);
 
 // Same regions, Musculature heading in its own paragraph (musculature before ROM too).
@@ -111,14 +111,18 @@ const brLayout =
   "<p><strong><u>Lumbar Range of Motion</u></strong><br>Flexion: 60/90<br><br><strong><u>Musculature</u></strong><br>Palpation of the lumbar musculature revealed tightness.</p>";
 assert.equal(
   trimNpObjective(brLayout, on),
-  "<p><strong><u>Cervical Musculature</u></strong></p><p>Palpation of the cervical musculature revealed tenderness.</p>" +
+  "<p><strong><u>Cervical Musculature</u></strong><br>Palpation of the cervical musculature revealed tenderness.</p>" +
   "<p><br></p>" +
-  "<p><strong><u>Lumbar Musculature</u></strong></p><p>Palpation of the lumbar musculature revealed tightness.</p>",
+  "<p><strong><u>Lumbar Musculature</u></strong><br>Palpation of the lumbar musculature revealed tightness.</p>",
 );
 
-// Spacing: heading flush against its paragraph, exactly one blank between sections.
+// Target structure (Mike's hand-typed note in the editor):
+// a bold underlined heading, then <br>, then the paragraph in the SAME <p>
+// so CSS p-margins cannot open a gap under the heading. Sections are
+// separated by exactly one <p><br></p>.
+assert.ok(/Musculature<\/u><\/strong><br>Palpation/.test(expectedReal), "heading and body share a paragraph, joined by one <br>");
+assert.ok(!expectedReal.includes("</strong></p><p>"), "do not put the body in a following <p>");
 assert.ok(!expectedReal.includes("</p><p><br></p><p><br></p>"));
-assert.ok(!/Musculature<\/u><\/strong><\/p><p><br><\/p><p>Palpation/.test(expectedReal));
 assert.equal((trimNpObjective(real, on)!.match(/<p><br><\/p>/g) ?? []).length, 3);
 
 console.log("np-objective-trim ok");

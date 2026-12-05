@@ -254,14 +254,53 @@ function splitGenericMusculature(chunk: string, label: string): { html: string; 
   return { html: parts.join(BLANK), regions };
 }
 
-/** Heading flush against its paragraph; one blank line between sections; no leading/trailing empties. */
-function tidySectionHtml(html: string): string {
-  const blocks = splitBlocks(html).filter((b) => !isEmptyHtml(b) && !EMPTY_BLOCK.test(b));
-  return blocks.join("");
+function stripEdgeBreaks(html: string): string {
+  return html
+    .replace(/^(?:<br\s*\/?>|&nbsp;|&#160;|\u00a0|\s)+/gi, "")
+    .replace(/(?:<br\s*\/?>|&nbsp;|&#160;|\u00a0|\s)+$/gi, "")
+    .trim();
+}
+
+function innerOf(block: string): string {
+  let t = block.trim();
+  t = t.replace(/^<(p|div|h[1-6])(?:\s[^>]*)?>/i, "").replace(/<\/(p|div|h[1-6])>\s*$/i, "");
+  return stripEdgeBreaks(t);
+}
+
+/** Unwrap nested p/div and drop empty blocks, leaving heading/body inners. */
+function flattenInners(html: string): string[] {
+  const out: string[] = [];
+  for (const block of splitBlocks(html)) {
+    if (isEmptyHtml(block) || EMPTY_BLOCK.test(block)) continue;
+    const inner = innerOf(block);
+    if (!inner) continue;
+    if (/<(p|div|h[1-6])\b/i.test(inner)) {
+      out.push(...flattenInners(inner));
+      continue;
+    }
+    for (const piece of inner.split(/<br\s*\/?>/i)) {
+      const t = stripEdgeBreaks(piece);
+      if (t && !isEmptyHtml(t)) out.push(t);
+    }
+  }
+  return out;
+}
+
+/**
+ * One <p>: heading, a single <br>, then the text. That is how a hand-typed
+ * note looks in the editor (bold/underline heading, Shift+Enter, body) —
+ * no gap under the heading. Empty <p>/<br>/&nbsp; between heading and
+ * body are dropped. Sections are joined with exactly one <p><br></p>.
+ */
+function tightSection(html: string): string {
+  const pieces = flattenInners(html);
+  if (!pieces.length) return "";
+  if (pieces.length === 1) return `<p>${pieces[0]}</p>`;
+  return `<p>${pieces[0]}<br>${pieces.slice(1).join("<br>")}</p>`;
 }
 
 function joinSections(chunks: string[]): string {
-  const cleaned = chunks.map(tidySectionHtml).filter((c) => stripTags(c));
+  const cleaned = chunks.map(tightSection).filter((c) => stripTags(c));
   return cleaned.join(BLANK);
 }
 
