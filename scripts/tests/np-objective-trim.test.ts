@@ -194,6 +194,36 @@ assert.deepEqual(midRuns, [1, 1], "exactly one empty line between sections");
 assert.equal((normalized.match(/<p><br><\/p>/g) ?? []).length, 2);
 assert.ok(!normalized.includes("</strong></p><p>Palpation"), "every heading shares its paragraph, including the first");
 
+// Real re-exam notes indent with nested <blockquote> (the editor's Quote /
+// indent). #283 only looked at <p>, so the trimmer emitted invalid
+// <p><blockquote>…</blockquote></p>. Chrome then "repairs" that into extra
+// empty paragraphs and hoisted blockquotes, which look like 2–3 blank lines
+// between sections. Unwrap blockquotes and emit only clean <p>s.
+const bq =
+  "<p><b><u>Cervical Exam</u></b></p>" +
+  "<blockquote><blockquote>" +
+  "<blockquote><strong><u>Cervical Range of Motion</u></strong></blockquote>" +
+  "<blockquote>Flexion: 30/60 Degrees</blockquote>" +
+  "<blockquote><br></blockquote>" +
+  "<blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote>" +
+  "<blockquote>Palpation of the cervical musculature revealed tenderness of the paraspinals.</blockquote>" +
+  "<blockquote><br></blockquote>" +
+  "<blockquote><b><u>Lumbar Exam</u></b></blockquote>" +
+  "<blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote>" +
+  "<blockquote>Palpation of the lumbar musculature revealed tenderness of the quadratus lumborum.</blockquote>" +
+  "<blockquote><br></blockquote>" +
+  "<blockquote><strong><u>Musculature<br></u></strong>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</blockquote>" +
+  "</blockquote></blockquote>";
+const bqOut = trimNpObjective(bq, on)!;
+assert.ok(!/blockquote/i.test(bqOut), "no leftover blockquote wrappers\n" + bqOut);
+assert.ok(bqOut.includes("Cervical Musculature") && bqOut.includes("Lumbar Musculature") && bqOut.includes("Shoulder Musculature"));
+assert.ok(bqOut.includes("<br>Palpation of the cervical") || /Cervical Musculature<\/u><\/span><br>Palpation/.test(bqOut), bqOut);
+assert.ok(!bqOut.includes("Range of Motion") && !bqOut.includes("Cervical Exam"));
+assert.ok(bqOut.startsWith("<p>") && !bqOut.startsWith("<p><br>"));
+assert.ok(!bqOut.endsWith("<p><br></p>"));
+assert.equal((bqOut.match(/<p><br><\/p>/g) ?? []).length, 2, "one blank between each of 3 sections");
+assert.equal((bqOut.match(/<p\b/g) ?? []).length, 5, "3 content paragraphs + 2 blanks");
+
 console.log("np-objective-trim ok");
 
 

@@ -148,26 +148,62 @@ const PALPATION =
   /palpation\s+of\s+(?:the\s+)?(?:(?:left|right|bilateral|l|r|lt|rt)\s+)?([a-z][a-z\s/-]*?)\s+musculature/gi;
 const titleCase = (t: string) => t.trim().toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const BLANK = "<p><br></p>";
+/** Exam macros indent with <blockquote>; treat those as section containers. */
+const BLOCK_TAG = "p|div|h[1-6]|blockquote";
 const EMPTY_BLOCK =
-  /^(?:<(?:p|div|h[1-6])(?:\s[^>]*)?>\s*(?:&nbsp;|&#160;|\u00a0|<br\s*\/?>|\s)*<\/(?:p|div|h[1-6])>|<br\s*\/?>|&nbsp;|&#160;|\u00a0|\s)*$/i;
+  /^(?:<(?:p|div|h[1-6]|blockquote)(?:\s[^>]*)?>\s*(?:&nbsp;|&#160;|\u00a0|<br\s*\/?>|\s)*<\/(?:p|div|h[1-6]|blockquote)>|<br\s*\/?>|&nbsp;|&#160;|\u00a0|\s)*$/i;
 
 function isEmptyHtml(html: string): boolean {
   return !stripTags(html) && !/<(img|video|iframe|canvas|input)\b|data-macro-run-id|data-prompt-id/i.test(html);
 }
 
-/** Top-level blocks: p/div/h1-6, or a leftover inline run. */
+function stripOrphanTags(html: string): string {
+  return html
+    .replace(/^(?:\s*<\/(?:p|div|h[1-6]|blockquote|li|ul|ol|section)>\s*)+/gi, "")
+    .replace(/(?:\s*<\/(?:p|div|h[1-6]|blockquote|li|ul|ol|section)>\s*)+$/gi, "");
+}
+
+/** Index just after the matching close tag, or -1 if unclosed. Nest-aware. */
+function findMatchingClose(html: string, afterOpen: number, tag: string): number {
+  const re = new RegExp(`</?${tag}\\b[^>]*>`, "gi");
+  re.lastIndex = afterOpen;
+  let depth = 1;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    if (m[0][1] === "/") {
+      depth -= 1;
+      if (depth === 0) return m.index + m[0].length;
+    } else {
+      depth += 1;
+    }
+  }
+  return -1;
+}
+
+/** Top-level blocks: p/div/h1-6/blockquote (nest-aware), or a leftover inline run. */
 function splitBlocks(html: string): string[] {
   const out: string[] = [];
-  const re = /<(p|div|h[1-6])(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi;
-  let last = 0;
-  for (const m of html.matchAll(re)) {
-    const gap = html.slice(last, m.index!).trim();
+  let i = 0;
+  const openRe = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>`, "gi");
+  while (i < html.length) {
+    openRe.lastIndex = i;
+    const m = openRe.exec(html);
+    if (!m) {
+      const tail = stripOrphanTags(html.slice(i)).trim();
+      if (tail) out.push(tail);
+      break;
+    }
+    const gap = stripOrphanTags(html.slice(i, m.index)).trim();
     if (gap) out.push(gap);
-    out.push(m[0]);
-    last = m.index! + m[0].length;
+    const closeAt = findMatchingClose(html, m.index + m[0].length, m[1]);
+    if (closeAt < 0) {
+      const rest = stripOrphanTags(html.slice(m.index)).trim();
+      if (rest) out.push(rest);
+      break;
+    }
+    out.push(html.slice(m.index, closeAt));
+    i = closeAt;
   }
-  const tail = html.slice(last).trim();
-  if (tail) out.push(tail);
   return out;
 }
 
@@ -200,6 +236,7 @@ function headingChrome(chunk: string, label: string): { prefix: string; suffix: 
 function wrapP(inner: string): string {
   const t = inner.trim();
   if (!t) return "";
+  if (/^<blockquote\b/i.test(t)) return wrapP(innerOf(t));
   if (/^<(p|div|h[1-6])\b/i.test(t)) return t;
   return `<p>${t.replace(/^<br\s*\/?>/i, "").replace(/<br\s*\/?>$/i, "").replace(/<\/p>$/i, "").trim()}</p>`;
 }
@@ -212,16 +249,16 @@ function closeOpenP(heading: string): string {
 }
 
 function bodyUnits(afterHeading: string): string[] {
-  let rest = afterHeading.replace(/^<\/(?:p|div|h[1-6])>/i, "");
+  let rest = afterHeading.replace(/^(?:\s*<\/(?:p|div|h[1-6]|blockquote)>)+/i, "");
   // Soft breaks inside the leftover of the heading's paragraph.
   const units: string[] = [];
   for (const block of splitBlocks(rest)) {
-    if (/^<(p|div|h[1-6])\b/i.test(block)) {
-      if (!isEmptyHtml(block)) units.push(block);
+    if (new RegExp(`^<(${BLOCK_TAG})\\b`, "i").test(block)) {
+      if (!isEmptyHtml(block) && !EMPTY_BLOCK.test(block)) units.push(block);
       continue;
     }
     for (const piece of block.split(/<br\s*\/?>/i)) {
-      const t = piece.replace(/<\/(?:p|div|h[1-6])>/gi, "").trim();
+      const t = piece.replace(/<\/(?:p|div|h[1-6]|blockquote)>/gi, "").trim();
       if (t && !isEmptyHtml(t)) units.push(wrapP(t));
     }
   }
@@ -263,7 +300,7 @@ function stripEdgeBreaks(html: string): string {
 
 function innerOf(block: string): string {
   let t = block.trim();
-  t = t.replace(/^<(p|div|h[1-6])(?:\s[^>]*)?>/i, "").replace(/<\/(p|div|h[1-6])>\s*$/i, "");
+  t = t.replace(new RegExp(`^<(${BLOCK_TAG})(?:\\s[^>]*)?>`, "i"), "").replace(new RegExp(`</(?:${BLOCK_TAG})>\\s*$`, "i"), "");
   return stripEdgeBreaks(t);
 }
 
@@ -274,13 +311,13 @@ function flattenInners(html: string): string[] {
     if (isEmptyHtml(block) || EMPTY_BLOCK.test(block)) continue;
     const inner = innerOf(block);
     if (!inner) continue;
-    if (/<(p|div|h[1-6])\b/i.test(inner)) {
+    if (new RegExp(`<(${BLOCK_TAG})\\b`, "i").test(inner)) {
       out.push(...flattenInners(inner));
       continue;
     }
     for (const piece of inner.split(/<br\s*\/?>/i)) {
-      const t = stripEdgeBreaks(piece);
-      if (t && !isEmptyHtml(t)) out.push(t);
+      const t = stripEdgeBreaks(piece).replace(/<\/?(?:blockquote)(?:\s[^>]*)?>/gi, "").trim();
+      if (t && !isEmptyHtml(t) && !EMPTY_BLOCK.test(t)) out.push(t);
     }
   }
   return out;
@@ -322,18 +359,16 @@ function isHeadingOnlyInner(inner: string): boolean {
 
 /** Lift wrapper divs so every top-level p/div is its own block, including empties. */
 function liftedBlocks(html: string): string[] {
-  const raw = splitBlocks(html.replace(/^(\s*<\/[^>]+>)+/, ""));
+  const raw = splitBlocks(stripOrphanTags(html.replace(/^(\s*<\/[^>]+>)+/, "")));
   const out: string[] = [];
   for (const block of raw) {
     const inner = innerOf(block);
-    if (/^<(div|section)(?:\s[^>]*)?>/i.test(block.trim()) && /<(p|div|h[1-6])\b/i.test(inner)) {
+    if (/^<(div|section|blockquote)(?:\s[^>]*)?>/i.test(block.trim()) && new RegExp(`<(${BLOCK_TAG})\\b`, "i").test(inner)) {
       out.push(...liftedBlocks(inner));
     } else {
       out.push(block);
     }
   }
-  const tailGap = html.replace(/^(\s*<\/[^>]+>)+/, "");
-  // splitBlocks already keeps leftover inline runs; nothing else to do.
   return out;
 }
 
