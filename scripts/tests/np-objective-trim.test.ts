@@ -60,4 +60,66 @@ const withHead = dropNpHistory(h("Vitals") + "<p>x</p>" + h("Head Exam") + "<p>o
 assert.ok(withHead.startsWith("<p><strong><u>Head Exam"));
 assert.equal(dropNpHistory("<p>no headings</p>"), null);
 assert.equal(normalizeNpObjectiveTrim({}).copyLeavesOutHistory, true);
+
+// Real-world re-exam layout from the editor: each region is ROM, then a
+// GENERIC Musculature heading that shares its paragraph with one
+// "Palpation of the <region> musculature..." line. Extra empty <p><br>
+// and &nbsp; paragraphs sit between regions. Shoulder already has a
+// region heading, with a blank line before its paragraph. Knee has ROM
+// only. Headings use <p><strong><u>…</u></strong></p>, the editor's
+// bold+underline form; blank lines are <p><br></p>.
+const real =
+  h("Cervical Range of Motion") +
+  "<p>Flexion: 50/50 degrees | Extension: 60/60 degrees | Left Lateral Bending: 40/40 degrees | Right Lateral Bending: 40/40 degrees</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Musculature</u></strong> Palpation of the cervical musculature revealed tenderness of the upper trapezius.</p>" +
+  "<p><br></p><p><br></p>" +
+  h("Lumbar Range of Motion") +
+  "<p>Flexion: 60/90 degrees | Extension: 20/30 degrees</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Musculature</u></strong> Palpation of the lumbar musculature revealed tenderness of the paraspinals.</p>" +
+  "<p><br></p><p>&nbsp;</p>" +
+  h("Knee Range of Motion") +
+  "<p>Flexion: 100/135 degrees | Extension: 40/0 degrees</p>" +
+  "<p><br></p><p><br></p>" +
+  h("Shoulder Musculature") +
+  "<p><br></p>" +
+  "<p>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</p>";
+const expectedReal =
+  "<p><strong><u>Cervical Musculature</u></strong></p><p>Palpation of the cervical musculature revealed tenderness of the upper trapezius.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Lumbar Musculature</u></strong></p><p>Palpation of the lumbar musculature revealed tenderness of the paraspinals.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Knee Range of Motion</u></strong></p><p>Flexion: 100/135 degrees | Extension: 40/0 degrees</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Shoulder Musculature</u></strong></p><p>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</p>";
+assert.equal(trimNpObjective(real, on), expectedReal);
+
+// Same regions, Musculature heading in its own paragraph (musculature before ROM too).
+const muscThenRom =
+  h("Musculature") + "<p>Palpation of the cervical musculature revealed tightness.</p>" +
+  h("Cervical Range of Motion") + "<p>Flexion: 50/50 degrees</p>" +
+  h("Knee Range of Motion") + "<p>Flexion: 100/135 degrees</p>";
+const muscThenRomOut = trimNpObjective(muscThenRom, on)!;
+assert.ok(muscThenRomOut.includes("Cervical Musculature") && muscThenRomOut.includes("Palpation of the cervical"));
+assert.ok(muscThenRomOut.includes("Knee Range of Motion") && !muscThenRomOut.includes("Cervical Range"));
+
+// Legacy contentEditable: heading + body in one <p>, split by <br>.
+const brLayout =
+  "<p><strong><u>Cervical Range of Motion</u></strong><br>Flexion: 50/50 degrees<br><br><strong><u>Musculature</u></strong><br>Palpation of the cervical musculature revealed tenderness.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Lumbar Range of Motion</u></strong><br>Flexion: 60/90<br><br><strong><u>Musculature</u></strong><br>Palpation of the lumbar musculature revealed tightness.</p>";
+assert.equal(
+  trimNpObjective(brLayout, on),
+  "<p><strong><u>Cervical Musculature</u></strong></p><p>Palpation of the cervical musculature revealed tenderness.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Lumbar Musculature</u></strong></p><p>Palpation of the lumbar musculature revealed tightness.</p>",
+);
+
+// Spacing: heading flush against its paragraph, exactly one blank between sections.
+assert.ok(!expectedReal.includes("</p><p><br></p><p><br></p>"));
+assert.ok(!/Musculature<\/u><\/strong><\/p><p><br><\/p><p>Palpation/.test(expectedReal));
+assert.equal((trimNpObjective(real, on)!.match(/<p><br><\/p>/g) ?? []).length, 3);
+
 console.log("np-objective-trim ok");
+

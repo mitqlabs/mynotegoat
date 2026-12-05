@@ -144,45 +144,126 @@ const KIND_RE: [NpTrimKind, RegExp][] = [
   ["exam", /\bexam\b|abrasion|swelling/i],
 ];
 
-const PALPATION = /palpation\s+of\s+the\s+(?:(?:left|right|bilateral|l|r)\s+)?([a-z][a-z\s/-]*?)\s+musculature/i;
+const PALPATION =
+  /palpation\s+of\s+(?:the\s+)?(?:(?:left|right|bilateral|l|r|lt|rt)\s+)?([a-z][a-z\s/-]*?)\s+musculature/gi;
 const titleCase = (t: string) => t.trim().toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const BLANK = "<p><br></p>";
+const EMPTY_BLOCK =
+  /^(?:<(?:p|div|h[1-6])(?:\s[^>]*)?>\s*(?:&nbsp;|&#160;|\u00a0|<br\s*\/?>|\s)*<\/(?:p|div|h[1-6])>|<br\s*\/?>|&nbsp;|&#160;|\u00a0|\s)*$/i;
+
+function isEmptyHtml(html: string): boolean {
+  return !stripTags(html) && !/<(img|video|iframe|canvas|input)\b|data-macro-run-id|data-prompt-id/i.test(html);
+}
+
+/** Top-level blocks: p/div/h1-6, or a leftover inline run. */
+function splitBlocks(html: string): string[] {
+  const out: string[] = [];
+  const re = /<(p|div|h[1-6])(?:\s[^>]*)?>[\s\S]*?<\/\1>/gi;
+  let last = 0;
+  for (const m of html.matchAll(re)) {
+    const gap = html.slice(last, m.index!).trim();
+    if (gap) out.push(gap);
+    out.push(m[0]);
+    last = m.index! + m[0].length;
+  }
+  const tail = html.slice(last).trim();
+  if (tail) out.push(tail);
+  return out;
+}
+
+function palpationRegion(text: string): string | null {
+  PALPATION.lastIndex = 0;
+  const m = PALPATION.exec(text);
+  return m ? titleCase(m[1]) : null;
+}
+
+function allPalpationRegions(text: string): string[] {
+  const out: string[] = [];
+  PALPATION.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = PALPATION.exec(text))) out.push(titleCase(m[1]));
+  return out;
+}
+
+function headingChrome(chunk: string, label: string): { prefix: string; suffix: string; afterHeading: string } | null {
+  const at = chunk.toLowerCase().indexOf(label.toLowerCase());
+  if (at < 0) return null;
+  const prefix = chunk.slice(0, at);
+  const after = chunk.slice(at + label.length);
+  // Closing emphasis tags, a trailing colon, then the rest is the body.
+  const close = after.match(/^(?:\s*(?:<\/(?:u|b|strong|em|i|span|font)>|:|&nbsp;|&#160;|\u00a0))*/i);
+  const consumed = close?.[0] ?? "";
+  const suffix = consumed.replace(/[:\s\u00a0]+$/g, "").replace(/&nbsp;|&#160;/gi, "");
+  return { prefix, suffix, afterHeading: after.slice(consumed.length) };
+}
+
+function wrapP(inner: string): string {
+  const t = inner.trim();
+  if (!t) return "";
+  if (/^<(p|div|h[1-6])\b/i.test(t)) return t;
+  return `<p>${t.replace(/^<br\s*\/?>/i, "").replace(/<br\s*\/?>$/i, "").replace(/<\/p>$/i, "").trim()}</p>`;
+}
+
+function closeOpenP(heading: string): string {
+  const opens = (heading.match(/<p\b/gi) ?? []).length;
+  const closes = (heading.match(/<\/p>/gi) ?? []).length;
+  if (opens > closes) return `${heading}</p>`;
+  return heading;
+}
+
+function bodyUnits(afterHeading: string): string[] {
+  let rest = afterHeading.replace(/^<\/(?:p|div|h[1-6])>/i, "");
+  // Soft breaks inside the leftover of the heading's paragraph.
+  const units: string[] = [];
+  for (const block of splitBlocks(rest)) {
+    if (/^<(p|div|h[1-6])\b/i.test(block)) {
+      if (!isEmptyHtml(block)) units.push(block);
+      continue;
+    }
+    for (const piece of block.split(/<br\s*\/?>/i)) {
+      const t = piece.replace(/<\/(?:p|div|h[1-6])>/gi, "").trim();
+      if (t && !isEmptyHtml(t)) units.push(wrapP(t));
+    }
+  }
+  return units;
+}
 
 /** Split a generic "Musculature" block into one titled section per palpation paragraph. */
 function splitGenericMusculature(chunk: string, label: string): { html: string; regions: string[] } | null {
-  const at = chunk.indexOf(label);
-  if (at < 0) return null;
-  const afterLabel = chunk.slice(at + label.length);
-  const lineEnd = afterLabel.search(/<\/(p|div|h[1-6])>|<br\s*\/?>/i);
-  if (lineEnd < 0) return null;
-  const endTag = /^<\/(p|div|h[1-6])>|^<br\s*\/?>/i.exec(afterLabel.slice(lineEnd))![0];
-  const headPrefix = chunk.slice(0, at);
-  const headSuffix = (afterLabel.slice(0, lineEnd).match(/<[^>]+>/g) ?? []).join("") + endTag;
-  const body = afterLabel.slice(lineEnd + endTag.length);
-  const paras = /<(p|div)\b/i.test(body)
-    ? body.match(/<(p|div)\b[^>]*>[\s\S]*?<\/\1>/gi) ?? []
-    : body.split(/<br\s*\/?>/i).map((x) => x.trim()).filter((x) => stripTags(x)).map((x) => `<p>${x}</p>`);
+  const chrome = headingChrome(chunk, label);
+  if (!chrome) return null;
+  const units = bodyUnits(chrome.afterHeading);
   const regions: string[] = [];
   const parts: string[] = [];
-  let leftover = "";
-  for (const para of paras) {
-    if (!stripTags(para)) continue;
-    const m = PALPATION.exec(stripTags(para));
-    if (!m) {
-      leftover += para;
+  const leftover: string[] = [];
+  for (const unit of units) {
+    const region = palpationRegion(stripTags(unit));
+    if (!region) {
+      leftover.push(unit);
       continue;
     }
-    const region = titleCase(m[1]);
     regions.push(region.toLowerCase());
-    let heading = `${headPrefix}${region} Musculature${headSuffix}`;
-    if (!/^\s*<(p|div|h[1-6])\b/i.test(heading)) heading = `<p>${heading.replace(/<br\s*\/?>$/i, "")}</p>`;
-    parts.push(heading + para);
+    const heading = wrapP(closeOpenP(`${chrome.prefix}${region} Musculature${chrome.suffix}`));
+    parts.push(heading + wrapP(unit));
   }
   if (!parts.length) return null;
-  if (leftover) parts.unshift(chunk.slice(0, at + label.length + lineEnd + endTag.length) + leftover);
+  if (leftover.length) {
+    const heading = wrapP(closeOpenP(`${chrome.prefix}${label}${chrome.suffix}`));
+    parts.unshift(heading + leftover.join(""));
+  }
   return { html: parts.join(BLANK), regions };
 }
 
-const BLANK = "<p><br></p>";
+/** Heading flush against its paragraph; one blank line between sections; no leading/trailing empties. */
+function tidySectionHtml(html: string): string {
+  const blocks = splitBlocks(html).filter((b) => !isEmptyHtml(b) && !EMPTY_BLOCK.test(b));
+  return blocks.join("");
+}
+
+function joinSections(chunks: string[]): string {
+  const cleaned = chunks.map(tidySectionHtml).filter((c) => stripTags(c));
+  return cleaned.join(BLANK);
+}
 
 export function trimNpObjective(html: string, config: NpObjectiveTrimConfig): string | null {
   if (!html || !html.trim()) return null;
@@ -202,10 +283,15 @@ export function trimNpObjective(html: string, config: NpObjectiveTrimConfig): st
   const muscRegions = new Set(rows.filter((r) => r.kind === "musculature" && r.region).map((r) => r.region));
   rows.forEach((r, i) => {
     if (r.kind !== "musculature" || r.region) return;
-    const res = splitGenericMusculature(html.slice(r.start, r.end), r.label);
-    if (!res) return;
-    split.set(i, res.html);
-    res.regions.forEach((g) => muscRegions.add(g));
+    const chunk = html.slice(r.start, r.end);
+    const res = splitGenericMusculature(chunk, r.label);
+    if (res) {
+      split.set(i, res.html);
+      res.regions.forEach((g) => muscRegions.add(g));
+      return;
+    }
+    // Even if retitling fails, a palpation paragraph still means this region has musculature.
+    allPalpationRegions(stripTags(chunk)).forEach((g) => muscRegions.add(g.toLowerCase()));
   });
   const keep = rows.map((r, i) => ({ ...r, i })).filter((r) => {
     if (!r.kind || !config.keep[r.kind]) return false;
@@ -221,19 +307,11 @@ export function trimNpObjective(html: string, config: NpObjectiveTrimConfig): st
     return true;
   });
   // A lone generic heading with nothing under it is not worth keeping.
-  const meaningful = keep.filter((r) => r.region || stripTags(html.slice(r.start, r.end)).length > r.label.length + 2);
+  const meaningful = keep.filter((r) => r.region || split.has(r.i) || stripTags(html.slice(r.start, r.end)).length > r.label.length + 2);
   if (!meaningful.length) return null;
 
-  const chunks = keep
-    .map((r) => ({ label: r.label, html: (split.get(r.i) ?? html.slice(r.start, r.end)).trim() }))
-    .map((c) => ({ ...c, html: c.html.replace(/^(\s*<\/[^>]+>)+/, "").replace(/(<p><br\s*\/?><\/p>\s*)+$/i, "").trim() }))
-    .filter((c) => stripTags(c.html));
-  // A bare heading (e.g. "Musculature") sits right on top of what follows.
-  const out = chunks
-    .map((c, i) => (i === 0 ? "" : stripTags(chunks[i - 1].html).replace(/[:\s]+$/, "") === chunks[i - 1].label ? "" : BLANK) + c.html)
-    .join("");
-  const cleaned = out.replace(/^(\s*<\/[^>]+>)+/, "").trim();
-  return stripTags(cleaned) ? cleaned : null;
+  const out = joinSections(keep.map((r) => split.get(r.i) ?? html.slice(r.start, r.end)));
+  return stripTags(out) ? out : null;
 }
 
 /**
