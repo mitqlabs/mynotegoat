@@ -2763,23 +2763,28 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       return;
     }
     // Optional office setting: when the target is a regular visit and the
-    // source is an exam (NP or Re-Exam), trim Objective to the kept sections.
-    // When the target is a Re-Exam, Copy Objective from an NP still leaves
-    // out History; a Re-Exam source copies in full.
+    // source is an exam (NP or Re-Exam), trim Objective to the kept sections
+    // and normalize that trimmed HTML. A Re-Exam or New Patient target is a
+    // plain copy — no trim, no spacing normalizer, no blockquote unwrap.
+    // Copy Objective from an NP onto a Re-Exam can still leave out History.
     const npTrimSetting = macroLibrary.saltDefaults.npObjectiveTrim;
-    if (activeSection === "objective" && npTrimSetting?.enabled) {
-      const sourceType = saltSourceEncounter.appointmentType ?? "";
-      const targetType = selectedEncounter.appointmentType ?? "";
-      if (shouldTrimExamObjective(sourceType, targetType, npTrimSetting)) {
-        const trimmed = trimNpObjective(sourceText, npTrimSetting);
-        if (trimmed) sourceText = trimmed;
-      } else if (
-        npTrimSetting.copyLeavesOutHistory &&
-        isNewPatientExamType(sourceType)
-      ) {
-        const withoutHistory = dropNpHistory(sourceText);
-        if (withoutHistory) sourceText = withoutHistory;
-      }
+    const sourceType = saltSourceEncounter.appointmentType ?? "";
+    const targetType = selectedEncounter.appointmentType ?? "";
+    const trimObjective =
+      activeSection === "objective" &&
+      !!npTrimSetting &&
+      shouldTrimExamObjective(sourceType, targetType, npTrimSetting);
+    if (trimObjective) {
+      const trimmed = trimNpObjective(sourceText, npTrimSetting);
+      if (trimmed) sourceText = trimmed;
+    } else if (
+      activeSection === "objective" &&
+      npTrimSetting?.enabled &&
+      npTrimSetting.copyLeavesOutHistory &&
+      isNewPatientExamType(sourceType)
+    ) {
+      const withoutHistory = dropNpHistory(sourceText);
+      if (withoutHistory) sourceText = withoutHistory;
     }
     const currentText = selectedEncounter.soap[activeSection].trim();
     if (currentText && currentText !== sourceText) {
@@ -2805,10 +2810,11 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     // then carry the underlying macro runs over so taps still re-open the
     // picker on the destination encounter.
     const rewritten = rewriteMacroRunIds(sourceText);
+    // Only rewrite spacing when this copy was trimmed (exam → regular visit).
+    // Re-exam → re-exam (and any other full copy) must stay byte-for-byte
+    // the source, aside from re-keyed macro ids.
     const rewrittenText =
-      activeSection === "objective" && npTrimSetting?.enabled
-        ? normalizeCarriedObjective(rewritten.html)
-        : rewritten.html;
+      trimObjective ? normalizeCarriedObjective(rewritten.html) : rewritten.html;
     const idMap = rewritten.idMap;
     setSoapSection(selectedEncounter.id, activeSection, rewrittenText);
     let copiedRunCount = 0;
