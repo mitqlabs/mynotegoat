@@ -301,7 +301,80 @@ function tightSection(html: string): string {
 
 function joinSections(chunks: string[]): string {
   const cleaned = chunks.map(tightSection).filter((c) => stripTags(c));
-  return cleaned.join(BLANK);
+  return normalizeCarriedObjective(cleaned.join(BLANK));
+}
+
+function isVisuallyEmptyBlock(html: string): boolean {
+  return !stripTags(html) && !/<(img|video|iframe|canvas|input)\b/i.test(html);
+}
+
+function isHeadingOnlyInner(inner: string): boolean {
+  const afterBr = inner.split(/<br\s*\/?>/i).map((p) => stripEdgeBreaks(p)).filter((p) => p && !isVisuallyEmptyBlock(p));
+  if (afterBr.length !== 1) return false;
+  const text = stripTags(afterBr[0]);
+  if (!text || text.length > 60 || /^palpation\b/i.test(text)) return false;
+  // The whole text is a section title, not a sentence that happens to mention one.
+  return /^(?:[a-z][a-z\s/-]*\s+)?(?:musculature|range\s+of\s+motion|rom)$/i.test(text)
+    || /^(?:head\s+)?exam\b/i.test(text)
+    || /^(?:orthop(a)?edic|neurological)\s+assessment$/i.test(text)
+    || /^vitals$/i.test(text);
+}
+
+/** Lift wrapper divs so every top-level p/div is its own block, including empties. */
+function liftedBlocks(html: string): string[] {
+  const raw = splitBlocks(html.replace(/^(\s*<\/[^>]+>)+/, ""));
+  const out: string[] = [];
+  for (const block of raw) {
+    const inner = innerOf(block);
+    if (/^<(div|section)(?:\s[^>]*)?>/i.test(block.trim()) && /<(p|div|h[1-6])\b/i.test(inner)) {
+      out.push(...liftedBlocks(inner));
+    } else {
+      out.push(block);
+    }
+  }
+  const tailGap = html.replace(/^(\s*<\/[^>]+>)+/, "");
+  // splitBlocks already keeps leftover inline runs; nothing else to do.
+  return out;
+}
+
+/**
+ * Final pass used right before the trimmed Objective is inserted (auto
+ * carry-forward, Copy SOAP, Copy Objective). No empty line at the start
+ * or end. Exactly one <p><br></p> between sections. Every heading,
+ * including the first, shares a <p> with its paragraph via a single <br>.
+ */
+export function normalizeCarriedObjective(html: string): string {
+  if (!html || !html.trim()) return html;
+  const blocks = liftedBlocks(html);
+  type Item = { empty: boolean; html: string };
+  const items: Item[] = blocks.map((b) => ({ empty: isVisuallyEmptyBlock(b) || EMPTY_BLOCK.test(b), html: b }));
+
+  const sections: string[] = [];
+  let i = 0;
+  while (i < items.length && items[i].empty) i += 1; // drop leading empties
+  while (i < items.length) {
+    if (items[i].empty) {
+      i += 1;
+      continue;
+    }
+    const parts = [items[i].html];
+    const firstInner = innerOf(items[i].html);
+    i += 1;
+    // Heading in its own block, maybe with empty lines under it: attach the
+    // following paragraph and drop those empties so the first section is
+    // as tight as the later ones.
+    if (isHeadingOnlyInner(firstInner)) {
+      while (i < items.length && items[i].empty) i += 1;
+      if (i < items.length && !items[i].empty && !isHeadingOnlyInner(innerOf(items[i].html))) {
+        parts.push(items[i].html);
+        i += 1;
+      }
+    }
+    const tight = tightSection(parts.join(""));
+    if (tight) sections.push(tight);
+    while (i < items.length && items[i].empty) i += 1; // trailing empties of this section dropped; a single blank is added on join
+  }
+  return sections.join(BLANK);
 }
 
 export function trimNpObjective(html: string, config: NpObjectiveTrimConfig): string | null {
@@ -350,7 +423,8 @@ export function trimNpObjective(html: string, config: NpObjectiveTrimConfig): st
   if (!meaningful.length) return null;
 
   const out = joinSections(keep.map((r) => split.get(r.i) ?? html.slice(r.start, r.end)));
-  return stripTags(out) ? out : null;
+  const normalized = normalizeCarriedObjective(out);
+  return stripTags(normalized) ? normalized : null;
 }
 
 /**

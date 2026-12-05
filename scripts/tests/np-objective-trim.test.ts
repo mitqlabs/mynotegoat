@@ -7,6 +7,7 @@ import {
   shouldTrimExamObjective,
   isNewPatientExamType,
   isRegularVisitType,
+  normalizeCarriedObjective,
   normalizeNpObjectiveTrim,
   trimNpObjective,
 } from "../../src/lib/np-objective-trim";
@@ -125,5 +126,74 @@ assert.ok(!expectedReal.includes("</strong></p><p>"), "do not put the body in a 
 assert.ok(!expectedReal.includes("</p><p><br></p><p><br></p>"));
 assert.equal((trimNpObjective(real, on)!.match(/<p><br><\/p>/g) ?? []).length, 3);
 
+
+// Real Copy-SOAP shape: ROM then a generic Musculature heading, blanks the
+// editor stores between regions, and a FIRST section whose heading and
+// paragraph are in separate <p> tags (the source of the heading gap).
+const messy =
+  "<p><br></p>" +
+  h("Cervical Range of Motion") +
+  "<p>Flexion: 50/50 degrees | Extension: 60/60 degrees</p>" +
+  "<p><br></p>" +
+  h("Musculature") +
+  "<p><br></p>" +
+  "<p>Palpation of the cervical musculature revealed tenderness of the upper trapezius.</p>" +
+  "<p><br></p><p><br></p>" +
+  h("Lumbar Range of Motion") +
+  "<p>Flexion: 60/90 degrees</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Musculature</u></strong><br>Palpation of the lumbar musculature revealed tenderness of the paraspinals.</p>" +
+  "<p><br></p><p>&nbsp;</p><p><br></p>" +
+  h("Shoulder Musculature") +
+  "<p><br></p>" +
+  "<p>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</p>" +
+  "<p><br></p>";
+const expectedClean =
+  "<p><strong><u>Cervical Musculature</u></strong><br>Palpation of the cervical musculature revealed tenderness of the upper trapezius.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Lumbar Musculature</u></strong><br>Palpation of the lumbar musculature revealed tenderness of the paraspinals.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Shoulder Musculature</u></strong><br>Palpation of the left shoulder musculature revealed tenderness of the supraspinatus.</p>";
+assert.equal(trimNpObjective(messy, on), expectedClean);
+
+// Final normalizer: 1 empty at the top, heading and body as separate <p>s
+// with a blank between them, 3 blanks between sections, 1 at the end.
+const alreadyTrimmedButLoose =
+  "<p><br></p>" +
+  "<p><strong><u>Cervical Musculature</u></strong></p>" +
+  "<p><br></p>" +
+  "<p>Palpation of the cervical musculature revealed tenderness.</p>" +
+  "<p><br></p><p><br></p><p><br></p>" +
+  "<p><strong><u>Lumbar Musculature</u></strong><br>Palpation of the lumbar musculature revealed tightness.</p>" +
+  "<p><br></p><p><br></p><p><br></p>" +
+  "<p><strong><u>Shoulder Musculature</u></strong><br>Palpation of the left shoulder musculature revealed tenderness.</p>" +
+  "<p><br></p>";
+const normalized = normalizeCarriedObjective(alreadyTrimmedButLoose);
+assert.equal(
+  normalized,
+  "<p><strong><u>Cervical Musculature</u></strong><br>Palpation of the cervical musculature revealed tenderness.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Lumbar Musculature</u></strong><br>Palpation of the lumbar musculature revealed tightness.</p>" +
+  "<p><br></p>" +
+  "<p><strong><u>Shoulder Musculature</u></strong><br>Palpation of the left shoulder musculature revealed tenderness.</p>",
+);
+const blocks = normalized.match(/<p\b[^>]*>[\s\S]*?<\/p>/g) ?? [];
+const empty = (b: string) => !b.replace(/<[^>]+>/g, "").replace(/&nbsp;|\s/g, "");
+assert.equal(empty(blocks[0]), false, "zero leading empties");
+assert.equal(empty(blocks[blocks.length - 1]), false, "zero trailing empties");
+const midRuns: number[] = [];
+let run = 0;
+for (const b of blocks) {
+  if (empty(b)) run += 1;
+  else {
+    if (run) midRuns.push(run);
+    run = 0;
+  }
+}
+assert.deepEqual(midRuns, [1, 1], "exactly one empty line between sections");
+assert.equal((normalized.match(/<p><br><\/p>/g) ?? []).length, 2);
+assert.ok(!normalized.includes("</strong></p><p>Palpation"), "every heading shares its paragraph, including the first");
+
 console.log("np-objective-trim ok");
+
 

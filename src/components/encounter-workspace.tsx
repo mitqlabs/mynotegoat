@@ -85,7 +85,7 @@ import { EncounterGoat } from "@/components/encounter-goat";
 import { useTreatmentPlanSettings } from "@/hooks/use-treatment-plan-settings";
 import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from "@/lib/mock-data";
 import { hasSoapContent, mergeNotesByNewest, pickSaltSource } from "@/lib/salt-source";
-import { dropNpHistory, isNewPatientExamType, shouldTrimExamObjective, trimNpObjective } from "@/lib/np-objective-trim";
+import { dropNpHistory, isNewPatientExamType, normalizeCarriedObjective, shouldTrimExamObjective, trimNpObjective } from "@/lib/np-objective-trim";
 import { carryForwardNoteText, decideOpenNoteUpdate } from "@/lib/plan-carry-forward";
 import { buildSoapPrintDocument } from "@/lib/print-soap";
 import { decideFillVisit, fillDateSpan, fillPromptText } from "@/lib/fill-plan-rules";
@@ -891,7 +891,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         // Re-key every data-macro-run-id in the source HTML, then carry the
         // underlying macro runs over so the copy stays editable as macros.
         const idMap = new Map<string, string>();
-        const rewrittenText = sourceText.replace(
+        let rewrittenText = sourceText.replace(
           /data-macro-run-id=["']([^"']+)["']/g,
           (_match, oldId: string) => {
             let newId = idMap.get(oldId);
@@ -902,6 +902,9 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
             return `data-macro-run-id="${newId}"`;
           },
         );
+        if (section === "objective" && trimObjective) {
+          rewrittenText = normalizeCarriedObjective(rewrittenText);
+        }
         setSoapSection(newEncounterId, section, rewrittenText);
         idMap.forEach((newId, oldId) => {
           const sourceRun = sourceEncounter.macroRuns.find((entry) => entry.id === oldId);
@@ -2801,7 +2804,12 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     // the new per-prompt span format and the legacy single-wrapper format),
     // then carry the underlying macro runs over so taps still re-open the
     // picker on the destination encounter.
-    const { html: rewrittenText, idMap } = rewriteMacroRunIds(sourceText);
+    const rewritten = rewriteMacroRunIds(sourceText);
+    const rewrittenText =
+      activeSection === "objective" && npTrimSetting?.enabled
+        ? normalizeCarriedObjective(rewritten.html)
+        : rewritten.html;
+    const idMap = rewritten.idMap;
     setSoapSection(selectedEncounter.id, activeSection, rewrittenText);
     let copiedRunCount = 0;
     idMap.forEach((newId, oldId) => {
@@ -2888,7 +2896,12 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         const trimmed = trimNpObjective(sourceText, npTrimSetting);
         if (trimmed) sourceText = trimmed;
       }
-      const { html: rewrittenText, idMap } = rewriteMacroRunIds(sourceText);
+      const rewritten = rewriteMacroRunIds(sourceText);
+      const rewrittenText =
+        section === "objective" && trimObjective
+          ? normalizeCarriedObjective(rewritten.html)
+          : rewritten.html;
+      const idMap = rewritten.idMap;
       setSoapSection(selectedEncounter.id, section, rewrittenText);
       idMap.forEach((newId, oldId) => {
         const sourceRun = saltSourceEncounter.macroRuns.find((entry) => entry.id === oldId);
