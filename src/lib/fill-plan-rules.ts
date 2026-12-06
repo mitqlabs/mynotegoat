@@ -1,11 +1,14 @@
 /**
  * Fill Treatment Plan — which later visits it may touch (pure, unit-tested).
  *
- * "That day is done": a Checked Out visit or a closed note is never changed,
- * and nothing dated on or before the open (source) note is ever looked at.
+ * "That day is done": a closed note is never changed, and a Checked Out visit
+ * that still has a note is never changed. A Checked Out visit with no note
+ * (for example after the note was deleted) is fillable again, same as
+ * Checked In with no note. Nothing dated on or before the open (source)
+ * note is ever looked at.
  *
- *   • New note   — visit dated AFTER the source note, Checked In, no note yet,
- *                  dated today or later.
+ *   • New note   — visit dated AFTER the source note, Checked In (or Checked
+ *                  Out with no note), no note yet, dated today or later.
  *   • Past visit (before today) Checked In with no note — rare / accidental,
  *                  so never filled silently ("fillPast"): Fill's one prompt
  *                  lists them on their own line, and Cancel changes nothing.
@@ -37,7 +40,13 @@ export function decideFillVisit(input: {
   if (!dateIso || !sourceIso || dateIso <= sourceIso) return null;
   if (status === "Canceled") return { action: "skip", kind: "inactive", reason: "Canceled" };
   if (status === "No Show") return { action: "skip", kind: "inactive", reason: "No Show" };
-  if (status === "Check Out") return { action: "skip", kind: "done", reason: "Checked Out — that day is done" };
+  const checkedOut = status === "Check Out" || status === "Checked Out";
+  // Checked Out with no note is treated like Checked In (the visit is not
+  // actually done — often the note was deleted and status was left behind).
+  if (checkedOut && !note) {
+    return dateIso < todayIso ? { action: "fillPast" } : { action: "fill" };
+  }
+  if (checkedOut) return { action: "skip", kind: "done", reason: "Checked Out — that day is done" };
   if (note?.signed) return { action: "skip", kind: "done", reason: "Note is closed — that day is done" };
   if (status !== "Check In") return { action: "skip", kind: "notCheckedIn", reason: "Not checked in yet" };
   if (!note) return dateIso < todayIso ? { action: "fillPast" } : { action: "fill" };
@@ -72,7 +81,7 @@ export type FillPrompt = {
 };
 
 export const FILL_NOTHING_TEXT = "Nothing to fill. All visits are already done or checked out.";
-export const FILL_UNCHANGED_LINE = "Checked-out visits won't change.";
+export const FILL_UNCHANGED_LINE = "Closed notes and canceled visits won't change.";
 
 export function fillPromptText(input: {
   /** Checked In visits dated today or later with no note (MM/DD/YYYY, in order). */

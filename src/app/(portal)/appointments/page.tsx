@@ -39,6 +39,7 @@ import {
   keyDateHoursForDate,
 } from "@/lib/key-dates";
 import {
+  applyCheckInIfCheckedOut,
   appointmentStatusOptions,
   createAppointmentId,
   defaultScheduleLocation,
@@ -948,6 +949,7 @@ export default function AppointmentsPage() {
       ) ?? null;
 
     if (existingEncounter) {
+      if (!existingEncounter.signed) applyCheckInIfCheckedOut(appointment.id);
       setScheduleAlert(`Opened existing encounter for ${appointment.patientName} on ${encounterDate}.`);
       router.push(
         `/encounters?patientId=${encodeURIComponent(resolvedPatient.id)}&encounterId=${encodeURIComponent(existingEncounter.id)}`,
@@ -968,6 +970,7 @@ export default function AppointmentsPage() {
       provider: appointment.provider || officeSettings.doctorName || defaultScheduleProvider,
       appointmentType: appointment.appointmentType || "Personal Injury Office Visit",
       encounterDate,
+      appointmentId: appointment.id,
     });
     if (!createdEncounterId) {
       setScheduleAlert("Could not create encounter from this appointment.");

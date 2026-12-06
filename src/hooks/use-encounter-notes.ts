@@ -39,7 +39,12 @@ import {
   type MacroTemplate,
 } from "@/lib/macro-templates";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
-import { findNoteForTypeChange } from "@/lib/encounter-link";
+import {
+  appointmentToCheckInAfterDelete,
+  appointmentToCheckInForOpenNote,
+  findNoteForTypeChange,
+} from "@/lib/encounter-link";
+import { applyCheckInIfCheckedOut, loadScheduleAppointments } from "@/lib/schedule-appointments";
 import {
   isEncounterDeleted,
   markEncounterDeleted,
@@ -49,6 +54,44 @@ import {
 import { logActivity } from "@/lib/activity-log";
 
 const SYNC_KEY = "casemate.encounter-notes.v1";
+
+/** Set a linked Checked Out appointment back to Check In via the normal
+ *  schedule save (localStorage + Supabase). Used when a note is deleted,
+ *  created, opened, or reopened. Does not touch Canceled or No Show. */
+function checkInLinkedAppointment(
+  note: {
+    id: string;
+    patientId: string;
+    patientName?: string;
+    encounterDate: string;
+    appointmentType: string;
+    appointmentId?: string;
+  },
+  remainingNotes?: Array<{
+    id: string;
+    patientId: string;
+    encounterDate: string;
+    appointmentType: string;
+    appointmentId?: string;
+  }>,
+) {
+  const appointments = loadScheduleAppointments();
+  const appt = remainingNotes
+    ? appointmentToCheckInAfterDelete(note, remainingNotes, appointments)
+    : appointmentToCheckInForOpenNote(note, appointments);
+  if (!appt) return;
+  if (applyCheckInIfCheckedOut(appt.id)) {
+    logActivity({
+      category: "appointments",
+      action: "appointment.status",
+      summary: `${note.encounterDate} ${note.appointmentType}: Check Out → Check In`,
+      patientId: note.patientId,
+      patientName: note.patientName,
+      details: { appointmentId: appt.id, from: "Check Out", to: "Check In" },
+    });
+  }
+}
+
 
 type NewEncounterDraft = {
   patientId: string;
@@ -440,6 +483,17 @@ export function useEncounterNotes() {
         return current; // no mutation — just a read
       });
       if (existingId) {
+        const existing = encountersForLogRef.current.find((entry) => entry.id === existingId);
+        if (existing && !existing.signed) {
+          checkInLinkedAppointment({
+            id: existing.id,
+            patientId: existing.patientId,
+            patientName: existing.patientName,
+            encounterDate: existing.encounterDate,
+            appointmentType: existing.appointmentType,
+            appointmentId: existing.appointmentId ?? draft.appointmentId?.trim(),
+          });
+        }
         return existingId;
       }
 
@@ -502,6 +556,16 @@ export function useEncounterNotes() {
         patientName,
         details: { encounterId: newId },
       });
+      if (!existingId) {
+        checkInLinkedAppointment({
+          id: newId,
+          patientId,
+          patientName,
+          encounterDate,
+          appointmentType,
+          appointmentId: draft.appointmentId?.trim() || undefined,
+        });
+      }
       return existingId ?? newId;
     },
     [updateRecords, flushPendingNow],
@@ -1274,6 +1338,10 @@ export function useEncounterNotes() {
         signed,
         signedAt: signed ? nowIso() : "",
       }));
+      if (!signed) {
+        const latest = encountersForLogRef.current.find((entry) => entry.id === encounterId) ?? note;
+        if (latest) checkInLinkedAppointment(latest);
+      }
     },
     [upsertEncounter],
   );
@@ -1359,6 +1427,7 @@ export function useEncounterNotes() {
           return { ok: false, error: "The cloud still shows the old note status after a retry." };
         }
       }
+      if (!signed) checkInLinkedAppointment(next);
       return { ok: true };
     },
     [updateRecords],
@@ -1420,7 +1489,9 @@ export function useEncounterNotes() {
       // page drop it too (they now keep notes that merely aren't in the
       // local cache) and a stale cloud snapshot can't bring it back.
       markEncounterDeleted(encounterId);
+      const remaining = encountersForLogRef.current.filter((entry) => entry.id !== encounterId);
       updateRecords((current) => current.filter((entry) => entry.id !== encounterId));
+      if (note) checkInLinkedAppointment(note, remaining);
       // The auto-delete diff inside dualWriteEncounterNotesToCloud was
       // removed because it was wiping rows that were merely missing from
       // a pruned localStorage cache. User-initiated deletes go through

@@ -29,7 +29,9 @@ const decide = (input: Omit<In, "sourceIso" | "todayIso">) => {
 const cases: Array<[string, Omit<In, "sourceIso" | "todayIso">, ReturnType<typeof decide>]> = [
   ["before source date: ignored", { dateIso: "2026-09-30", status: "Check In", note: null }, null],
   ["same day as source: ignored", { dateIso: "2026-10-01", status: "Check In", note: null }, null],
-  ["checked out, no note: done", { dateIso: "2026-10-03", status: "Check Out", note: null }, { action: "skip", kind: "done" }],
+  ["checked out, no note (past): fillPast", { dateIso: "2026-10-03", status: "Check Out", note: null }, { action: "fillPast", kind: undefined }],
+  ["checked out, no note (today): fill", { dateIso: "2026-10-09", status: "Check Out", note: null }, { action: "fill", kind: undefined }],
+  ["checked out, no note (future): fill", { dateIso: "2026-10-12", status: "Check Out", note: null }, { action: "fill", kind: undefined }],
   ["checked out with open note: done", { dateIso: "2026-10-12", status: "Check Out", note: { signed: false } }, { action: "skip", kind: "done" }],
   ["checked in, closed note: done", { dateIso: "2026-10-12", status: "Check In", note: { signed: true } }, { action: "skip", kind: "done" }],
   ["scheduled with closed note: done", { dateIso: "2026-10-20", status: "Scheduled", note: { signed: true } }, { action: "skip", kind: "done" }],
@@ -60,7 +62,7 @@ test("past only: one prompt, exact dates", () => {
   assert.equal(p.kind, "confirm");
   assert.equal(
     p.text,
-    "Fill 5 visits from the treatment plan?\n09/03, 09/09, 09/10, 09/16, 09/23\nChecked-out visits won't change.",
+    "Fill 5 visits from the treatment plan?\n09/03, 09/09, 09/10, 09/16, 09/23\nClosed notes and canceled visits won't change.",
   );
 });
 
@@ -74,13 +76,13 @@ test("upcoming plus past: two short lines", () => {
   assert.deepEqual(p.lines, [
     "Upcoming: 10/12, 10/14",
     "Past, checked in with no note: 09/03, 09/09",
-    "Checked-out visits won't change.",
+    "Closed notes and canceled visits won't change.",
   ]);
 });
 
 test("upcoming only, single visit: singular", () => {
   const p = fillPromptText({ upcomingDatesUs: ["10/12/2026"], pastDatesUs: [] });
-  assert.equal(p.text, "Fill 1 visit from the treatment plan?\n10/12\nChecked-out visits won't change.");
+  assert.equal(p.text, "Fill 1 visit from the treatment plan?\n10/12\nClosed notes and canceled visits won't change.");
 });
 
 test("nothing qualifies: short notice", () => {

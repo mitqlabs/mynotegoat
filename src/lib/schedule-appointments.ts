@@ -439,6 +439,27 @@ export function replaceAppointmentsFromCloud(records: ScheduleAppointmentRecord[
   notifyChange(SYNC_KEY_FOR_NOTIFY);
 }
 
+/**
+ * If this appointment is Checked Out, set it back to Check In and sync
+ * through the same local + Supabase path as a normal status change.
+ * Leaves Canceled, No Show, Scheduled, and Check In untouched.
+ * Returns true when the stored status actually changed.
+ */
+export function applyCheckInIfCheckedOut(appointmentId: string): boolean {
+  if (typeof window === "undefined" || !appointmentId) return false;
+  const current = loadScheduleAppointments();
+  const appt = current.find((entry) => entry.id === appointmentId);
+  if (!appt) return false;
+  const status = String(appt.status).trim().toLowerCase();
+  if (status !== "check out" && status !== "checked out") return false;
+  const next = current.map((entry) =>
+    entry.id === appointmentId ? { ...entry, status: "Check In" as const } : entry,
+  );
+  saveScheduleAppointments(next);
+  notifyChange(SYNC_KEY_FOR_NOTIFY);
+  return true;
+}
+
 export function createAppointmentId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
