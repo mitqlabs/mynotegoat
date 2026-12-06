@@ -225,7 +225,7 @@ test("the editor, the fill-out popup, and the cloud save all use the rule", () =
   assert.match(panel, /macroInsertParts/);
   assert.doesNotMatch(panel, /This question appears|only when the answer/);
   assert.match(encounter, /isMacroQuestionVisible\(question, runMacro\.questions, runMacroAnswers\)/);
-  assert.match(encounter, /macroInsertParts\(macro\.body, macro\.questions, answers\)/);
+  assert.match(encounter, /macroInsertParts\(macro\.body, macro\.questions, answers, \{ dropBlank \}\)/);
   assert.match(encounter, /Insert Into SOAP/);
   assert.match(save, /dualWriteKv\(STORAGE_KEY, "macros", config\)/);
 });

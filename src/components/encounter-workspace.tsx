@@ -63,11 +63,13 @@ import {
   type EncounterMacroRunRecord,
   type EncounterSection,
 } from "@/lib/encounter-notes";
+import { applyDropBlankFindings, effectiveDropBlank, macroHasDropBlank } from "@/lib/macro-drop-blank";
 import { isMacroQuestionVisible, questionsHaveShowIf } from "@/lib/macro-show-if";
 import {
   formatMacroAnswerValue,
   groupMacrosByFolder,
   insertMissingVisibleMacroSpans,
+  promptSpanInText,
   macroInsertParts,
   removeHiddenPromptSpan,
   renderMacroPromptSpan,
@@ -1455,7 +1457,11 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     // is left out of the text. Macros with no rules use the body and answers
     // unchanged.
     const rulesOn = questionsHaveShowIf(macro.questions);
-    const insertParts = macroInsertParts(macro.body, macro.questions, answers);
+    const dropBlank = macroLibrary.saltDefaults.dropBlankFindings === true;
+    // "Remove blank findings": blank findings are left out of their sentences,
+    // so a re-edit rebuilds the saved block the same way show-if does.
+    const dropOn = dropBlank && macroHasDropBlank(macro.body, macro.questions);
+    const insertParts = macroInsertParts(macro.body, macro.questions, answers, { dropBlank });
     let generatedText = renderMacroTemplateWithPromptSpans(
       insertParts.template,
       insertParts.answers,
@@ -1470,7 +1476,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       macro.questions,
       macro.buttonName,
     );
-    if (!generatedText && !(existingRun && rulesOn)) {
+    if (!generatedText && !(existingRun && (rulesOn || dropOn))) {
       setMessage("Generated macro output was empty.");
       return;
     }
@@ -1508,7 +1514,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       // or disappeared land in the right place. A single-pill edit stays
       // surgical so the other pills are not rewritten.
       const canReplaceSavedBlock =
-        rulesOn &&
+        (rulesOn || dropOn) &&
         !onlyPrompt &&
         Boolean(existingRun.generatedText) &&
         currentSectionText.includes(existingRun.generatedText);
@@ -1543,10 +1549,14 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           nextSectionText = nextSectionText.replace(promptPattern, replacement);
         });
         if (rulesOn && !onlyPrompt) {
+          // A finding left out because it was blank has no pill to restore.
+          const pillQuestions = dropOn
+            ? macro.questions.filter((question) => !effectiveDropBlank(question, macro.body).drop)
+            : macro.questions;
           nextSectionText = insertMissingVisibleMacroSpans(
             nextSectionText,
             snippetId,
-            macro.questions,
+            pillQuestions,
             answers,
           );
         }
@@ -1578,8 +1588,23 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         selectedEncounter.id,
         macroLibraryById,
       );
+      // A hand-edited line cannot be rebuilt, so a finding that was left out
+      // earlier and now has a value cannot be placed back into it.
+      const notPlaced =
+        dropOn && !canReplaceSavedBlock && !onlyPrompt
+          ? macro.questions.filter(
+              (question) =>
+                effectiveDropBlank(question, macro.body).drop &&
+                formatMacroAnswerValue(answers[question.id]).trim() !== "" &&
+                !promptSpanInText(nextSectionText, snippetId, question.id),
+            )
+          : [];
       setMessage(
-        `${sectionLabels[activeSection]} macro updated: ${macro.buttonName}.${formatChargeDelta(added, removed)}`,
+        `${sectionLabels[activeSection]} macro updated: ${macro.buttonName}.${formatChargeDelta(added, removed)}${
+          notPlaced.length
+            ? ` Not added (the line was edited by hand): ${notPlaced.map((question) => question.label).join(", ")}.`
+            : ""
+        }`,
       );
       return;
     }
@@ -1695,7 +1720,9 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     for (const fill of importPlan.fills) {
       const snippetId = createEncounterMacroRunId();
       const rendered = renderMacroTemplateWithPromptSpans(
-        fill.macro.body,
+        macroLibrary.saltDefaults.dropBlankFindings
+          ? applyDropBlankFindings(fill.macro.body, fill.macro.questions, fill.answers)
+          : fill.macro.body,
         fill.answers,
         context,
         snippetId,
@@ -1783,7 +1810,14 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     for (const { fill, macro } of resolved) {
       if (!macro) continue;
       const snippetId = createEncounterMacroRunId();
-      const html = renderMacroTemplateWithPromptSpans(macro.body, fill.answers, context, snippetId);
+      const html = macroLibrary.saltDefaults.dropBlankFindings
+        ? renderMacroTemplateWithPromptSpans(
+            applyDropBlankFindings(macro.body, macro.questions, fill.answers),
+            fill.answers,
+            context,
+            snippetId,
+          )
+        : renderMacroTemplateWithPromptSpans(macro.body, fill.answers, context, snippetId);
       if (!html.trim()) continue;
       const soapSection = fill.section ?? "objective";
       appendSoapSection(selectedEncounter.id, soapSection, html);

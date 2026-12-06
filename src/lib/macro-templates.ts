@@ -1,3 +1,4 @@
+import { applyDropBlankFindings, macroHasDropBlank } from "@/lib/macro-drop-blank";
 import { normalizeNpObjectiveTrim, type NpObjectiveTrimConfig } from "@/lib/np-objective-trim";
 import {
   answersOmittingHidden,
@@ -68,6 +69,18 @@ export interface MacroQuestion {
    * `answers`. Omitted on older macros: those questions always show.
    */
   showIf?: MacroShowIf;
+  /**
+   * "Drop if blank": leave this finding's sentence out of the inserted note
+   * when its box has no value. Saved only when the user changes it in the
+   * macro editor; otherwise the built-in default for Musculature findings
+   * applies (see macro-drop-blank.ts).
+   */
+  dropIfBlank?: boolean;
+  /**
+   * Short wording used when this finding comes first after the lead-in, e.g.
+   * "trigger points in the ___ muscles". Saved only when the user edits it.
+   */
+  shortVersion?: string;
 }
 
 export type { MacroShowIf };
@@ -114,6 +127,8 @@ export interface MacroLibraryConfig {
     sections: Record<MacroSection, boolean>;
     /** After a New Patient exam, trim the next visit's Objective. Off by default. */
     npObjectiveTrim: NpObjectiveTrimConfig;
+    /** Leave blank findings out of macro sentences on insert. Off by default. */
+    dropBlankFindings: boolean;
   };
   templates: MacroTemplate[];
 }
@@ -213,6 +228,7 @@ export function getDefaultMacroLibrary(): MacroLibraryConfig {
         plan: true,
       },
       npObjectiveTrim: normalizeNpObjectiveTrim(undefined),
+      dropBlankFindings: false,
     },
     templates: [
       defaultMacroTemplate("macro-objective-mvc-hx", "objective", "MVC HX", defaultObjectiveBody, [
@@ -330,6 +346,8 @@ function normalizeQuestion(value: unknown): MacroQuestion | null {
   }
   const showIf = readMacroShowIf(row.showIf);
   if (showIf) result.showIf = showIf;
+  if (typeof row.dropIfBlank === "boolean") result.dropIfBlank = row.dropIfBlank;
+  if (typeof row.shortVersion === "string") result.shortVersion = row.shortVersion;
   return result;
 }
 
@@ -440,6 +458,7 @@ function normalizeSaltDefaults(
     enabled,
     sections,
     npObjectiveTrim: normalizeNpObjectiveTrim((row as { npObjectiveTrim?: unknown }).npObjectiveTrim),
+    dropBlankFindings: (row as { dropBlankFindings?: unknown }).dropBlankFindings === true,
   };
 }
 
@@ -608,17 +627,27 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Body and answers passed to the existing renderers. No rules: the same values. */
+/**
+ * Body and answers passed to the existing renderers. Show-if rules first,
+ * then (only when `dropBlank` is on) blank findings are left out of their
+ * sentences. With both off this is the same body and answers.
+ */
 export function macroInsertParts(
   template: string,
   questions: MacroQuestion[],
   answers: MacroAnswerMap,
+  options?: { dropBlank?: boolean },
 ): { template: string; answers: MacroAnswerMap } {
-  if (!questionsHaveShowIf(questions)) return { template, answers };
-  return {
-    template: templateOmittingHidden(template, questions, answers),
-    answers: answersOmittingHidden(questions, answers),
-  };
+  let nextTemplate = template;
+  let nextAnswers = answers;
+  if (questionsHaveShowIf(questions)) {
+    nextTemplate = templateOmittingHidden(template, questions, answers);
+    nextAnswers = answersOmittingHidden(questions, answers);
+  }
+  if (options?.dropBlank && macroHasDropBlank(nextTemplate, questions)) {
+    nextTemplate = applyDropBlankFindings(nextTemplate, questions, nextAnswers);
+  }
+  return { template: nextTemplate, answers: nextAnswers };
 }
 
 function promptSpanPattern(runId: string, promptId: string) {
@@ -626,6 +655,11 @@ function promptSpanPattern(runId: string, promptId: string) {
     `<span[^>]*data-macro-run-id=["']${escapeRegExp(runId)}["'][^>]*data-prompt-id=["']${escapeRegExp(promptId)}["'][^>]*>[\\s\\S]*?</span>`,
     "i",
   );
+}
+
+/** True when the run's pill for this question is still in the text. */
+export function promptSpanInText(html: string, runId: string, promptId: string): boolean {
+  return promptSpanPattern(runId, promptId).test(html);
 }
 
 /** Remove one answer pill. If it was the only thing in a paragraph, remove that paragraph too. */

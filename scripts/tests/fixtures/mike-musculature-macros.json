@@ -1,0 +1,580 @@
+{
+ "Cervical": {
+  "id": "macro-objective-1775356237116",
+  "body": "<blockquote><b><u>Cervical Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote><blockquote><br></blockquote><blockquote><strong><u>Neurological Assessment</u></strong></blockquote><blockquote><i>Sensory</i>: evaluations performed bilaterally with&nbsp;[[cervical_dermatome]].<strong><u></u></strong></blockquote><blockquote><blockquote><i>Deep Tendon Reflexes</i><strong>&nbsp;</strong>(normal 2+):<br>Biceps: Left 2+, Right 2+&nbsp; | &nbsp;Triceps: Left&nbsp;2+, Right&nbsp;2+&nbsp; | &nbsp;Brachioradialis: Left&nbsp;2+, Right&nbsp;2+</blockquote><blockquote><br></blockquote><blockquote><p><i>Upper extremity resistive isometric motor testing<strong>&nbsp;</strong></i>(normal 5/5):</p></blockquote></blockquote><blockquote><blockquote>Shoulder Elevation:<i>&nbsp;</i>Left:&nbsp;5/5&nbsp;Right:&nbsp;5/5 | Deltoid:<i> </i>Left: &nbsp;5/5&nbsp;Right:&nbsp;5/5 | Biceps: Left:&nbsp;5/5 Right:&nbsp;&nbsp;5/5<br>Triceps: Left: 5/5&nbsp;Right: 5/5 | Wrist Flexors: Left:&nbsp;5/5&nbsp;Right: 5/5 | Wrist Extensors: Left:&nbsp;5/5&nbsp;Right: 5/5</blockquote><blockquote><br></blockquote><blockquote><blockquote><strong><u>Cervical Range of Motion</u></strong></blockquote><blockquote>Flexion: [[cervical_flexion_60_norm]]/60 Degrees | Extension: [[cervical_extension_50_norm]]/50 Degrees</blockquote><blockquote>Right Lat. Flexion: [[cervical_rt_lat_flexion_45_norm]]/45 Degrees | Left Lat. Flexion: [[cervical_lt_lat_flexion_45_norm]]/45 Degrees</blockquote><blockquote>Right Rotation: [[cervical_rt_rotation_80_norm]]/80 Degrees | Left Rotation: [[cervical_lt_rotation_80_norm]]/80 Degrees</blockquote><blockquote><p><i>Cervical Spine: Palpation of the cervical spine elicited pain along multiple levels. Range of motion testing further provoked the symptoms, causing a radiating pain.</i></p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Foraminal Compression Test:</strong></i>&nbsp;[[foraminal_compression]]. Positive findings may indicate cervical fracture and/or nerve root encroachment.</blockquote><blockquote><i><strong>Cervical Distraction Test:</strong></i><strong>&nbsp;</strong>[[cervical_distraction]]. Positive findings (such as relief of pain/radiating pain) may indicate nerve root encroachment.&nbsp;</blockquote><blockquote><i><strong>Spurling's Test:</strong></i>&nbsp;[[spurlings]]. Positive findings may indicate cervical fracture and/or nerve root encroachment.</blockquote><blockquote><i><strong>Soto Hall Test:</strong></i>&nbsp;[[soto_hall_test]]. Positive findings indicate cervical strain, sprain or fracture.</blockquote><blockquote><i><strong>Shoulder Depression:&nbsp;</strong></i>[[shoulder_depression]]. Positive findings indicate adhesions of the dural sleeve or nerve roots.&nbsp;</blockquote><blockquote><i><strong>Max Foraminal Compression: </strong></i>[[max_foraminal_compression]]. Positive findings may indicate cervical nerve root encroachment.&nbsp;</blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the cervical musculature revealed tenderness of the [[cervical_muscle_tenderness]] muscles. Trigger points were identified in the [[cervical_muscle_trigger_points]] muscles. Spasms were felt in the [[cervical_muscle_spasms]] muscles.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "cervical_dermatome",
+    "label": "Cervical Dermatome",
+    "options": [
+     "normal dermatomal findings",
+     "findings of hyperesthesia bilaterally",
+     "findings of hypoesthesia bilaterally",
+     "findings of hyperesthesia on the right",
+     "findings of hyperesthesia on the left",
+     "findings of hypoesthesia on the right",
+     "findings of hypoesthesia on the left"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_flexion_60_norm",
+    "label": "Cervical Flexion (60 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_extension_50_norm",
+    "label": "Cervical Extension (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_rt_lat_flexion_45_norm",
+    "label": "Cervical Rt Lat Flexion (45 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_lt_lat_flexion_45_norm",
+    "label": "Cervical Lt Lat Flexion (45 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_rt_rotation_80_norm",
+    "label": "Cervical Rt Rotation (80 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_lt_rotation_80_norm",
+    "label": "Cervical Lt Rotation (80 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "foraminal_compression",
+    "label": "Foraminal Compression",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_distraction",
+    "label": "Cervical Distraction",
+    "options": [
+     "Increase of cervical pain",
+     "Relief of cervical pain",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "spurlings",
+    "label": "Spurlings",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "soto_hall_test",
+    "label": "Soto Hall Test",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_depression",
+    "label": "Shoulder Depression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "max_foraminal_compression",
+    "label": "Max Foraminal Compression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_muscle_tenderness",
+    "label": "Cervical Muscle Tenderness",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_muscle_trigger_points",
+    "label": "Cervical Muscle Trigger Points",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_muscle_spasms",
+    "label": "Cervical Muscle Spasms",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ "Thoracic": {
+  "id": "macro-objective-1775361347524",
+  "body": "<blockquote><b><u>Thoracic Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote><blockquote><blockquote><blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the thoracic musculature revealed tenderness of the [[thoracic_muscle_tenderness]] muscles. Trigger points were identified in the [[thoracic_muscle_trigger_points]] muscles. Spasms were felt in the [[thoracic_muscle_spasms]] muscles.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "thoracic_muscle_tenderness",
+    "label": "Thoracic Muscle Tenderness",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "thoracic_muscle_trigger_points",
+    "label": "Thoracic Muscle Trigger Points",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "thoracic_muscle_spasms",
+    "label": "Thoracic Muscle Spasms",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ "Lumbar": {
+  "id": "macro-objective-1775361663782",
+  "body": "<blockquote><b><u>Lumbar Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote><blockquote><br></blockquote><blockquote><strong><u>Neurological Assessment</u></strong></blockquote><blockquote><i>Sensory</i>: evaluations performed bilaterally with&nbsp;[[lumbar_dermatome]].<strong><u></u></strong></blockquote><blockquote><blockquote><i>Deep Tendon Reflexes</i><strong>&nbsp;</strong>(normal 2+):<br>Patellar: Left 2+, Right 2+&nbsp; | &nbsp;Achilles: Left&nbsp;2+, Right&nbsp;2+&nbsp; | &nbsp;Hamstring: Left&nbsp;2+, Right&nbsp;2+</blockquote><blockquote><br></blockquote><blockquote><p><i>Upper extremity resistive isometric motor testing<strong>&nbsp;</strong></i>(normal 5/5):</p></blockquote></blockquote><blockquote><blockquote>Iliopsoas:<i>&nbsp;</i>Left:&nbsp;5/5&nbsp;Right:&nbsp;5/5 | Quadriceps:<i> </i>Left: &nbsp;5/5&nbsp;Right:&nbsp;5/5 | Hamstrings: Left:&nbsp;5/5 Right:&nbsp;&nbsp;5/5<br>Ant. Tibialis: Left: 5/5&nbsp;Right: 5/5 | Gastrocnemius: Left:&nbsp;5/5&nbsp;Right: 5/5</blockquote><blockquote><br></blockquote><blockquote><blockquote><strong><u>Lumbar Range of Motion</u></strong></blockquote><blockquote>Flexion: [[lumbar_flexion_90_norm]]/90 Degrees | Extension: [[lumbar_extension_30_norm]]/30 Degrees</blockquote><blockquote>Right Lat. Flexion: [[lumbar_rt_lat_flexion_30_norm]]/30 Degrees | Left Lat. Flexion: [[lumbar_lt_lat_flexion_30_norm]]/30 Degrees</blockquote><blockquote>Right Rotation: [[lumbar_rt_rotation_35_norm]]/35 Degrees | Left Rotation: [[lumbar_lt_rotation_35_norm]]/35 Degrees</blockquote><blockquote><p><i>Lumbar Spine: Palpation of the lumbar spine elicited pain along multiple levels. Range of motion testing further provoked the symptoms, causing a radiating pain.</i></p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><blockquote><i><strong>Straight Leg Test: </strong></i>Performed bilaterally. Positive findings of pain on the&nbsp;[[slr]]. Positive findings of pain at an angle of between 30 and 70 degrees may indicate a herniated disc.</blockquote><blockquote><blockquote><i><strong>Milgram's Test: </strong></i>[[milgram_s_test]], [[milgrim_s_time]]. Positive findings may indicate unspecified lumbosacral pathology, such as a herniated disc.<br><i><strong>Kemp's Test:</strong></i>&nbsp;[[kemp_s_test]].&nbsp;Positive findings of pain may indicates medial and/or lateral disc condition.<br><i><strong>Patrick's Test:&nbsp;</strong></i>[[patrick_s_test]]. Positive findings may indicate pathology in the hip/sacroiliac joint space.</blockquote><blockquote><i><strong>Iliac Compression:&nbsp;</strong></i>[[iliac_compression]]. Positive findings may indicate inflammation and/or sprain of the sacroiliac joint however absence of pain does not necessarily rule out sacroliliac involvement.</blockquote></blockquote></blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the lumbar musculature revealed tenderness of the [[lumbar_muscle_tenderness]] muscles. Trigger points were identified in the [[lumbar_muscle_trigger_points]] muscles. Spasms were felt in the [[lumbar_muscle_spasms]] muscles.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "lumbar_dermatome",
+    "label": "Lumbar Dermatome",
+    "options": [
+     "normal dermatomal findings",
+     "findings of hyperesthesia bilaterally",
+     "findings of hypoesthesia bilaterally",
+     "findings of hyperesthesia on the right",
+     "findings of hyperesthesia on the left",
+     "findings of hypoesthesia on the right",
+     "findings of hypoesthesia on the left"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_flexion_90_norm",
+    "label": "Lumbar Flexion (90 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_extension_30_norm",
+    "label": "Lumbar Extension (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_rt_lat_flexion_30_norm",
+    "label": "Lumbar Rt Lat Flexion (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_lt_lat_flexion_30_norm",
+    "label": "Lumbar Lt Lat Flexion (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_rt_rotation_35_norm",
+    "label": "Lumbar Rt Rotation (35 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_lt_rotation_35_norm",
+    "label": "Lumbar Lt Rotation (35 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "slr",
+    "label": "SLR",
+    "options": [
+     "right 0-30\u00b0",
+     "left 0-30\u00b0",
+     "right 30-70\u00b0",
+     "left 30-70\u00b0",
+     "right 70\u00b0+",
+     "left 70\u00b0+"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "milgram_s_test",
+    "label": "Milgram's Test",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "milgrim_s_time",
+    "label": "Milgrim's Time",
+    "options": [
+     "0-5 seconds",
+     "6-10 seconds",
+     "11-15 seconds",
+     "15+ seconds"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "kemp_s_test",
+    "label": "Kemp's Test",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "patrick_s_test",
+    "label": "Patrick's Test",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "iliac_compression",
+    "label": "Iliac Compression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_muscle_tenderness",
+    "label": "Lumbar Muscle Tenderness",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_muscle_trigger_points",
+    "label": "Lumbar Muscle Trigger Points",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_muscle_spasms",
+    "label": "Lumbar Muscle Spasms",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ "Shoulder": {
+  "id": "macro-objective-1775501100264",
+  "body": "<blockquote><blockquote><blockquote><strong><u>Shoulder Exam-&nbsp;[[which_shoulder]]<br></u></strong>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;</blockquote><blockquote><blockquote><strong><u>Shoulder Range of Motion<br></u></strong>Flexion: [[shoulder_flexion_180_norm]]/180 degrees  |  Extension:  [[shoulder_extension_60_norm]]/60 degrees<br>Abduction:&nbsp;&nbsp;[[shoulder_abduction_180_norm]]/180 degrees  |  Adduction:  [[shoulder_adduction_50_norm]]/50 degrees</blockquote></blockquote></blockquote><p>&nbsp;</p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Jobe's Test:</strong></i>&nbsp;[[jobes_test]]. Positive findings are significant for supraspinatus tendonitis and/or impingement of the supraspinatus tendon.</blockquote><blockquote><i><strong>Apley's Scratch:</strong></i>&nbsp;[[apleys_scratch]]. Positive findings of increased pain in the shoulder joint may indicate tendonitis and/or a rotator cuff pathology.</blockquote><blockquote><i><strong>Dawbarn's Test:</strong></i><strong>&nbsp;</strong>[[dawbarns_test]]. Patient indicated increased pain in the sub-acromial bursa area, indicative of subacromial bursitis.</blockquote><blockquote><i><strong>Apprehension Test:</strong>&nbsp;</i>[[apprehension_test]]. Patient indicated increased pain and guarding. This may be indicative of acromioclavicular impingement or anterior glenohumeral instability.</blockquote><blockquote><i><strong>Posterior Apprehension Test:</strong></i>&nbsp;&nbsp;[[posterior_apprehension_test]]. Patient indicated increased pain and guarding in the shoulder joint. This may be indicative of acromioclavicular impingement or chronic posterior dislocation of glenohumeral joint.</blockquote><blockquote>&nbsp;</blockquote><blockquote><strong><u>Musculature<br></u></strong>Palpation of the&nbsp;[[which_shoulder]]&nbsp;shoulder musculature revealed tenderness of the&nbsp;[[shoulder_tenderness]]&nbsp;muscles. Trigger points were identified in the&nbsp;[[shoulder_trigger_points]]&nbsp;muscles. Spasms were felt in the&nbsp;[[shoulder_spasms]]&nbsp;muscles.</blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_shoulder",
+    "label": "Which Shoulder?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_flexion_180_norm",
+    "label": "Shoulder Flexion (180 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_extension_60_norm",
+    "label": "Shoulder Extension (60 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_abduction_180_norm",
+    "label": "Shoulder Abduction (180 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_adduction_50_norm",
+    "label": "Shoulder Adduction (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "jobes_test",
+    "label": "Jobes Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apleys_scratch",
+    "label": "Apleys Scratch",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "dawbarns_test",
+    "label": "Dawbarns Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apprehension_test",
+    "label": "Apprehension Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_apprehension_test",
+    "label": "Posterior Apprehension Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_tenderness",
+    "label": "Shoulder Tenderness",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "shoulder_trigger_points",
+    "label": "Shoulder Trigger Points",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "shoulder_spasms",
+    "label": "Shoulder Spasms",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ "Upper Extremity": {
+  "id": "macro-objective-1775501680195",
+  "body": "<blockquote><blockquote><blockquote><blockquote><strong><u>Upper Extremity Exam-&nbsp;[[which_upper_extremity]]</u></strong><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;<br><strong><u>Musculature</u></strong><br>Palpation of the&nbsp;[[which_upper_extremity]]&nbsp;upper extremity musculature revealed tenderness of the&nbsp;[[upper_extremity_tenderness]]&nbsp;muscles. Trigger points were identified in the&nbsp;[[upper_extremity_trigger_points]]&nbsp;muscles. Spasms were felt in the&nbsp;[[upper_extremity_spasms]]&nbsp;muscles.</blockquote><blockquote><br></blockquote><blockquote><br></blockquote></blockquote></blockquote><blockquote><br></blockquote><blockquote><br></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_upper_extremity",
+    "label": "Which Upper Extremity?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "upper_extremity_tenderness",
+    "label": "Upper Extremity Tenderness",
+    "options": [
+     "bicep",
+     "tricep",
+     "brachialis",
+     "brachioradialis"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "upper_extremity_trigger_points",
+    "label": "Upper Extremity Trigger Points",
+    "options": [
+     "bicep",
+     "tricep",
+     "brachialis",
+     "brachioradialis"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "upper_extremity_spasms",
+    "label": "Upper Extremity Spasms",
+    "options": [
+     "bicep",
+     "tricep",
+     "brachialis",
+     "brachioradialis"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ "Lower Extremity": {
+  "id": "macro-objective-1775502016214",
+  "body": "<blockquote><u style=\"\"><b>Lower Extremity Exam-&nbsp;</b></u><span style=\"font-weight: bolder;\"><u>[[which_lower_extremity]]</u></span><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;<br><strong><u>Musculature</u></strong><br>Palpation of the&nbsp;[[which_lower_extremity]]&nbsp;lower extremity musculature revealed tenderness of the&nbsp;<u>[[lower_extremity_tenderness]]</u>&nbsp;muscles. Trigger points were identified in the&nbsp;<u>[[lower_extremity_trigger_points]]</u>&nbsp;muscles. Spasms were felt in the&nbsp;<u>[[lower_extremity_spasms]]</u>&nbsp;muscles.</blockquote><blockquote><br></blockquote><blockquote><br></blockquote>",
+  "questions": [
+   {
+    "id": "which_lower_extremity",
+    "label": "Which Lower Extremity?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lower_extremity_tenderness",
+    "label": "Lower Extremity Tenderness",
+    "options": [
+     "quadriceps",
+     "hamstrings",
+     "anterior tibialis",
+     "gastrocnemius"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lower_extremity_trigger_points",
+    "label": "Lower Extremity Trigger Points",
+    "options": [
+     "quadriceps",
+     "hamstrings",
+     "anterior tibialis",
+     "gastrocnemius"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lower_extremity_spasms",
+    "label": "Lower Extremity Spasms",
+    "options": [
+     "quadriceps",
+     "hamstrings",
+     "anterior tibialis",
+     "gastrocnemius"
+    ],
+    "multiSelect": true
+   }
+  ]
+ }
+}
