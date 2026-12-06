@@ -241,6 +241,14 @@ export function useMacroTemplates() {
           npObjectiveTrim: { ...current.saltDefaults.npObjectiveTrim, ...patch },
         },
       })),
+    setDropBlankFindings: (enabled: boolean) =>
+      updateLibrary((current) => ({
+        ...current,
+        saltDefaults: {
+          ...current.saltDefaults,
+          dropBlankFindings: enabled,
+        },
+      })),
     toggleSaltSectionDefault: (section: MacroSection) =>
       updateLibrary((current) => ({
         ...current,

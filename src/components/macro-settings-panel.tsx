@@ -8,6 +8,7 @@ import { useRef, useMemo, useState } from "react";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { RichTextTemplateEditor, type RichTextTemplateEditorHandle } from "@/components/rich-text-template-editor";
+import { DROP_BLANK_SLOT, effectiveDropBlank } from "@/lib/macro-drop-blank";
 import { isMacroQuestionVisible, macroAnswerTiedOption } from "@/lib/macro-show-if";
 import {
   createQuestionId,
@@ -157,6 +158,7 @@ export function MacroSettingsPanel() {
     setSaltOnCreateDefault,
     toggleSaltSectionDefault,
     setNpObjectiveTrim,
+    setDropBlankFindings,
     addMacro,
     updateMacro,
     deleteMacro,
@@ -465,7 +467,9 @@ export function MacroSettingsPanel() {
       return;
     }
     const context = buildMacroContext(testPatientId);
-    const parts = macroInsertParts(selectedMacro.body, selectedMacro.questions, answers);
+    const parts = macroInsertParts(selectedMacro.body, selectedMacro.questions, answers, {
+      dropBlank: macroLibrary.saltDefaults.dropBlankFindings,
+    });
     setGeneratedOutput(renderMacroTemplate(parts.template, parts.answers, context));
     setRunOpen(false);
   };
@@ -585,6 +589,20 @@ export function MacroSettingsPanel() {
             </div>
           ) : null}
         </div>
+      </div>
+
+      <div
+        className="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3"
+        data-testid="drop-blank-setting"
+      >
+        <label className="inline-flex items-center gap-2 text-sm font-semibold">
+          <input
+            checked={macroLibrary.saltDefaults.dropBlankFindings}
+            onChange={(event) => setDropBlankFindings(event.target.checked)}
+            type="checkbox"
+          />
+          Remove blank findings from sentences
+        </label>
       </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
@@ -1030,6 +1048,43 @@ export function MacroSettingsPanel() {
                           Remove
                         </button>
                       </div>
+
+                      {(() => {
+                        const drop = effectiveDropBlank(question, selectedMacro.body);
+                        return (
+                          <div className="flex flex-wrap items-center gap-2" data-testid="drop-blank-row">
+                            <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                              <input
+                                checked={drop.drop}
+                                onChange={(event) =>
+                                  updateQuestion(selectedMacro.id, question.id, (current) => ({
+                                    ...current,
+                                    dropIfBlank: event.target.checked,
+                                  }))
+                                }
+                                type="checkbox"
+                              />
+                              Drop if blank
+                            </label>
+                            {drop.drop ? (
+                              <label className="inline-flex min-w-[260px] flex-1 items-center gap-2 text-sm font-semibold">
+                                Short version (when first)
+                                <input
+                                  className="min-w-0 flex-1 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-2 py-1 text-sm font-normal text-[var(--text-main)]"
+                                  onChange={(event) =>
+                                    updateQuestion(selectedMacro.id, question.id, (current) => ({
+                                      ...current,
+                                      shortVersion: event.target.value,
+                                    }))
+                                  }
+                                  placeholder={`trigger points in the ${DROP_BLANK_SLOT} muscles`}
+                                  value={drop.short}
+                                />
+                              </label>
+                            ) : null}
+                          </div>
+                        );
+                      })()}
 
                       <ShowOnlyIfRow
                         earlier={selectedMacro.questions
