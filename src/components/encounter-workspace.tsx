@@ -93,6 +93,7 @@ import { buildSoapPrintDocument } from "@/lib/print-soap";
 import { decideFillVisit, fillDateSpan, fillPromptText } from "@/lib/fill-plan-rules";
 import { useSimpleConfirm } from "@/components/fill-confirm-dialog";
 import {
+  applyCheckInIfCheckedOut,
   appointmentStatusOptions,
   formatAppointmentStatusLabel,
   formatTimeLabel,
@@ -1004,6 +1005,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           (e) => e.patientId === appointment.patientId && e.encounterDate === dateUs,
         );
       if (existing) {
+        if (!existing.signed) applyCheckInIfCheckedOut(appointment.id);
         setEncounterSearch(appointment.patientName);
         setSelectedEncounterId(existing.id);
         setMessage(`Opened ${dateUs} — ${appointment.appointmentType || "visit"}.`);
@@ -2100,8 +2102,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           selected: false,
           skipKind,
         });
-        // Checked Out visits, closed notes and anything on/before the open
-        // note are never touched (src/lib/fill-plan-rules.ts).
+        // Closed notes, Checked Out visits that still have a note, and anything
+        // on/before the open note are never touched (src/lib/fill-plan-rules.ts).
         const existing = findNoteForAppointment(knownNotes, a, dateUs);
         const decision = decideFillVisit({
           dateIso: a.date,
@@ -2276,7 +2278,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
 
       for (const row of toFill) {
         const appointment = scheduleAppointments.find((a) => a.id === row.appointmentId);
-        if (!appointment || appointment.status !== "Check In") continue;
+        if (!appointment) continue;
+        if (appointment.status === "Canceled" || appointment.status === "No Show") continue;
         if (findNoteForAppointment(known, appointment, row.dateUs)) continue;
         const coverage = resolvePlanCoverage(source.patientId, row.dateUs);
         if (!coverage) continue;
@@ -3035,12 +3038,11 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     if (!confirmed) {
       return;
     }
-    // Reset linked appointment back to Check In so the user can recreate.
+    // deleteEncounter also reverts Check Out → Check In (and syncs to the
+    // cloud). This local call updates the list immediately; it will not
+    // touch Canceled or No Show.
     if (linkedAppointmentForStatus) {
-      updateAppointment(linkedAppointmentForStatus.id, (current) => ({
-        ...current,
-        status: "Check In",
-      }));
+      applyCheckInIfCheckedOut(linkedAppointmentForStatus.id);
     }
     // Charges live inside EncounterNoteRecord.charges[], so deleting the
     // encounter naturally removes all attached charges in one shot.
@@ -3099,6 +3101,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       if (!existing.appointmentId) {
         updateEncounter(existing.id, { appointmentId: target.id });
       }
+      if (!existing.signed) applyCheckInIfCheckedOut(target.id);
       setSelectedEncounterId(existing.id);
       setMessage(`Opened ${dateUs} — ${target.appointmentType || "visit"}.`);
       return;
@@ -3279,6 +3282,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
             provider,
             appointmentType,
             encounterDate: date,
+            appointmentId,
           });
           if (!newId) return;
           const createdNow = !encountersByNewest.some((entry) => entry.id === newId);
@@ -3290,6 +3294,10 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         onOpenEncounter={(encounterId, patientName) => {
           setEncounterSearch(patientName);
           setSelectedEncounterId(encounterId);
+          const note = encountersByNewest.find((entry) => entry.id === encounterId);
+          if (note && !note.signed && note.appointmentId) {
+            applyCheckInIfCheckedOut(note.appointmentId);
+          }
         }}
         onStatusChange={(appointmentId, nextStatus) => {
           const apply = () => {
@@ -3642,7 +3650,10 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                                           ? "border-[var(--brand-primary)] bg-[color-mix(in_srgb,var(--brand-primary)_8%,transparent)] text-[var(--brand-primary)]"
                                           : "border-[var(--line-soft)] bg-white"
                                       }`}
-                                      onClick={() => setSelectedEncounterId(linked.id)}
+                                      onClick={() => {
+                                        setSelectedEncounterId(linked.id);
+                                        if (!linked.signed) applyCheckInIfCheckedOut(apt.id);
+                                      }}
                                       type="button"
                                     >
                                       {linked.signed ? "View" : "Open"}
@@ -3658,6 +3669,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                                           provider,
                                           appointmentType: apt.appointmentType,
                                           encounterDate: dateUs,
+                                          appointmentId: apt.id,
                                         });
                                         if (newId) {
                                           setSelectedEncounterId(newId);
@@ -3917,10 +3929,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                         onClick={() => {
                           setSigned(selectedEncounter.id, false);
                           if (linkedAppointmentForStatus) {
-                            updateAppointment(linkedAppointmentForStatus.id, (current) => ({
-                              ...current,
-                              status: "Check In",
-                            }));
+                            applyCheckInIfCheckedOut(linkedAppointmentForStatus.id);
                             setMessage(`Encounter reopened and ${selectedEncounter.patientName} checked back in.`);
                           } else {
                             setMessage("Encounter reopened.");

@@ -72,3 +72,53 @@ export function findNoteForTypeChange<T extends LinkNote>(
   );
   return byType.length === 1 ? byType[0] : null;
 }
+
+/** Stored status is "Check Out"; the UI label "Checked Out" is also accepted. */
+export function isCheckedOutStatus(status: string | undefined): boolean {
+  const s = (status ?? "").trim().toLowerCase();
+  return s === "check out" || s === "checked out";
+}
+
+/** After a note is deleted, only Check Out returns to Check In.
+ *  Canceled, No Show, Scheduled, and Check In are left alone. */
+export function statusAfterEncounterRemoved(
+  currentStatus: string | undefined,
+): "Check In" | null {
+  return isCheckedOutStatus(currentStatus) ? "Check In" : null;
+}
+
+/** Creating, opening, or reopening a note that is not closed: Check Out
+ *  goes back to Check In until Close + Check Out is pressed again. */
+export function statusAfterOpenOrReopenedEncounter(
+  currentStatus: string | undefined,
+): "Check In" | null {
+  return isCheckedOutStatus(currentStatus) ? "Check In" : null;
+}
+
+/** Appointment to set back to Check In after deleting `deletedNote`,
+ *  or null if another remaining note still belongs to it, or the
+ *  status should not change. */
+export function appointmentToCheckInAfterDelete(
+  deletedNote: LinkNote,
+  remainingNotes: LinkNote[],
+  appointments: LinkAppointment[],
+): LinkAppointment | null {
+  const appt = findLinkedAppointment(deletedNote, appointments);
+  if (!appt || !statusAfterEncounterRemoved(appt.status)) return null;
+  const stillLinked = remainingNotes.some(
+    (n) => findLinkedAppointment(n, appointments)?.id === appt.id,
+  );
+  if (stillLinked) return null;
+  return appt;
+}
+
+/** Appointment to set back to Check In when a note is created, opened,
+ *  or reopened (not closed). */
+export function appointmentToCheckInForOpenNote(
+  note: LinkNote,
+  appointments: LinkAppointment[],
+): LinkAppointment | null {
+  const appt = findLinkedAppointment(note, appointments);
+  if (!appt || !statusAfterOpenOrReopenedEncounter(appt.status)) return null;
+  return appt;
+}
