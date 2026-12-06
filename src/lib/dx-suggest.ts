@@ -49,6 +49,8 @@ export interface DxSourceText {
   source: string;
   /** Regions the record is for (Imaging panel), used when the text names none. */
   regions?: string[];
+  /** The Imaging panel's side picker per region ("Shoulder": "R"), used when the text names no side. */
+  laterality?: Record<string, string>;
 }
 
 export interface DxSuggestInput {
@@ -168,6 +170,7 @@ function levelOrder(l: Level): number {
 
 export function levelsOf(text: string): Level[] {
   const out = new Map<string, Level>();
+  let prev: { level: Level; end: number } | null = null;
   for (const m of text.matchAll(LEVEL)) {
     const top = m[1].toUpperCase();
     const n = Number(m[2]);
@@ -175,7 +178,16 @@ export function levelsOf(text: string): Level[] {
     const bn = Number(m[4] ?? m[6] ?? m[8]);
     if (!Number.isFinite(bn) || bn <= 0) continue;
     const name = `${top}${n}-${bottom}${bn}`;
-    out.set(name, { name, top, topNum: n });
+    const level = { name, top, topNum: n };
+    // "C3-C4 through C5-C6" / "L2-3 to L4-5" is a run of levels: C4-C5 (and L3-4) are in it too.
+    if (prev && prev.level.top === top && n > prev.level.topNum + 1 && /^\s*(?:through|thru|to)\s*$/i.test(text.slice(prev.end, m.index ?? 0))) {
+      for (let k = prev.level.topNum + 1; k < n; k++) {
+        const mid = `${top}${k}-${top}${k + 1}`;
+        out.set(mid, { name: mid, top, topNum: k });
+      }
+    }
+    out.set(name, level);
+    prev = { level, end: (m.index ?? 0) + m[0].length };
   }
   return [...out.values()];
 }
@@ -379,7 +391,7 @@ export function suggestDiagnoses(input: DxSuggestInput): DxSuggestion[] {
   return suggestDiagnosesDetailed(input).list;
 }
 
-export function suggestDiagnosesDetailed(input: DxSuggestInput): { list: DxSuggestion[]; heldBack: DxHeldBack[] } {
+export function suggestDiagnosesDetailed(input: DxSuggestInput): { list: DxSuggestion[]; heldBack: DxHeldBack[]; covered: DxHeldBack[] } {
   const units: Unit[] = [
     ...input.imaging.flatMap(panelUnits),
     ...(input.files ?? []).flatMap((f) => fileUnits(f, input.fileKinds)),
@@ -387,7 +399,7 @@ export function suggestDiagnosesDetailed(input: DxSuggestInput): { list: DxSugge
   const ruleRes = ruleResFor(input.rules);
   const rulesInUse = input.rules ?? DX_RULES;
   const findings = units.flatMap((u) => findingsIn(u, ruleRes));
-  if (!findings.length) return { list: [], heldBack: [] };
+  if (!findings.length) return { list: [], heldBack: [], covered: [] };
 
   // Myelopathy documented in the MRI text itself counts too.
   const support = clinicalSupport([...input.clinical, ...input.imaging.filter((s) => MYELO_RE.test(s.text))]);
@@ -554,16 +566,29 @@ export function suggestDiagnosesDetailed(input: DxSuggestInput): { list: DxSugge
   const order = (s: Draft) => SEGMENT_ORDER.indexOf(s.segment);
   const out: DxSuggestion[] = [];
   const heldBack: DxHeldBack[] = [];
+  const covered: DxHeldBack[] = [];
   const existingCodes = input.existing.map((d) => d.code);
   for (const d of dropUnspecifiedCervical(drafts).sort(
     (a, b) => order(a) - order(b) || a.acc.ruleOrder - b.acc.ruleOrder || a.acc.levelOrder - b.acc.levelOrder,
   )) {
     const { acc: a, ...suggestion } = d;
-    if (existing.has(a.key)) continue;
+    // A finding G.O.A.T. read in the MRI whose code is already on the patient is skipped,
+    // but listed under "Already on this patient" so a region never looks ignored.
+    if (existing.has(a.key)) {
+      covered.push({ code: d.code, description: d.description, reason: `Already on this patient. MRI: “${d.evidence[0]?.text.slice(0, 70) ?? ""}”` });
+      continue;
+    }
     // Already on the patient in another form of the same finding → skip, unless
     // this is the combination code the notes support (e.g. M51.16 over M51.26).
     const relatedOnPatient = [...a.related].filter((r) => r !== a.key && existing.has(r));
-    if (relatedOnPatient.length && !a.support) continue;
+    if (relatedOnPatient.length && !a.support) {
+      covered.push({
+        code: d.code,
+        description: d.description,
+        reason: `${relatedOnPatient.map(dotted).join(", ")} ${relatedOnPatient.length === 1 ? "is" : "are"} already on this patient for the same finding. MRI: “${d.evidence[0]?.text.slice(0, 70) ?? ""}”`,
+      });
+      continue;
+    }
     // ICD-10-CM Excludes1: never next to a code on the patient or another suggestion.
     const onPatient = existingCodes.map((c) => ({ c, note: excludes1(d.code, c) })).find((x) => x.note);
     if (onPatient) {
@@ -579,7 +604,7 @@ export function suggestDiagnosesDetailed(input: DxSuggestInput): { list: DxSugge
     if (relatedOnPatient.length) notes.push(`Would replace ${relatedOnPatient.map(dotted).join(", ")} on the patient.`);
     out.push({ ...suggestion, note: notes.join(" ") || undefined });
   }
-  return { list: out, heldBack };
+  return { list: out, heldBack, covered };
 }
 
 const ENGINE_WHY = new Set<string>(Object.values(WHY));
@@ -633,7 +658,7 @@ export function dxInputFromGoat(
   const imaging: DxSourceText[] = [];
   for (const i of ctx.imaging) {
     if (i.refused || /x-?ray/i.test(i.modality) || !i.findings.trim()) continue;
-    imaging.push({ text: i.findings, source: `${i.modality || "MRI"} findings${i.center ? ` · ${i.center}` : ""} (Imaging panel)`, regions: i.regions });
+    imaging.push({ text: i.findings, source: `${i.modality || "MRI"} findings${i.center ? ` · ${i.center}` : ""} (Imaging panel)`, regions: i.regions, laterality: i.laterality });
   }
   if (ctx.mriFindings.trim() && !ctx.imaging.some((i) => i.findings.trim() === ctx.mriFindings.trim())) {
     imaging.push({ text: ctx.mriFindings, source: "MRI / CT findings (Imaging panel)" });

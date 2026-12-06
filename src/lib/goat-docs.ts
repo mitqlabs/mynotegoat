@@ -476,7 +476,10 @@ export function docUnits(file: GoatFile): DocUnit[] {
     let n = 0;
     for (const text of joinWrapped(raw, (l) => isHeading(l) || isLetterheadLine(l) || repeated.has(normLine(l)) || ROM_LINE.test(l)).flatMap(splitNumbered)) {
       // Letterhead / footer: kept for "who wrote it", but it neither ends a section nor answers anything.
-      if (repeated.has(normLine(text)) || isLetterheadLine(text)) {
+      // A section heading ("FINDINGS:", "IMPRESSION:", "CLINICAL HISTORY:") repeats on purpose when one PDF holds
+      // several studies (cervical, lumbar, shoulder): it is never a letterhead, and each one starts its section.
+      const sectionHeading = isHeading(text) && sectionOfHeading(text) !== null;
+      if ((repeated.has(normLine(text)) && !sectionHeading) || isLetterheadLine(text)) {
         out.push({ text, page: i + 1, heading: false, section: "boiler", region, letterhead: true });
         continue;
       }

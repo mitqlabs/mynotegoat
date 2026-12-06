@@ -167,4 +167,4 @@ It is loaded by the browser from NoteGoat itself, only when a search box is firs
   ```
   Then point `ICD10_ASSET` / `ICD10_VERSION` in `src/lib/icd10.ts` at the new file and run the tests.
 
-The MRI-finding to code rules G.O.A.T. uses live in `src/lib/dx-suggest-map.ts`, an editable data file covered by `scripts/tests/dx-suggest.test.ts`.
+The MRI-finding to code rules G.O.A.T. uses live in `src/lib/dx-suggest-map.ts` (spine: `DX_RULES`, shoulder: `JOINT_RULES`), an editable data file covered by `scripts/tests/dx-suggest.test.ts` and `scripts/tests/dx-suggest-all-regions.test.ts`.

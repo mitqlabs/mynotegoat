@@ -33,6 +33,7 @@ function shortQuote(text: string, max = 70): string {
 export function DxSuggestions({
   suggestions,
   heldBack = [],
+  covered = [],
   hasMriText,
   unreadFiles = 0,
   onAdd,
@@ -46,6 +47,8 @@ export function DxSuggestions({
   suggestions: Array<Omit<DxSuggestion, "segment"> & { segment: string }>;
   /** Codes found but held back (ICD-10-CM Excludes1 with a code on the patient / another suggestion). */
   heldBack?: DxHeldBack[];
+  /** Findings read from the report whose code is already on this patient (so a region never looks skipped). */
+  covered?: DxHeldBack[];
   /** Whether there's any MRI/CT text to read at all (for the empty message). */
   hasMriText: boolean;
   /** Uploaded files G.O.A.T. hasn't read yet (their findings aren't included). */
@@ -230,10 +233,23 @@ export function DxSuggestions({
           </ul>
         </details>
       )}
+      {covered.length > 0 && (
+        <details className="rounded-lg border border-[var(--line-soft)] bg-white px-2.5 py-1.5 text-xs" data-dx-covered>
+          <summary className="cursor-pointer font-semibold text-[var(--text-muted)]">Already on this patient ({covered.length})</summary>
+          <ul className="mt-1 grid gap-1">
+            {covered.map((h) => (
+              <li key={h.code}>
+                <span className="font-mono font-semibold">{h.code}</span> {h.description}
+                <span className="block text-[var(--text-muted)]">{h.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       {heldBack.length > 0 && (
         <details className="rounded-lg border border-[var(--line-soft)] bg-white px-2.5 py-1.5 text-xs">
           <summary className="cursor-pointer font-semibold text-[var(--text-muted)]">
-            Not suggested ({heldBack.length}){kind === "MRI" ? " · ICD-10-CM Excludes1" : ""}
+            Not suggested ({heldBack.length}){kind === "MRI" ? " · Excludes1 or side not stated" : ""}
           </summary>
           <ul className="mt-1 grid gap-1">
             {heldBack.map((h) => (
