@@ -194,7 +194,12 @@ function shortText(piece: Piece, natural: string): string | null {
   const pre = slot >= 0 ? piece.short.slice(0, slot) : `${piece.short.trimEnd()} `;
   const post = slot >= 0 ? piece.short.slice(slot + DROP_BLANK_SLOT.length) : "";
   const punct = /[.!?]$/.test(natural) ? natural.slice(-1) : "";
-  const body = `${escapeText(pre)}${piece.tokenHtml}${escapeText(post)}`.trimEnd().replace(/[.!?]$/, "");
+  // Keep the non-breaking spaces the macro puts around the answer.
+  const nbspBefore = /(?:&nbsp;|\u00a0)\s*(?:<[^>]*>\s*)*\[\[[^\]]*\]\]/.test(natural);
+  const nbspAfter = /\[\[[^\]]*\]\]\s*(?:<\/[^>]*>\s*)*(?:&nbsp;|\u00a0)/.test(natural);
+  const escapedPre = nbspBefore ? escapeText(pre).replace(/ $/, "&nbsp;") : escapeText(pre);
+  const escapedPost = nbspAfter ? escapeText(post).replace(/^ /, "&nbsp;") : escapeText(post);
+  const body = `${escapedPre}${piece.tokenHtml}${escapedPost}`.trimEnd().replace(/[.!?]$/, "");
   return `${body}${punct}`;
 }
 
@@ -240,6 +245,65 @@ function removeSpacer(head: string): string {
   return spacer ? head.slice(0, spacer.index) : head;
 }
 
+interface FindingGroup {
+  pieces: Piece[];
+  leadStart: number;
+  hasLeadIn: boolean;
+  anyBlank: boolean;
+  /** Replacement for [pieces[0].start, last.end). Null when every finding is blank. */
+  text: string | null;
+}
+
+function findingGroups(template: string, questions: readonly MacroQuestion[], answers: MacroAnswerMap): FindingGroup[] {
+  const pieces: Piece[] = [];
+  for (const question of questions) {
+    const piece = findPiece(template, question, answers);
+    if (piece) pieces.push(piece);
+  }
+  pieces.sort((a, b) => a.start - b.start);
+
+  const grouped: Piece[][] = [];
+  for (const piece of pieces) {
+    const group = grouped[grouped.length - 1];
+    const last = group?.[group.length - 1];
+    if (last && last.end <= piece.start && /^(?:\s|&nbsp;)*$/.test(template.slice(last.end, piece.start))) {
+      group.push(piece);
+    } else {
+      grouped.push([piece]);
+    }
+  }
+
+  return grouped.map((group) => {
+    const first = group[0];
+    const hasLeadIn = first.start > first.sentenceStart;
+    const kept = group.filter((piece) => !piece.blank);
+    let text: string | null = null;
+    if (kept.length) {
+      text = "";
+      kept.forEach((piece, index) => {
+        const natural = template.slice(piece.start, piece.end);
+        let next = natural;
+        if (index === 0 && hasLeadIn && piece.short.trim()) {
+          const short = shortText(piece, natural);
+          if (short && plainText(short.replace(tokenRegExp(piece.id), DROP_BLANK_SLOT)) !== normalizedNatural(piece, natural)) next = short;
+        }
+        text += next;
+        if (index < kept.length - 1) {
+          const following = group[group.indexOf(piece) + 1];
+          text += template.slice(piece.end, following.start) || " ";
+        }
+      });
+    }
+    return {
+      pieces: group,
+      leadStart: hasLeadIn ? first.sentenceStart : first.start,
+      hasLeadIn,
+      anyBlank: group.some((piece) => piece.blank),
+      text,
+    };
+  });
+}
+
 /**
  * Apply "drop if blank" to a macro body for one insert. Returns the template
  * unchanged when no question is set to drop. Answers are not changed: a
@@ -250,52 +314,90 @@ export function applyDropBlankFindings(
   questions: readonly MacroQuestion[],
   answers: MacroAnswerMap,
 ): string {
-  const pieces: Piece[] = [];
-  for (const question of questions) {
-    const piece = findPiece(template, question, answers);
-    if (piece) pieces.push(piece);
-  }
-  if (!pieces.length) return template;
-  pieces.sort((a, b) => a.start - b.start);
-
-  const groups: Piece[][] = [];
-  for (const piece of pieces) {
-    const group = groups[groups.length - 1];
-    const last = group?.[group.length - 1];
-    if (last && last.end <= piece.start && /^(?:\s|&nbsp;)*$/.test(template.slice(last.end, piece.start))) {
-      group.push(piece);
+  let out = template;
+  for (const group of findingGroups(template, questions, answers).reverse()) {
+    if (!group.anyBlank) continue;
+    const first = group.pieces[0];
+    const last = group.pieces[group.pieces.length - 1];
+    if (group.text === null) {
+      out = cutLine(out, group.leadStart, last.end);
     } else {
-      groups.push([piece]);
+      out = out.slice(0, first.start) + group.text + out.slice(last.end);
     }
   }
+  return out;
+}
 
-  let out = template;
-  for (const group of [...groups].reverse()) {
-    if (!group.some((piece) => piece.blank)) continue;
-    const first = group[0];
-    const last = group[group.length - 1];
-    const hasLeadIn = first.start > first.sentenceStart;
-    const kept = group.filter((piece) => !piece.blank);
-    if (!kept.length) {
-      out = cutLine(out, hasLeadIn ? first.sentenceStart : first.start, last.end);
+const INLINE_ANY = "(?:<\\/?(?:u|b|i|strong|em)\\b[^>]*>|<span(?![^>]*macro-prompt)[^>]*>|<\\/span>)*";
+const SPACE_ANY = "(?:&nbsp;|\\u00a0|\\s)+";
+
+/** A macro template fragment as a pattern that finds the same text in a saved note (pills, any spacing). */
+function fragmentPattern(fragment: string, runId: string): string {
+  const pill = (id: string) =>
+    `<span[^>]*data-macro-run-id=["']${escapeRegExp(runId)}["'][^>]*data-prompt-id=["']${escapeRegExp(id)}["'][^>]*>[^<]*<\\/span>`;
+  let out = "";
+  for (const m of fragment.matchAll(/\[\[\s*([A-Za-z0-9_-]+)\s*\]\]|(<[^>]*>)|((?:&nbsp;|\u00a0|\s)+)|([^<\s&[]+|.)/g)) {
+    if (m[1]) out += pill(m[1]);
+    else if (m[2]) out += INLINE_ANY;
+    else if (m[3]) out += SPACE_ANY + INLINE_ANY;
+    else out += escapeRegExp(m[4]);
+  }
+  return out;
+}
+
+/**
+ * Re-apply "drop if blank" inside a note that already holds the macro as
+ * answer pills (re-edit from Inserted Macro Inputs, including notes copied
+ * from an earlier visit, where the saved text no longer matches the macro
+ * byte for byte). Each finding sentence is found by its wording and its pills,
+ * then rebuilt from the macro and the answers: blank ones dropped, a left-out
+ * one put back when it now has a value. A sentence that cannot be found (it
+ * was edited by hand, or every finding was already left out) is not touched.
+ */
+export function rebuildDropBlankInHtml(
+  html: string,
+  runId: string,
+  template: string,
+  questions: readonly MacroQuestion[],
+  answers: MacroAnswerMap,
+  pill: (questionId: string) => string,
+): string {
+  let out = html;
+  const groups = findingGroups(template, questions, answers);
+  for (const group of groups) {
+    const first = group.pieces[0];
+    const last = group.pieces[group.pieces.length - 1];
+    if (/\{\{/.test(template.slice(group.leadStart, last.end))) continue;
+    const lead = template.slice(group.leadStart, first.start);
+    const forms = group.pieces.map((piece) => {
+      const natural = template.slice(piece.start, piece.end);
+      const short = shortText(piece, natural);
+      const options = [fragmentPattern(natural, runId)];
+      if (short) options.push(fragmentPattern(short, runId));
+      return `(?:${options.join("|")})`;
+    });
+    // The sentence group must start at a boundary and end at a tag, so a
+    // line that was edited by hand after the findings is never half cut.
+    const pattern =
+      "(?<=^|>|\\s|;)" +
+      (lead ? fragmentPattern(lead, runId) : "") +
+      forms.map((form, index) => `(?:${index ? `(?:${SPACE_ANY})?` : ""}${form})?`).join("") +
+      "(?=\\s*(?:<|$))";
+    const ownPill = new RegExp(`data-macro-run-id=["']${escapeRegExp(runId)}["']`);
+    let found: { index: number; length: number } | null = null;
+    for (const m of out.matchAll(new RegExp(pattern, "gi"))) {
+      if (!m[0] || !ownPill.test(m[0])) continue;
+      found = { index: m.index ?? 0, length: m[0].length };
+      break;
+    }
+    if (!found) continue;
+    const end = found.index + found.length;
+    if (group.text === null) {
+      out = cutLine(out, found.index, end);
       continue;
     }
-    let text = "";
-    kept.forEach((piece, index) => {
-      const natural = template.slice(piece.start, piece.end);
-      let next = natural;
-      if (index === 0 && hasLeadIn && piece.short.trim()) {
-        const short = shortText(piece, natural);
-        if (short && plainText(short) !== normalizedNatural(piece, natural)) next = short;
-      }
-      text += next;
-      if (index < kept.length - 1) {
-        const at = group.indexOf(piece);
-        const following = group[at + 1];
-        text += template.slice(piece.end, following.start) || " ";
-      }
-    });
-    out = out.slice(0, first.start) + text + out.slice(last.end);
+    const rebuilt = (lead + group.text).replace(/\[\[\s*([A-Za-z0-9_-]+)\s*\]\]/g, (_m, id: string) => pill(id));
+    out = out.slice(0, found.index) + rebuilt + out.slice(end);
   }
   return out;
 }

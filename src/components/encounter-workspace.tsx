@@ -63,7 +63,7 @@ import {
   type EncounterMacroRunRecord,
   type EncounterSection,
 } from "@/lib/encounter-notes";
-import { applyDropBlankFindings, effectiveDropBlank, macroHasDropBlank } from "@/lib/macro-drop-blank";
+import { applyDropBlankFindings, effectiveDropBlank, macroHasDropBlank, rebuildDropBlankInHtml } from "@/lib/macro-drop-blank";
 import { isMacroQuestionVisible, questionsHaveShowIf } from "@/lib/macro-show-if";
 import {
   formatMacroAnswerValue,
@@ -1516,7 +1516,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       // or disappeared land in the right place. A single-pill edit stays
       // surgical so the other pills are not rewritten.
       const canReplaceSavedBlock =
-        (rulesOn || dropOn) &&
+        rulesOn &&
         !onlyPrompt &&
         Boolean(existingRun.generatedText) &&
         currentSectionText.includes(existingRun.generatedText);
@@ -1560,6 +1560,27 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
             snippetId,
             pillQuestions,
             answers,
+          );
+        }
+        // "Remove blank findings": rebuild each finding sentence in place from
+        // the macro and the answers. Works on copied notes and notes saved
+        // before the setting, where the saved block no longer matches byte
+        // for byte. A single-pill edit only rebuilds when that pill is a finding.
+        if (dropOn && (!onlyPrompt || effectiveDropBlank(
+          macro.questions.find((question) => question.id === onlyPrompt) ?? { id: onlyPrompt },
+          macro.body,
+        ).drop)) {
+          const rebuildAnswers: MacroAnswerMap = onlyPrompt
+            ? { ...existingRun.answers, [onlyPrompt]: answers[onlyPrompt] }
+            : answers;
+          nextSectionText = rebuildDropBlankInHtml(
+            nextSectionText,
+            snippetId,
+            macro.body,
+            macro.questions,
+            rebuildAnswers,
+            (questionId) =>
+              renderMacroPromptSpan(snippetId, questionId, formatMacroAnswerValue(rebuildAnswers[questionId])),
           );
         }
       } else if (legacyWrapperPattern.test(currentSectionText)) {

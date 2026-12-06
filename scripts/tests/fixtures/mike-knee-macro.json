@@ -1,0 +1,62 @@
+{
+ "Knee": {
+  "id": "mike-knee",
+  "body": "<blockquote><blockquote><blockquote><blockquote><strong><u>Knee Exam-&nbsp;</u></strong><span style=\"font-weight: bolder;\"><u>[[which_knee]]</u></span><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;<br><strong><u>Knee Range of Motion</u></strong><br>Flexion:  [[knee_flexion_135_norm]]/135 degrees  |  Extension:&nbsp;[[knee_extension_0_norm]]/0 degrees</blockquote><p>&nbsp;</p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Anterior Drawer Test:&nbsp;</strong></i>[[anterior_drawer_test]]. Positive findings indicate a pathology with the anterior cruciate ligament.</blockquote><blockquote><i><strong>Posterior Drawer Test:&nbsp;</strong></i>[[posterior_drawer_test]]. Positive findings indicate a pathology with the posteriorcruciate ligament.</blockquote><blockquote><i><strong>Valgus Stress Test:</strong></i>&nbsp;[[valgus_stress_test_knee]]. Positive findings indicate a pathology with the medial collateral ligament.</blockquote><blockquote><i><strong>Varus Stress Test:</strong></i>&nbsp;[[varus_stress_test_knee]]. Positive findings indicate a pathology with the lateral collateral ligament.</blockquote><blockquote><i><strong>Apley's Compression Test:&nbsp;</strong></i>[[apleys_compression_test]]. Positive findings may indicate pathology with the menisci.</blockquote><blockquote><i><strong>Apley's Distraction Test:&nbsp;</strong></i>&nbsp;[[apley_s_distraction_test]]. Positive findings may indicate pathology with the collateral ligaments of the knee.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_knee",
+    "label": "Which Knee?",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "knee_flexion_135_norm",
+    "label": "Knee Flexion (135 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "knee_extension_0_norm",
+    "label": "Knee Extension (0 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "anterior_drawer_test",
+    "label": "Anterior Drawer Test",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_drawer_test",
+    "label": "Posterior Drawer Test",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "valgus_stress_test_knee",
+    "label": "Valgus Stress Test (Knee)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "varus_stress_test_knee",
+    "label": "Varus Stress Test (Knee)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "apleys_compression_test",
+    "label": "Apleys Compression Test",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "apley_s_distraction_test",
+    "label": "Apley's Distraction Test",
+    "options": [],
+    "multiSelect": false
+   }
+  ]
+ }
+}

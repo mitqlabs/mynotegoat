@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import fixtures from "./fixtures/mike-musculature-macros.json";
-import { applyDropBlankFindings, builtInDropBlank, effectiveDropBlank, macroHasDropBlank } from "../../src/lib/macro-drop-blank";
+import kneeFixture from "./fixtures/mike-knee-macro.json";
+import { applyDropBlankFindings, builtInDropBlank, effectiveDropBlank, macroHasDropBlank, rebuildDropBlankInHtml } from "../../src/lib/macro-drop-blank";
 import {
   getDefaultMacroLibrary,
   macroInsertParts,
   normalizeMacroLibrary,
+  renderMacroPromptSpan,
   renderMacroTemplate,
   renderMacroTemplateWithPromptSpans,
+  formatMacroAnswerValue,
   type MacroAnswerMap,
   type MacroQuestion,
 } from "../../src/lib/macro-templates";
@@ -169,7 +172,7 @@ for (const region of regions) {
   assert.ok(le.includes("Bruising: Unremarkable</blockquote>"), le);
   // Underlined chip keeps its underline when it moves up.
   const lu = build("Lower Extremity", { which_lower_extremity: "left", lower_extremity_spasms: ["hamstrings"] }, true);
-  assert.ok(lu.includes("revealed spasms in the <u>hamstrings</u> muscles."), lu);
+  assert.ok(lu.includes("revealed spasms in the&nbsp;<u>hamstrings</u>&nbsp;muscles."), lu);
 }
 
 // --- setting off / no rule -> exact same text as before -------------------
@@ -284,6 +287,84 @@ for (const name of Object.keys(macros)) {
   assert.equal(qa.shortVersion, "hello ___");
   assert.equal("dropIfBlank" in qb, false);
   assert.equal("shortVersion" in qb, false);
+}
+
+
+// --- re-edit in a saved note: copied notes and notes saved before the setting ---
+{
+  const run = "emr-copied-1";
+  const pillOf = (macro: Fixture, answers: MacroAnswerMap) => (id: string) =>
+    renderMacroPromptSpan(run, id, formatMacroAnswerValue(answers[id]));
+  const rebuild = (name: string, html: string, picks: MacroAnswerMap) => {
+    const macro = macros[name];
+    const answers = { ...blankAnswers(macro), ...picks };
+    return rebuildDropBlankInHtml(html, run, macro.body, macro.questions, answers, pillOf(macro, answers));
+  };
+  const pill = (id: string, value: string) => renderMacroPromptSpan(run, id, value);
+  const shoulderLine = (t: string, p: string, sp: string) =>
+    `<blockquote><strong><u>Musculature<br></u></strong>Palpation of the&nbsp;${pill("which_shoulder", "right")}&nbsp;shoulder musculature revealed tenderness of the&nbsp;${pill("shoulder_tenderness", t)}&nbsp;muscles. Trigger points were identified in the&nbsp;${pill("shoulder_trigger_points", p)}&nbsp;muscles. Spasms were felt in the&nbsp;${pill("shoulder_spasms", sp)}&nbsp;muscles.</blockquote>`;
+  // The editor rewrote this note, so the saved macro text is not found verbatim:
+  // other macro blocks and a different tag layout sit around the line.
+  const around = (line: string) =>
+    `<p>Other text</p><blockquote><strong><u>Shoulder Range of Motion</u></strong></blockquote><blockquote>&nbsp;</blockquote>${line}<blockquote><strong><u>Knee Exam-</u></strong></blockquote>`;
+
+  // Mike's case: Tenderness unchecked in a copied note -> its sentence goes, the next one moves up.
+  const copied = around(shoulderLine("deltoid", "supraspinatus", "supraspinatus"));
+  const out = rebuild("Shoulder", copied, { which_shoulder: "right", shoulder_trigger_points: ["supraspinatus"], shoulder_spasms: ["supraspinatus"] });
+  assert.equal(
+    plain(out).split("\n").find((l) => l.startsWith("Palpation")),
+    "Palpation of the right shoulder musculature revealed trigger points in the supraspinatus muscles. Spasms were felt in the supraspinatus muscles.",
+  );
+  assert.ok(out.includes('data-prompt-id="shoulder_trigger_points"') && !out.includes('data-prompt-id="shoulder_tenderness"'));
+  assert.ok(out.startsWith("<p>Other text</p>") && out.endsWith("<blockquote><strong><u>Knee Exam-</u></strong></blockquote>"));
+  // A note saved before the setting: the blank chip is already there ("tenderness of the [ ] muscles.").
+  const old = around(shoulderLine("", "supraspinatus", "supraspinatus"));
+  const fixed = rebuild("Shoulder", old, { which_shoulder: "right", shoulder_trigger_points: ["supraspinatus"], shoulder_spasms: ["supraspinatus"] });
+  assert.equal(fixed, out);
+  // Put it back: a left-out finding gets its sentence again, in order, full wording.
+  const again = rebuild("Shoulder", out, { which_shoulder: "right", shoulder_tenderness: ["deltoid"], shoulder_trigger_points: ["supraspinatus"], shoulder_spasms: ["supraspinatus"] });
+  assert.equal(again, copied);
+  // Only Spasms left: short wording; a full line collapses.
+  const one = rebuild("Shoulder", copied, { which_shoulder: "right", shoulder_spasms: ["supraspinatus"] });
+  assert.ok(plain(one).includes("revealed spasms in the supraspinatus muscles."));
+  // Everything blank: the line, its Musculature heading and the spacer above go; the rest stays.
+  const none = rebuild("Shoulder", copied, { which_shoulder: "right" });
+  assert.equal(none, "<p>Other text</p><blockquote><strong><u>Shoulder Range of Motion</u></strong></blockquote><blockquote><strong><u>Knee Exam-</u></strong></blockquote>");
+  // Side chip changes through the same path.
+  const left = rebuild("Shoulder", copied, { which_shoulder: "left", shoulder_tenderness: ["deltoid"], shoulder_trigger_points: ["supraspinatus"], shoulder_spasms: ["supraspinatus"] });
+  assert.ok(plain(left).includes("Palpation of the left shoulder musculature revealed tenderness of the deltoid"));
+  // Another run's line, or a hand-edited sentence, is left alone.
+  const other = copied.replace(/emr-copied-1/g, "emr-other");
+  assert.equal(rebuild("Shoulder", other, { which_shoulder: "right" }), other);
+  const edited = copied.replace("Spasms were felt in", "Spasms were noted in");
+  assert.equal(rebuild("Shoulder", edited, { which_shoulder: "right" }), edited);
+  // Setting-off style note (no matching group in the macro) is untouched.
+  assert.equal(rebuild("Cervical", copied, {}), copied);
+
+  // Cervical (heading in its own block) and the rest of the regions.
+  const cervLine = (t: string, p: string, sp: string) =>
+    `<blockquote><br></blockquote><blockquote><span style="font-weight: bolder;"><u>Musculature</u></span></blockquote><blockquote>Palpation of the cervical musculature revealed tenderness of the ${pill(cerv.t, t)} muscles. Trigger points were identified in the ${pill(cerv.p, p)} muscles. Spasms were felt in the ${pill(cerv.s, sp)} muscles.</blockquote>`;
+  const c = `<p>X</p>${cervLine("suboccipital", "cervical paraspinal", "levator scapulae")}<p>Y</p>`;
+  const c2 = rebuild("Cervical", c, { [cerv.p]: ["cervical paraspinal"], [cerv.s]: ["levator scapulae"] });
+  assert.ok(plain(c2).includes("Palpation of the cervical musculature revealed trigger points in the cervical paraspinal muscles. Spasms were felt in the levator scapulae muscles."));
+  assert.equal(rebuild("Cervical", c, {}), "<p>X</p><p>Y</p>");
+  for (const [name, ids, word] of [
+    ["Thoracic", ["thoracic_muscle_tenderness", "thoracic_muscle_trigger_points", "thoracic_muscle_spasms"], "thoracic"],
+    ["Lumbar", ["lumbar_muscle_tenderness", "lumbar_muscle_trigger_points", "lumbar_muscle_spasms"], "lumbar"],
+  ] as const) {
+    const line = `<blockquote>Palpation of the ${word} musculature revealed tenderness of the ${pill(ids[0], "x")} muscles. Trigger points were identified in the ${pill(ids[1], "x")} muscles. Spasms were felt in the ${pill(ids[2], "x")} muscles.</blockquote>`;
+    const res = rebuild(name, `<p>A</p>${line}`, { [ids[2]]: ["x"] });
+    assert.ok(plain(res).includes(`Palpation of the ${word} musculature revealed spasms in the x muscles.`), name);
+  }
+  // Knee has no finding sentences: inserting and re-editing change nothing.
+  const knee = (kneeFixture as unknown as Record<string, Fixture>).Knee;
+  assert.equal(macroHasDropBlank(knee.body, knee.questions), false);
+  assert.equal(applyDropBlankFindings(knee.body, knee.questions, blankAnswers(knee)), knee.body);
+  const kneeHtml = renderMacroTemplateWithPromptSpans(knee.body, { ...blankAnswers(knee), which_knee: "right" }, {}, run);
+  assert.equal(
+    rebuildDropBlankInHtml(kneeHtml, run, knee.body, knee.questions, { ...blankAnswers(knee), which_knee: "right" }, () => "X"),
+    kneeHtml,
+  );
 }
 
 console.log("macro-drop-blank tests passed");
