@@ -49,6 +49,7 @@ type ImagingLike = {
   reportReviewedDate?: string;
   findings?: string;
   patientRefused?: boolean;
+  lateralityByRegion?: Record<string, string>;
 };
 
 export function imagingToGoat(r: ImagingLike, fallbackModality: string): GoatImaging {
@@ -63,6 +64,7 @@ export function imagingToGoat(r: ImagingLike, fallbackModality: string): GoatIma
     reportReviewedDate: r.reportReviewedDate ?? "",
     findings: r.findings ?? "",
     refused: r.patientRefused === true,
+    laterality: r.lateralityByRegion && typeof r.lateralityByRegion === "object" ? { ...r.lateralityByRegion } : undefined,
   };
 }
 

@@ -90,6 +90,8 @@ export interface GoatImaging {
   reportReviewedDate: string;
   findings: string;
   refused: boolean;
+  /** The Imaging panel's side picker per region ("Shoulder": "R" | "L" | "BL"). */
+  laterality?: Record<string, string>;
 }
 
 export interface GoatSpecialist {

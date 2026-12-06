@@ -250,7 +250,8 @@ export const DX_RULES: DxRule[] = [
       "degenerat\\w* (?:of )?(?:the )?(?:intervertebral )?dis[ck]s?",
       "degenerated dis[ck]s?",
       "desiccat\\w*",
-      "(?:loss|decrease|reduction|narrowing) (?:of|in) (?:the )?(?:intervertebral )?dis[ck] (?:space )?height",
+      "(?:loss|decrease|reduction|narrowing) (?:of|in) (?:the )?(?:normal )?(?:intervertebral )?dis[ck] (?:space )?height",
+      "(?:loss|decrease|reduction) (?:of|in) (?:the )?(?:normal )?(?:intervertebral )?dis[ck] (?:t2 )?(?:signal|hydration)",
       "dis[ck] (?:space )?(?:height )?(?:narrowing|loss)",
     ],
     codes: DISC_DEGENERATION,
@@ -424,6 +425,193 @@ export const DX_RULES: DxRule[] = [
   },
 ];
 
+// --- Joints (shoulder) ------------------------------------------------------
+// The spinal rules above read Cervical / Thoracic / Lumbar sections. A shoulder
+// section ("Right Shoulder:", "RIGHT SHOULDER MRI") is read with these rules
+// by src/lib/dx-suggest-joints.ts. The side comes from the report (heading,
+// sentence) or the Imaging panel's side picker; with no side stated the code
+// is held back instead of guessing (unspecified-side codes are often denied).
+
+export type Side = "R" | "L";
+
+export interface JointRule {
+  id: string;
+  label: string;
+  /** Regular expressions (case-insensitive, whole-word, negation-aware like DX_RULES). */
+  terms: string[];
+  /** Codes by side. A rule with `noSide` uses `R` for either side (e.g. M89.8X1 has no side). */
+  codes: Partial<Record<Side, DxCode[]>>;
+  noSide?: boolean;
+  why: string;
+  /** Dropped when one of these rules also matches the same sentence (the more specific finding wins). */
+  supersededBy?: string[];
+  /** Other forms of the same finding: if one is on the patient, this is not suggested. */
+  relatedRules?: string[];
+  others?: Partial<Record<Side, DxCode[]>>;
+  note?: string;
+}
+
+const SHOULDER_TENDON = String.raw`(?:rotator cuff|cuff|supraspinatus|infraspinatus|subscapularis|teres minor)`;
+const tearOf = (modifier: string) =>
+  [
+    String.raw`(?:${modifier})[^.;]{0,60}?${SHOULDER_TENDON}[^.;]{0,30}?(?:tears?|torn|ruptur\w*)`,
+    String.raw`${SHOULDER_TENDON}[^.;]{0,40}?(?:${modifier})[^.;]{0,25}?(?:tears?|torn|ruptur\w*)`,
+    String.raw`(?:${modifier})[^.;]{0,25}?(?:tears?|ruptur\w*)[^.;]{0,20}?(?:of|in) the (?:\w+ ){0,2}${SHOULDER_TENDON}`,
+  ];
+const PARTIAL = String.raw`partial|incomplete|partial[- ]thickness|intrasubstance|articular[- ](?:surface|sided)|bursal[- ](?:surface|sided)|interstitial`;
+const COMPLETE = String.raw`full[- ]thickness|complete|full|high[- ]grade`;
+
+const sided = (r: [string, string], l: [string, string]): Partial<Record<Side, DxCode[]>> => ({
+  R: c(r[0], r[1]),
+  L: c(l[0], l[1]),
+});
+
+export const JOINT_RULES: JointRule[] = [
+  {
+    id: "cuff-complete",
+    label: "Rotator cuff tear, full-thickness",
+    terms: tearOf(COMPLETE),
+    codes: sided(
+      ["M75.121", "Complete rotator cuff tear or rupture of right shoulder, not specified as traumatic"],
+      ["M75.122", "Complete rotator cuff tear or rupture of left shoulder, not specified as traumatic"],
+    ),
+    why: "ICD-10-CM Index: Tear, rotator cuff (nontraumatic), complete → M75.12- by side. Full-thickness is how MRI reports describe a complete tear.",
+    relatedRules: ["cuff-partial", "cuff-tear"],
+    note: "M75.1 Excludes1: traumatic rotator cuff tear (S46.01-). If the doctor documents the tear as caused by this injury, code S46.01- instead.",
+  },
+  {
+    id: "cuff-partial",
+    label: "Rotator cuff tear, partial-thickness",
+    terms: tearOf(PARTIAL),
+    codes: sided(
+      ["M75.111", "Incomplete rotator cuff tear or rupture of right shoulder, not specified as traumatic"],
+      ["M75.112", "Incomplete rotator cuff tear or rupture of left shoulder, not specified as traumatic"],
+    ),
+    why: "ICD-10-CM Index: Tear, rotator cuff (nontraumatic), incomplete → M75.11- by side. Partial-thickness is how MRI reports describe an incomplete tear.",
+    supersededBy: ["cuff-complete"],
+    relatedRules: ["cuff-complete", "cuff-tear"],
+    note: "M75.1 Excludes1: traumatic rotator cuff tear (S46.01-). If the doctor documents the tear as caused by this injury, code S46.01- instead.",
+  },
+  {
+    id: "cuff-tear",
+    label: "Rotator cuff tear",
+    terms: [
+      String.raw`${SHOULDER_TENDON}[^.;]{0,40}?(?:tears?|torn|ruptur\w*)`,
+      String.raw`(?:tears?|ruptur\w*) (?:of|in) the (?:\w+ ){0,2}${SHOULDER_TENDON}`,
+    ],
+    codes: sided(
+      ["M75.101", "Unspecified rotator cuff tear or rupture of right shoulder, not specified as traumatic"],
+      ["M75.102", "Unspecified rotator cuff tear or rupture of left shoulder, not specified as traumatic"],
+    ),
+    why: "ICD-10-CM Index: Tear, rotator cuff (nontraumatic) → M75.10- by side. The report doesn't say partial or full-thickness.",
+    supersededBy: ["cuff-complete", "cuff-partial"],
+    relatedRules: ["cuff-complete", "cuff-partial"],
+    note: "M75.1 Excludes1: traumatic rotator cuff tear (S46.01-). If the doctor documents the tear as caused by this injury, code S46.01- instead.",
+  },
+  {
+    id: "impingement",
+    label: "Impingement",
+    terms: ["impingement(?: syndrome)?", "(?:narrowing|crowding) of the (?:subacromial|acromiohumeral)(?: space| interval)?"],
+    codes: sided(["M75.41", "Impingement syndrome of right shoulder"], ["M75.42", "Impingement syndrome of left shoulder"]),
+    why: "ICD-10-CM Index: Impingement, shoulder → M75.4- by side.",
+  },
+  {
+    id: "bursitis",
+    label: "Bursitis / bursal fluid",
+    terms: ["bursitis", "(?:subacromial|subdeltoid)(?:[- ]subdeltoid)? (?:bursal )?(?:fluid|effusion|inflammation|thickening)", "bursal (?:fluid|effusion|inflammation|thickening)"],
+    codes: sided(["M75.51", "Bursitis of right shoulder"], ["M75.52", "Bursitis of left shoulder"]),
+    why: "ICD-10-CM Index: Bursitis, shoulder → M75.5- by side.",
+  },
+  {
+    id: "tendinopathy",
+    label: "Tendinosis / tendinitis",
+    terms: ["tendin(?:osis|opathy|itis)", "tendonitis", "tendonosis", "tendinosis"],
+    codes: sided(["M75.81", "Other shoulder lesions, right shoulder"], ["M75.82", "Other shoulder lesions, left shoulder"]),
+    why: "ICD-10-CM Index: Tendinitis, shoulder → see Lesion, shoulder → M75.8- (other shoulder lesions) by side, when there's no tear, calcification or bicipital finding.",
+    supersededBy: ["biceps", "calcific"],
+    others: sided(["M67.813", "Other specified disorders of tendon, right shoulder"], ["M67.814", "Other specified disorders of tendon, left shoulder"]),
+  },
+  {
+    id: "biceps",
+    label: "Biceps tendon (bicipital) tendinitis",
+    terms: ["bicipital tend\\w+", "bicep?s(?: long head)?(?: tendon)? (?:tendinosis|tendinopathy|tendinitis|tendonitis|tenosynovitis)", "(?:tendinosis|tendinopathy|tendinitis|tendonitis|tenosynovitis) of the (?:long head of the )?bicep?s"],
+    codes: sided(["M75.21", "Bicipital tendinitis, right shoulder"], ["M75.22", "Bicipital tendinitis, left shoulder"]),
+    why: "ICD-10-CM Index: Tendinitis, bicipital → M75.2- by side.",
+  },
+  {
+    id: "calcific",
+    label: "Calcific tendinitis",
+    terms: ["calcific (?:tendin\\w+|tendon\\w*)", "calcific deposits?", "calcification of the (?:\\w+ ){0,2}(?:rotator cuff|cuff|supraspinatus|infraspinatus|subscapularis)"],
+    codes: sided(["M75.31", "Calcific tendinitis of right shoulder"], ["M75.32", "Calcific tendinitis of left shoulder"]),
+    why: "ICD-10-CM Index: Tendinitis, calcific, shoulder → M75.3- by side.",
+  },
+  {
+    id: "spur",
+    label: "Bone spur / osteophyte",
+    terms: ["(?:\\w+[- ]){0,2}spurs?", "spurring", "osteophyt\\w*", "enthesophyt\\w*"],
+    codes: sided(["M75.81", "Other shoulder lesions, right shoulder"], ["M75.82", "Other shoulder lesions, left shoulder"]),
+    why: "ICD-10-CM: a shoulder bone spur (exostosis) is indexed to Lesion, shoulder → M75.8- by side.",
+    supersededBy: ["ac-oa"],
+  },
+  {
+    id: "ac-oa",
+    label: "Acromioclavicular / glenohumeral osteoarthritis",
+    terms: [
+      "(?:acromioclavicular|acromio-clavicular|ac|a-c|glenohumeral)(?: joint)? (?:osteoarthritis|osteoarthrosis|arthrosis|degenerative (?:joint disease|changes?|arthritis)|djd)",
+      "(?:osteoarthritis|arthrosis) of the (?:acromioclavicular|glenohumeral|shoulder)(?: joint)?",
+    ],
+    codes: sided(["M19.011", "Primary osteoarthritis, right shoulder"], ["M19.012", "Primary osteoarthritis, left shoulder"]),
+    why: "ICD-10-CM Index: Osteoarthritis (arthrosis, degenerative joint disease), shoulder → M19.01- by side.",
+    note: "Primary osteoarthritis is the default. If the doctor says it's from this injury, post-traumatic codes (M19.11-) fit instead.",
+  },
+  {
+    id: "labral",
+    label: "Labral tear",
+    terms: ["labral (?:tears?|fraying|lesions?)", "(?:tears?|fraying) of the (?:\\w+ ){0,2}labrum", "labrum (?:tears?|fraying)", "bankart(?: lesion)?"],
+    codes: sided(["M24.111", "Other articular cartilage disorders, right shoulder"], ["M24.112", "Other articular cartilage disorders, left shoulder"]),
+    why: "ICD-10-CM Index: Derangement / tear of articular cartilage (glenoid labrum), nontraumatic → M24.11- by side.",
+    supersededBy: ["slap"],
+    note: "For a traumatic superior (SLAP) lesion the code is S43.43-; other traumatic labral tears are sprains (S43.4-).",
+  },
+  {
+    id: "slap",
+    label: "SLAP / superior labrum lesion",
+    terms: ["slap(?: tears?| lesions?)?", "superior labr(?:al|um)[^.;]{0,20}?(?:tears?|lesions?)"],
+    codes: sided(
+      ["S43.431A", "Superior glenoid labrum lesion of right shoulder, initial encounter"],
+      ["S43.432A", "Superior glenoid labrum lesion of left shoulder, initial encounter"],
+    ),
+    why: "ICD-10-CM Index: Lesion, SLAP → S43.43- by side (7th character A = initial encounter; change it to D or S for later visits).",
+  },
+  {
+    id: "adhesive",
+    label: "Adhesive capsulitis",
+    terms: ["adhesive capsulitis", "frozen shoulder"],
+    codes: sided(["M75.01", "Adhesive capsulitis of right shoulder"], ["M75.02", "Adhesive capsulitis of left shoulder"]),
+    why: "ICD-10-CM Index: Capsulitis, adhesive, shoulder → M75.0- by side.",
+  },
+  {
+    id: "effusion",
+    label: "Joint effusion",
+    terms: ["(?:glenohumeral|shoulder|joint) effusion"],
+    codes: sided(["M25.411", "Effusion, right shoulder"], ["M25.412", "Effusion, left shoulder"]),
+    why: "ICD-10-CM Index: Effusion, joint, shoulder → M25.41- by side.",
+  },
+  {
+    id: "humeral-bone",
+    label: "Humeral head / glenoid bone lesion",
+    terms: [
+      "(?:humeral head|humerus|glenoid)[^.;]{0,40}?(?:erosions?|cysts?|cystic|bone marrow edema|marrow edema|contusion|bone bruise)",
+      "(?:erosions?|cysts?|cystic changes?) (?:of|in) the (?:humeral head|glenoid)",
+      "bone marrow edema",
+      "bone (?:contusion|bruise)",
+    ],
+    noSide: true,
+    codes: { R: c("M89.8X1", "Other specified disorders of bone, shoulder") },
+    why: "ICD-10-CM Index: Disorder, bone, specified NEC, shoulder → M89.8X1 (this code has no side). Erosion, cyst or marrow edema of the humeral head or glenoid are bone findings.",
+  },
+];
+
 /** "Why" lines for the codes the engine adds on top of a rule. */
 export const WHY = {
   radiculopathyCombo:
@@ -449,6 +637,7 @@ export const EXCLUDES1: Array<{ a: string; b: string; note: string }> = [
   { a: "M471", b: "M434", note: "M47.1 Excludes1: vertebral subluxation (M43.3–M43.5X9)" },
   { a: "M471", b: "M435", note: "M47.1 Excludes1: vertebral subluxation (M43.3–M43.5X9)" },
   { a: "M431", b: "S331", note: "M43.1 Excludes1: acute traumatic spondylolisthesis of lumbosacral region (S33.1-)" },
+  { a: "M751", b: "S460", note: "M75.1 Excludes1: tear of rotator cuff, traumatic (S46.01-)" },
   // Block M50–M54 Excludes1: current injury, see injury of spine by body region.
   { a: "M50", b: "S130", note: "M50–M54 Excludes1: current injury (traumatic rupture of cervical disc, S13.0-)" },
   { a: "M51", b: "S230", note: "M50–M54 Excludes1: current injury (traumatic rupture of thoracic disc, S23.0-)" },

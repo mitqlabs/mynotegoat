@@ -1,0 +1,40 @@
+DIAGNOSTIC IMAGING NETWORK
+Patient: SAMPLE PATIENT   DOB: 01/01/1980
+MRI CERVICAL SPINE WITHOUT CONTRAST
+Exam date: 05/11/2026
+CLINICAL HISTORY: Neck pain after motor vehicle accident.
+TECHNIQUE: Multiplanar, multisequence MR imaging of the cervical spine was performed without contrast.
+
+DIAGNOSTIC IMAGING NETWORK
+FINDINGS:
+C2-3: No disc herniation, canal or foraminal stenosis.
+C3-4: THERE IS MARKED DISC SPACE NARROWING & 5 MM CENTRAL DISC HERNIATION.
+
+DIAGNOSTIC IMAGING NETWORK
+C4-5: THERE IS MARKED DISC SPACE NARROWING & 5 MM LEFT PARACENTRAL DISC HERNIATION ENCROACHING THE LEFT NEUROFORAMEN.
+C5-6: THERE IS MARKED DISC SPACE NARROWING & 5 MM CENTRAL DISC HERNIATION.
+C6-7: 3 MM RIGHT PARACENTRAL DISC HERNIATION EFFACING THE VENTRAL THECAL SAC.
+THERE IS CANAL STENOSIS AND CORD COMPRESSION FROM C3-4 THROUGH C5-6 BY THE DISC HERNIATIONS.
+IMPRESSION:
+1. 5 MM C3-C4 THROUGH C5-C6 DISC HERNIATIONS STENOSING THE SPINAL CANAL.
+
+DIAGNOSTIC IMAGING NETWORK
+MRI LUMBAR SPINE WITHOUT CONTRAST
+CLINICAL HISTORY: Low back pain after motor vehicle accident.
+FINDINGS:
+There is loss of normal lordotic curvature of the lumbar spine. In the setting of acute trauma, soft tissue/ligamentous injury must be excluded.
+L2-3: There is loss of normal disc signal with relative preservation of disc height. There is a 2.5 mm broad-based disc herniation, resulting in mild central canal stenosis. There is no significant facet disease.
+L3-4: There is loss of normal disc signal with relative preservation of disc height. There is a 3.0 mm broad-based disc herniation, resulting in mild central canal stenosis.
+L4-5: There is loss of normal disc height and disc signal. There is a 7.0 mm broad-based disc herniation, resulting in severe central canal stenosis. There is no significant facet disease.
+L5-S1: There is loss of normal disc signal with relative preservation of disc height. There is a 4.0 mm broad-based disc herniation, resulting in moderate central canal stenosis. The left L5 nerve root is impinged.
+
+DIAGNOSTIC IMAGING NETWORK
+MRI RIGHT SHOULDER WITHOUT CONTRAST
+CLINICAL HISTORY: Right shoulder pain.
+FINDINGS:
+There is a 0.8 x 0.4 x 1.2 cm fluid-filled anterior distal partial-thickness articular surface rotator cuff tear.
+There is acromioclavicular osteoarthritis with a type III acromion spur and impingement.
+Marked superolateral humeral head cortical erosion.
+IMPRESSION:
+1. Partial-thickness articular surface rotator cuff tear exacerbated by acromioclavicular osteoarthritis, type III spur & impingement.
+2. Marked superolateral humeral head cortical erosion associated with pain.

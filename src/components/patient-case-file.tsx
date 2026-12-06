@@ -58,7 +58,8 @@ import { DxSuggestions } from "@/components/dx-suggestions";
 import { useDxSuggestionIgnores } from "@/hooks/use-dx-suggestion-ignores";
 import type { DxSaveToListConfig } from "@/components/dx-save-to-list";
 import { guessDiagnosisFolderId, saveCodeToDiagnosisList } from "@/lib/dx-save-to-list";
-import { dxInputFromGoat, suggestDiagnosesDetailed } from "@/lib/dx-suggest";
+import { dxInputFromGoat } from "@/lib/dx-suggest";
+import { suggestMriDiagnoses } from "@/lib/dx-suggest-joints";
 import { suggestXrayDiagnoses, xrayInputFromGoat } from "@/lib/dx-suggest-xray";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { editedPatch, flatten, takeExternal, decodeFlat, type Flat } from "@/lib/field-merge";
@@ -2667,14 +2668,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // same privacy-filtered snapshot (hidden notes / SOAP / files are null there),
   // and only while the box is open so typing elsewhere doesn't re-run it.
   const dxSuggestState = useMemo(() => {
-    if (!sectionPanelsOpen.diagnosis) return { list: [], heldBack: [], hasMriText: false };
+    if (!sectionPanelsOpen.diagnosis) return { list: [], heldBack: [], covered: [], hasMriText: false };
     const input = dxInputFromGoat(
       goatContext,
       billingMacros.diagnoses.filter((d) => d.active).map((d) => ({ code: d.code, description: d.description })),
       patientDiagnoses.map((d) => ({ code: d.code })),
     );
     const hasMriText = input.imaging.length > 0 || (goatContext.files ?? []).some((f) => f.status === "read");
-    return { ...suggestDiagnosesDetailed(input), hasMriText };
+    return { ...suggestMriDiagnoses(input), hasMriText };
   }, [sectionPanelsOpen.diagnosis, goatContext, billingMacros.diagnoses, patientDiagnoses]);
   // Same, from the X-ray (Imaging panel X-ray text + uploaded X-ray reports). Codes the MRI list already shows aren't repeated.
   const xrayDxState = useMemo(() => {
@@ -7278,6 +7279,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
               <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3">
                 <DxSuggestions
                   hasMriText={dxSuggestState.hasMriText}
+                  covered={dxSuggestState.covered}
                   heldBack={dxSuggestState.heldBack}
                   ignored={dxSuggestState.list.filter((s) => dxIgnores.isIgnored("mri", s.code))}
                   onAdd={(code, description) => addDiagnosisWithMessage(code, description, "G.O.A.T. (MRI)")}
