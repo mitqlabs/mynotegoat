@@ -104,7 +104,7 @@ function VisitLines({
     <ul className="divide-y divide-[var(--line-soft)] text-sm">
       {rows.map((row) => (
         <li className="flex items-center gap-2 py-1" key={row.id}>
-          {fields.includes("time") && <span className="w-16 shrink-0 tabular-nums text-[var(--text-muted)]">{to12hLabel(row.startTime)}</span>}
+          {fields.includes("time") && <span className="w-16 shrink-0 tabular-nums text-[var(--text-muted)]">{row.startTime.trim() ? to12hLabel(row.startTime) : "No time"}</span>}
           {fields.includes("name") && (
             <Link className="min-w-0 flex-1 truncate font-medium hover:underline" href={`/patients/${row.patientId}`}>{row.patientName}</Link>
           )}

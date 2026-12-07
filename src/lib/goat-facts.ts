@@ -32,7 +32,7 @@ export interface FileFacts {
   regions: string[];
 }
 
-export const FACTS_VERSION = 5;
+export const FACTS_VERSION = 6;
 /** Text read per file for facts (dates, headers and plans sit in the first pages). */
 export const MAX_FACT_CHARS = 250_000;
 
@@ -181,15 +181,23 @@ export function extractFileFacts(file: GoatFile): FileFacts {
   }
 
   // Sections: a header line ("IMPRESSION:", "Plan") then its lines until the next header.
-  const lines = unwrapLines(text);
+  // Page chrome (the letterhead / patient line repeated on every page) is dropped first, so a
+  // section that runs onto the next page keeps going and a sentence split by the page break
+  // is joined back together.
+  const lines = unwrapLines(withoutPageChrome(text));
   let cur: (typeof HEADERS)[number][0] | null = null;
   let taken = 0;
+  // The last impression / findings section: a numbered level line ("2. C2-3: …") after a stray
+  // letterhead line still belongs to it.
+  let lastLong: (typeof HEADERS)[number][0] | null = null;
+  const LEVEL_LINE = /^(?:\d{1,2}[.)]\s*)?[CTL]\d{1,2}\s*[-/–]\s*[CTLS]?\d{1,2}\s*:/i;
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
     const hdr = HEADERS.find(([, re]) => re.test(line) && (/:/.test(line.slice(0, 45)) || line.length < 40));
     if (hdr) {
       cur = hdr[0];
+      lastLong = LONG_SECTIONS.has(cur) ? cur : null;
       taken = 0;
       const rest = line.replace(/^[^:]*:\s*/, "");
       if (cur === "rom") continue; // ROM is read as whole sentences below
@@ -203,7 +211,11 @@ export function extractFileFacts(file: GoatFile): FileFacts {
       if (cur && cur !== "rom" && rest && rest !== line) push(facts[cur], rest, LONG_SECTIONS.has(cur) ? 80 : 15);
       continue;
     }
-    if (ANY_HEADER.test(line) && !/^\d/.test(line)) cur = null;
+    if (ANY_HEADER.test(line) && !/^\d/.test(line) && !LEVEL_LINE.test(line)) {
+      cur = null;
+      if (/:\s*$/.test(line)) lastLong = null;
+    }
+    if (!cur && lastLong && LEVEL_LINE.test(line)) cur = lastLong;
     if (cur && cur !== "rom" && (taken < 12 || LONG_SECTIONS.has(cur))) { push(facts[cur], line, LONG_SECTIONS.has(cur) ? 80 : 15); taken++; }
     // Anywhere in the text:
     if (/\b(injection|ESI|epidural|facet|medial branch|RFA|radiofrequency|nerve block|trigger point|PRP|surgery|discectomy|fusion|arthroscop\w*)\b/i.test(line) && /recommend|candidate|perform|schedul|underwent|consider|plan/i.test(line)) push(facts.procedures, line);
@@ -277,6 +289,34 @@ export function factsForPrompt(f: FileFacts, fields: Array<keyof FileFacts> = fa
  * PDF text wraps mid-sentence ("Cervical flexion 35 degrees with\npain, extension …"): join a line
  * into the previous one unless the previous one ended a sentence or the line is a heading / list item.
  */
+/**
+ * Lines repeated on several pages (letterhead, "Patient: … DOB: …", "Page 2 of 3") are page
+ * chrome, not report content. Section headers ("FINDINGS:") and finding lines are kept.
+ */
+export function withoutPageChrome(text: string): string {
+  const raw = text.split(/\r?\n/);
+  const key = (l: string) => l.replace(/\s+/g, " ").trim().toLowerCase();
+  const seen = new Map<string, number>();
+  for (const l of raw) {
+    const k = key(l);
+    if (k) seen.set(k, (seen.get(k) ?? 0) + 1);
+  }
+  const chrome = (l: string) => {
+    const k = key(l);
+    if (!k) return false;
+    if (/^(page \d+( of \d+)?|\d+ of \d+|continued\.?|\(continued\))$/.test(k)) return true;
+    if ((seen.get(k) ?? 0) < 2 || k.length > 120) return false;
+    const line = l.trim();
+    if (HEADERS.some(([, re]) => re.test(line)) || REGION_SUBHEADER.test(line)) return false;
+    if (/^\s*(?:\d{1,2}[.)]\s*)?[ctl]\d{1,2}\s*[-/–]/i.test(line)) return false;
+    if (/\b(mri|ct|x-?ray|impression|findings)\b/i.test(line)) return false;
+    // Repeated words-only lines (letterhead) or patient / study identifier lines.
+    if (/[.;]$/.test(line) || /\b(disc|stenosis|herniat\w*|bulg\w*|narrowing|fracture|edema|tear|signal|lordo\w*|no |there is)\b/i.test(line)) return false;
+    return /^[A-Z0-9][A-Z0-9 .,&'()/-]{2,}$/.test(line) || /\b(patient|dob|d\.o\.b|accession|mrn|study date|exam date|referring|physician|fax|phone|tel)\b/i.test(line);
+  };
+  return raw.filter((l) => !chrome(l)).join("\n");
+}
+
 export function unwrapLines(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.split(/\r?\n/)) {

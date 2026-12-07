@@ -5,7 +5,7 @@
  * and splitting two-part questions.
  */
 import type { GoatAnswer, GoatAnswerGroup, GoatContext } from "@/lib/goat";
-import { isStructurable, parseSpineFindings, spineBlocks } from "@/lib/spine-findings";
+import { regionLevelFindings } from "@/lib/imaging-levels";
 import type { FileFacts } from "@/lib/goat-facts";
 import { findReferralFacts, SPECIALTIES } from "@/lib/goat-referrals";
 import { sortByRegion } from "@/lib/goat-region-order";
@@ -26,7 +26,17 @@ const MOD: Array<{ key: "xray" | "mri" | "ct"; label: string; ask: RegExp; box: 
   { key: "ct", label: "CT", ask: /\bct\b|\bcat scan\b/i, box: /^ct/i },
 ];
 
-/** "When was the X-ray and what did it show?" */
+/** The panel's (MRI / X-ray Section) record that is this report's study: same date, or the only one. */
+function boxFor(f: FileFacts, box: GoatContext["imaging"], files: FileFacts[]) {
+  const done = box.filter((x) => x.doneDate || (x.findings ?? "").trim());
+  const byDate = done.find((x) => x.doneDate && isoToMdy(x.doneDate) === f.mainDate);
+  if (byDate) return byDate;
+  return files.length === 1 && done.length === 1 ? done[0] : undefined;
+}
+
+const UNREAD = new Set(["unread", "needsOcr", "reading", "failed"]);
+
+/** "When was the X-ray and what did it show?" — every region and level in full, from the report(s) and the Section. */
 export function imagingFactsAnswer(ctx: GoatContext, question: string, facts: FileFacts[]): GoatAnswer | null {
   const mod = MOD.find((m) => m.ask.test(question));
   if (!mod) return null;
@@ -34,47 +44,71 @@ export function imagingFactsAnswer(ctx: GoatContext, question: string, facts: Fi
   const asksFind = /\b(find\w*|show\w*|impression\w*|result\w*|read|say|said|reveal\w*|reports?)\b/i.test(question);
   if (!asksWhen && !asksFind) return null;
   const files = facts.filter((f) => f.docType === mod.key).sort((a, b) => (b.mainDate > a.mainDate ? 1 : -1));
-  const box = ctx.imaging.filter((i) => mod.box.test(i.modality) && !i.refused);
+  const box = (ctx.imaging ?? []).filter((i) => mod.box.test(i.modality) && !i.refused);
   if (!files.length && !box.length) return null;
   const who = firstName(ctx.patientName);
   const lines: string[] = [];
   const groups: GoatAnswerGroup[] = [];
   const sources: Array<{ fileId: string; name: string }> = [];
+  const sectionName = `${mod.label} Section`;
+  const showFindings = asksFind || !asksWhen;
+  const usedBox = new Set<GoatContext["imaging"][number]>();
+  const regionsFound = new Set<string>();
+  const toBlocks = (regions: ReturnType<typeof regionLevelFindings>) => {
+    for (const r of regions) regionsFound.add(r.region);
+    return regions.map((r) => ({ heading: r.region, items: r.items, plain: true }));
+  };
   if (files.length > 1) lines.push(`${files.length} ${mod.label} reports on file — latest first.`);
-  if (files.length) {
-    for (const f of files.slice(0, 2)) {
-      const region = f.regions.filter((r) => /Cervical|Thoracic|Lumbar|Shoulder|Knee|Hip|Wrist/.test(r)).join(", ");
-      // A report's date is its OWN date. The MRI panel's done date fills in only when there is exactly
-      // one report file and one done study (the same study) — never lent from one file to another.
-      const doneBox = box.filter((x) => x.doneDate);
-      const b = files.length === 1 && doneBox.length === 1 ? doneBox[0] : undefined;
-      const date = f.mainDate || (b?.doneDate ? isoToMdy(b.doneDate) : "");
-      lines.push(`${who}'s ${region ? `${region} ` : ""}${mod.label} was ${date ? `done on ${date}` : "done (no date found in the report)"}.`);
-      const imp = f.impressions.length ? f.impressions : f.findings;
-      if (asksFind || !asksWhen) {
-        const parsed = imp.length ? parseSpineFindings(imp.join("; ")) : null;
-        if (parsed && isStructurable(parsed)) {
-          groups.push({ lead: `${date ? `${date} · ` : ""}${f.fileName}`, blocks: spineBlocks(parsed).map((b) => ({ heading: b.heading, items: b.items, plain: true })), original: imp.join("\n") });
-        } else lines.push(imp.length ? `It showed: ${sortByRegion(imp.slice(0, 5), (x) => x, ctx.recFormat?.regionOrder).join("; ")}.` : "I didn't find an impression or findings section in the report.");
-      }
-      sources.push({ fileId: f.fileId, name: f.fileName });
+  for (const f of files) {
+    const region = f.regions.filter((r) => /Cervical|Thoracic|Lumbar|Shoulder|Knee|Hip|Wrist/.test(r));
+    // A report's date is its OWN date. The panel's done date fills in only when it is the same study.
+    const b = boxFor(f, box, files);
+    if (b) usedBox.add(b);
+    const date = f.mainDate || (b?.doneDate && files.length === 1 && box.filter((x) => x.doneDate).length === 1 ? isoToMdy(b.doneDate) : "");
+    if (showFindings) {
+      // The office's filled-in Section first (it is what they reviewed), then the report's impression and findings.
+      const regions = regionLevelFindings([b?.findings ?? "", f.impressions, f.findings], region.length === 1 ? region : []);
+      for (const r of regions) if (!region.includes(r.region) && r.region !== "General") region.push(r.region);
+      lines.push(`${who}'s ${region.length ? `${sortByRegion(region, (x) => x, ctx.recFormat?.regionOrder).join(", ")} ` : ""}${mod.label} was ${date ? `done on ${date}` : "done (no date found in the report)"}.`);
+      if (regions.length) {
+        groups.push({
+          lead: `${date ? `${date} · ` : ""}${f.fileName}${(b?.findings ?? "").trim() ? ` + ${sectionName}` : ""}`,
+          blocks: toBlocks(regions),
+          original: [...f.impressions, ...f.findings].join("\n") || undefined,
+        });
+      } else lines.push("I didn't find an impression or findings section in the report.");
+    } else {
+      lines.push(`${who}'s ${region.length ? `${region.join(", ")} ` : ""}${mod.label} was ${date ? `done on ${date}` : "done (no date found in the report)"}.`);
     }
-  } else {
-    for (const b of box.slice(0, 2)) {
-      const date = isoToMdy(b.doneDate) || "";
-      lines.push(`${who}'s ${b.regions.join(", ")} ${mod.label} ${date ? `was done on ${date}` : b.scheduledDate ? `is scheduled for ${isoToMdy(b.scheduledDate)}` : "hasn't been done yet"}${b.center ? ` at ${b.center}` : ""}.`);
-      if (asksFind || !asksWhen) {
-        const parsed = b.findings.trim() ? parseSpineFindings(b.findings) : null;
-        if (parsed && isStructurable(parsed)) groups.push({ lead: "Findings:", blocks: spineBlocks(parsed).map((x) => ({ heading: x.heading, items: x.items, plain: true })), original: b.findings.trim() });
-        else lines.push(b.findings.trim() ? `Findings: ${b.findings.trim()}` : "No findings entered yet, and no report file was found.");
-      }
+    sources.push({ fileId: f.fileId, name: f.fileName });
+  }
+  for (const b of box) {
+    if (usedBox.has(b)) continue;
+    if (files.length && !(b.findings ?? "").trim()) continue;
+    const date = isoToMdy(b.doneDate) || "";
+    const regions = showFindings && (b.findings ?? "").trim() ? regionLevelFindings([b.findings], b.regions.length === 1 ? b.regions : []) : [];
+    const named = regions.length ? regions.map((r) => r.region).filter((r) => r !== "General") : b.regions;
+    lines.push(`${who}'s ${named.join(", ")} ${mod.label} ${date ? `was done on ${date}` : b.scheduledDate ? `is scheduled for ${isoToMdy(b.scheduledDate)}` : "hasn't been done yet"}${b.center ? ` at ${b.center}` : ""}.`);
+    if (showFindings) {
+      if (regions.length) groups.push({ lead: `${date ? `${date} · ` : ""}${sectionName}`, blocks: toBlocks(regions), original: (b.findings ?? "").trim() });
+      else if (!files.length) lines.push("No findings entered yet, and no report file was found.");
     }
   }
+  if (showFindings) {
+    // Regions the study was ordered for that have no findings anywhere on file.
+    const ordered = [...new Set(box.filter((b) => b.doneDate).flatMap((b) => b.regions))];
+    const missing = ordered.filter((r) => ![...regionsFound].some((f) => f.replace(/^(Left|Right|Bilateral) /, "") === r));
+    if (missing.length && groups.length) lines.push(`No ${missing.join(" or ")} findings in ${files.length ? "the report or " : ""}the ${sectionName}.`);
+  }
+  // Unread imaging files: say so, never answer as if they were read.
+  const looksLikeThis = mod.key === "xray" ? /x[\s_-]?rays?|\bxr\b|radiograph/i : mod.key === "mri" ? /mri/i : /\bct\b|cat[\s_-]?scan/i;
+  const unread = (ctx.files ?? []).filter((f) => UNREAD.has(f.status) && looksLikeThis.test(f.name) && !/refer|order|request|rx\b/i.test(f.name));
+  if (unread.length) lines.push(`${unread.length === 1 ? "1 " + mod.label + " file isn't" : `${unread.length} ${mod.label} files aren't`} read yet (${unread.map((f) => f.name).join(", ")}), so ${unread.length === 1 ? "it isn't" : "they aren't"} in this answer. Use Read Files to include ${unread.length === 1 ? "it" : "them"}.`);
   return {
     title: `${mod.label}`,
     lines,
     ...(groups.length ? { groups } : {}),
-    source: sources.length ? `Patient Files — ${sources.map((s) => s.name).join(", ")}` : `${mod.label} panel`,
+    source: sources.length ? `Patient Files — ${sources.map((s) => s.name).join(", ")}${usedBox.size && [...usedBox].some((b) => (b.findings ?? "").trim()) ? ` + ${sectionName}` : ""}` : sectionName,
     section: mod.key === "xray" ? "xray" : "mri",
     fileId: sources[0]?.fileId,
     sources: sources.length ? sources : undefined,

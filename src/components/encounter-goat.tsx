@@ -100,6 +100,7 @@ export function EncounterGoat({
 
   return (
     <GoatPanel
+      alwaysOpen
       context={context}
       currentEncounterId={currentEncounterId}
       files={goatFiles}

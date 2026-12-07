@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AttorneyUpdateButton } from "@/components/attorney-update-button";
 import { useAttorneyUpdateSettings } from "@/hooks/use-attorney-update";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
@@ -9,6 +9,7 @@ import { usePatientFollowUpOverrides } from "@/hooks/use-patient-follow-up-overr
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { isSelfRepresentedAttorney } from "@/lib/attorney-picker";
 import {
+  findBrokenAttorneyUpdateTokens,
   attorneyUpdateFieldLabels,
   attorneyUpdateFields,
   attorneyUpdateIncludeOptions,
@@ -22,8 +23,9 @@ import { onLocalChange } from "@/lib/local-sync";
 import { patients, PATIENTS_STORAGE_KEY } from "@/lib/mock-data";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { appConfirm } from "@/components/app-dialog";
+import { useDraftField } from "@/hooks/use-draft-field";
 
-const GROUPS = ["Appointments", "X-Ray", "MRI", "Specialist"] as const;
+const GROUPS = ["Appointments", "X-Ray", "MRI", "Specialist", "Case & Billing"] as const;
 
 const fieldClass =
   "rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-sm text-[var(--text-main)]";
@@ -64,7 +66,16 @@ export function AttorneyUpdateSettingsPanel() {
   const { recordsByPatientId } = usePatientFollowUpOverrides();
   const [listVersion, setListVersion] = useState(0);
   const [copied, setCopied] = useState("");
-  const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const [activeEditor, setActiveEditor] = useState<"body" | "subject">("body");
+
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
+  const saveBody = useCallback((bodyTemplate: string) => update({ ...settingsRef.current, bodyTemplate }), [update]);
+  const saveSubject = useCallback((subjectTemplate: string) => update({ ...settingsRef.current, subjectTemplate }), [update]);
+  const [bodyRef, body] = useDraftField<HTMLTextAreaElement>(settings.bodyTemplate, saveBody);
+  const [subjectRef, subject] = useDraftField<HTMLInputElement>(settings.subjectTemplate, saveSubject);
 
   useEffect(() => onLocalChange(PATIENTS_STORAGE_KEY, () => setListVersion((v) => v + 1)), []);
   useEffect(() => {
@@ -85,6 +96,11 @@ export function AttorneyUpdateSettingsPanel() {
   }, [listVersion]);
 
   const today = todayIso();
+  const brokenTokens = useMemo(
+    () => [...new Set([...findBrokenAttorneyUpdateTokens(body.draft), ...findBrokenAttorneyUpdateTokens(subject.draft)])],
+    [body.draft, subject.draft],
+  );
+
   const example = useMemo(
     () =>
       buildAttorneyUpdateEmail({
@@ -93,11 +109,11 @@ export function AttorneyUpdateSettingsPanel() {
           { patientId: "example", date: shiftIso(-2), status: "Check Out" },
           { patientId: "example", date: shiftIso(3), status: "Scheduled" },
         ],
-        settings,
+        settings: { ...settings, bodyTemplate: body.draft, subjectTemplate: subject.draft },
         officeName: loadOfficeSettings().officeName || "Your Office",
         today,
       }),
-    [settings, today],
+    [settings, today, body.draft, subject.draft],
   );
 
   const setInclude = (key: AttorneyUpdateIncludeKey, on: boolean) =>
@@ -105,19 +121,8 @@ export function AttorneyUpdateSettingsPanel() {
 
   const insertField = (field: string) => {
     const token = `{{${field}}}`;
-    const el = bodyRef.current;
-    if (el) {
-      const start = el.selectionStart ?? settings.bodyTemplate.length;
-      const end = el.selectionEnd ?? start;
-      const next = settings.bodyTemplate.slice(0, start) + token + settings.bodyTemplate.slice(end);
-      update({ ...settings, bodyTemplate: next });
-      requestAnimationFrame(() => {
-        el.focus();
-        el.setSelectionRange(start + token.length, start + token.length);
-      });
-    } else {
-      void navigator.clipboard?.writeText(token);
-    }
+    const intoSubject = activeEditor === "subject" && !!subjectRef.current;
+    (intoSubject ? subject : body).insertAtCaret(token);
     setCopied(field);
     window.setTimeout(() => setCopied(""), 1200);
   };
@@ -131,8 +136,8 @@ export function AttorneyUpdateSettingsPanel() {
   return (
     <div className="grid gap-5" data-testid="attorney-update-settings">
       <div>
-        <p className="text-sm font-semibold text-[var(--text-main)]">Include in the update</p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <p className="text-sm font-semibold text-[var(--text-main)]">Include in the Update</p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {GROUPS.map((group) => (
             <div className="rounded-xl border border-[var(--line-soft)] p-3" key={group}>
               <p className="text-sm font-semibold text-[var(--text-main)]">{group}</p>
@@ -163,8 +168,14 @@ export function AttorneyUpdateSettingsPanel() {
             <input
               className={fieldClass}
               data-testid="attorney-update-subject"
-              onChange={(e) => update({ ...settings, subjectTemplate: e.target.value })}
-              value={settings.subjectTemplate}
+              defaultValue={settings.subjectTemplate}
+              onBlur={subject.onBlur}
+              onFocus={() => {
+                subject.onFocus();
+                setActiveEditor("subject");
+              }}
+              onInput={subject.onInput}
+              ref={subjectRef}
             />
           </label>
           <label className="grid gap-1">
@@ -172,17 +183,29 @@ export function AttorneyUpdateSettingsPanel() {
             <textarea
               className={`${fieldClass} min-h-[220px] font-[inherit]`}
               data-testid="attorney-update-body"
-              onChange={(e) => update({ ...settings, bodyTemplate: e.target.value })}
+              defaultValue={settings.bodyTemplate}
+              onBlur={body.onBlur}
+              onFocus={() => {
+                body.onFocus();
+                setActiveEditor("body");
+              }}
+              onInput={body.onInput}
               ref={bodyRef}
               rows={10}
-              value={settings.bodyTemplate}
             />
+            {brokenTokens.length > 0 && (
+              <span className="text-xs text-[var(--text-muted)]" data-testid="attorney-update-broken-tokens">
+                Check these fields: {brokenTokens.join(", ")}. They still fill in the email when they match a field.
+              </span>
+            )}
           </label>
           <div className="flex flex-wrap gap-1.5">
             {attorneyUpdateFields.map((field) => (
               <button
                 className="rounded-lg border border-[var(--line-soft)] px-2 py-1 text-xs text-[var(--text-main)] hover:bg-[var(--bg-soft)]"
                 key={field}
+                // Keep the caret in the editor, so the chip lands where he was typing.
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insertField(field)}
                 title={`Add {{${field}}} to the email`}
                 type="button"
@@ -195,11 +218,16 @@ export function AttorneyUpdateSettingsPanel() {
             <button
               className="btn btn-secondary btn-sm"
               onClick={async () => {
-                if (await appConfirm("Put the Attorney Update Email back to the default?")) update(getDefaultAttorneyUpdateSettings());
+                if (await appConfirm("Put the Attorney Update Email back to the default?")) {
+                  const d = getDefaultAttorneyUpdateSettings();
+                  body.replace(d.bodyTemplate);
+                  subject.replace(d.subjectTemplate);
+                  update({ ...d, include: settingsRef.current.include });
+                }
               }}
               type="button"
             >
-              Reset to default
+              Reset to Default
             </button>
           </div>
         </div>
@@ -239,7 +267,7 @@ export function AttorneyUpdateSettingsPanel() {
                     <td className="px-3 py-2 text-[var(--text-main)]">{p.attorney || "—"}</td>
                     <td className="px-3 py-2">
                       {!p.attorney.trim() || isSelfRepresentedAttorney(p.attorney) ? (
-                        <span className="text-xs text-[var(--text-muted)]">No attorney</span>
+                        <span className="text-xs text-[var(--text-muted)]">No Attorney</span>
                       ) : (
                       <AttorneyUpdateButton
                         appointments={scheduleAppointments}

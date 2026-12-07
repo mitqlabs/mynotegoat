@@ -8,7 +8,7 @@ import { normalizeReferralDates, normalizeReferralList } from "@/lib/imaging-dat
 
 import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
-import { locationFieldWidth, NO_OFFICE_LABEL } from "@/lib/location-filter";
+import { NO_OFFICE_LABEL } from "@/lib/location-filter";
 import { type MaritalStatus } from "@/lib/marital-status";
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import Link from "next/link";
@@ -754,9 +754,9 @@ function AskCalculator({ billed }: { billed: number }) {
   const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
   const disc = pct === null ? null : 100 - pct;
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56">
+    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @min-[28rem]:w-48">
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="font-medium text-[var(--text-muted)]">Ask calculator</span>
+        <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
         <div className="flex overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
           {(["pct", "amt"] as const).map((m) => (
             <button
@@ -787,14 +787,14 @@ function AskCalculator({ billed }: { billed: number }) {
       </div>
       <dl className="mt-1.5 space-y-0.5 tabular-nums">
         <div className="flex justify-between gap-2">
-          <dt className="text-[var(--text-muted)]">{mode === "pct" ? "Ask for" : "% of billed"}</dt>
+          <dt className="text-[var(--text-muted)]">{mode === "pct" ? "Ask For" : "% of Billed"}</dt>
           <dd className="font-medium text-[var(--text-main)]">
             {mode === "pct" ? (amt === null ? "-" : formatCalcMoney(amt)) : formatPercentage(pct)}
           </dd>
         </div>
         <div className="flex justify-between gap-2">
           <dt className="text-[var(--text-muted)]">Discount</dt>
-          <dd className="font-medium text-[var(--text-main)]">
+          <dd className="text-right font-medium text-[var(--text-main)]">
             {disc === null || amt === null ? "-" : `${formatPercentage(disc)} (${formatCalcMoney(billed - amt)})`}
           </dd>
         </div>
@@ -5332,7 +5332,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           <p className="px-4 pt-2 text-right text-sm font-semibold text-[var(--brand-primary)]">{quickTaskStatusMessage}</p>
         )}
         {!isCashPatient && (
-        <div className="grid items-start gap-3 border-b border-[var(--line-soft)] p-4 @min-[21rem]:grid-cols-2 @3xl:grid-cols-3 [&>*]:min-w-0 [&_input]:min-w-0 [&_input]:w-full">
+        <div className="grid items-start gap-3 border-b border-[var(--line-soft)] p-4 @min-[21rem]:grid-cols-2 [&>*]:min-w-0 [&_input]:min-w-0 [&_input]:w-full">
           {showCaseFields && (
             <label className="grid gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Case #</span>
@@ -5384,24 +5384,66 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </div>
           )}
 
-          {showCaseFields && !isSelfRepresentedAttorney(attorney) && attorney.trim() !== "" && (
-            <div className="grid min-w-0 gap-1 self-start" data-testid="case-attorney-update">
-              <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Update</span>
-              <AttorneyUpdateButton
-                appointments={patientAppointmentRecords}
-                attorneyContact={matchedAttorneyContact}
-                overrides={followUpOverridesByPatientId[patient.id] ?? null}
-                patient={attorneyUpdatePatient}
-              />
+          <div className="grid content-start gap-1">
+              <label className="grid gap-1">
+                {/* Drives Case Flow's Initial Visit step, the initial-to-discharge
+                    duration and the Initial Exam column on the patient list.
+                    Empty box + an attended New Patient visit → the earliest
+                    one's date is shown (in blue) without being saved
+                    (lib/initial-exam-date). A date entered here wins. */}
+                <span className="flex h-5 items-center text-sm font-semibold leading-5 text-[var(--text-muted)]">Initial Exam</span>
+                <input
+                  className={`rounded-xl border px-3 py-2 text-[var(--text-main)] ${
+                    initialExamInfo.source === "visit"
+                      ? "border-[color-mix(in_srgb,var(--brand-primary)_45%,var(--line-soft))] bg-[color-mix(in_srgb,var(--brand-primary)_12%,var(--field-bg))] font-semibold text-[var(--brand-ink)]"
+                      : "border-[var(--line-soft)] bg-[var(--field-bg)]"
+                  }`}
+                  data-initial-exam-source={initialExamInfo.source}
+                  inputMode="numeric"
+                  maxLength={10}
+                  onChange={(event) => setInitialExam(formatUsDateInput(event.target.value))}
+                  placeholder="MM/DD/YYYY"
+                  title={
+                    initialExamInfo.source === "visit"
+                      ? `From the first New Patient visit (${initialExamInfo.visit?.status ?? "Checked Out"})`
+                      : undefined
+                  }
+                  value={initialExamInfo.source === "visit" ? initialExamInfo.date : initialExam}
+                />
+              </label>
+              {initialExamInfo.source === "visit" && initialExamInfo.visit && (
+                <span className="text-xs text-[var(--text-muted)]">
+                  From the first New Patient visit ({initialExamInfo.visit.status})
+                </span>
+              )}
+              {initialExamInfo.source === "manual" && initialExamInfo.differsFromVisit && initialExamInfo.visit && (
+                <span className="tone-warn-text text-xs" data-initial-exam-mismatch>
+                  The Initial Exam box says {initialExamInfo.date} but the first New Patient visit was{" "}
+                  {initialExamInfo.visit.date} ({initialExamInfo.visit.status}).{" "}
+                  <button
+                    className="font-semibold text-[var(--brand-primary)] hover:underline"
+                    onClick={() => setInitialExam("")}
+                    type="button"
+                  >
+                    Use the visit date
+                  </button>
+                </span>
+              )}
+              {initialExamInfo.source === "none" && initialExamInfo.scheduled && (
+                <span className="text-xs text-[var(--text-muted)]">
+                  {initialExamInfo.scheduled.past
+                    ? `The New Patient visit on ${initialExamInfo.scheduled.date} is still marked Scheduled. Check it in or out on the schedule to use its date.`
+                    : `New Patient visit scheduled for ${initialExamInfo.scheduled.date}. Its date fills in here once it's checked in or out.`}
+                </span>
+              )}
             </div>
-          )}
 
           {showCaseFields && (
             <div className="grid gap-1 self-start" data-testid="doi-field">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                <label className="text-sm font-semibold text-[var(--text-muted)]" htmlFor="patient-doi-input">Date Of Injury</label>
+              <div className="flex h-5 flex-nowrap items-center gap-x-2">
+                <label className="shrink-0 whitespace-nowrap text-sm font-semibold leading-5 text-[var(--text-muted)]" htmlFor="patient-doi-input">Date of Injury</label>
                 <button
-                  className="text-sm font-semibold text-[var(--brand-primary)] hover:underline"
+                  className="ml-auto shrink-0 whitespace-nowrap text-sm font-semibold leading-5 text-[var(--brand-primary)] hover:underline"
                   data-testid="add-doi-link"
                   onClick={() => {
                     setAddDoiOpen((open) => !open);
@@ -5411,7 +5453,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   title="A second accident during care: adds another date of injury to this same patient. The main date, Case # and everything else stay the same."
                   type="button"
                 >
-                  + Add date of injury
+                  <span className="@xl:hidden">+ Add</span>
+                  <span className="hidden @xl:inline">+ Add Date of Injury</span>
                 </button>
               </div>
               <input
@@ -5481,73 +5524,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </div>
           )}
 
-          <div className="grid content-start gap-1">
-              <label className="grid gap-1">
-                {/* Drives Case Flow's Initial Visit step, the initial-to-discharge
-                    duration and the Initial Exam column on the patient list.
-                    Empty box + an attended New Patient visit → the earliest
-                    one's date is shown (in blue) without being saved
-                    (lib/initial-exam-date). A date entered here wins. */}
-                <span className="text-sm font-semibold text-[var(--text-muted)]">Initial Exam</span>
-                <input
-                  className={`rounded-xl border px-3 py-2 text-[var(--text-main)] ${
-                    initialExamInfo.source === "visit"
-                      ? "border-[color-mix(in_srgb,var(--brand-primary)_45%,var(--line-soft))] bg-[color-mix(in_srgb,var(--brand-primary)_12%,var(--field-bg))] font-semibold text-[var(--brand-ink)]"
-                      : "border-[var(--line-soft)] bg-[var(--field-bg)]"
-                  }`}
-                  data-initial-exam-source={initialExamInfo.source}
-                  inputMode="numeric"
-                  maxLength={10}
-                  onChange={(event) => setInitialExam(formatUsDateInput(event.target.value))}
-                  placeholder="MM/DD/YYYY"
-                  title={
-                    initialExamInfo.source === "visit"
-                      ? `From the first New Patient visit (${initialExamInfo.visit?.status ?? "Checked Out"})`
-                      : undefined
-                  }
-                  value={initialExamInfo.source === "visit" ? initialExamInfo.date : initialExam}
-                />
-              </label>
-              {initialExamInfo.source === "visit" && initialExamInfo.visit && (
-                <span className="text-xs text-[var(--text-muted)]">
-                  From the first New Patient visit ({initialExamInfo.visit.status})
-                </span>
-              )}
-              {initialExamInfo.source === "manual" && initialExamInfo.differsFromVisit && initialExamInfo.visit && (
-                <span className="tone-warn-text text-xs" data-initial-exam-mismatch>
-                  The Initial Exam box says {initialExamInfo.date} but the first New Patient visit was{" "}
-                  {initialExamInfo.visit.date} ({initialExamInfo.visit.status}).{" "}
-                  <button
-                    className="font-semibold text-[var(--brand-primary)] hover:underline"
-                    onClick={() => setInitialExam("")}
-                    type="button"
-                  >
-                    Use the visit date
-                  </button>
-                </span>
-              )}
-              {initialExamInfo.source === "none" && initialExamInfo.scheduled && (
-                <span className="text-xs text-[var(--text-muted)]">
-                  {initialExamInfo.scheduled.past
-                    ? `The New Patient visit on ${initialExamInfo.scheduled.date} is still marked Scheduled. Check it in or out on the schedule to use its date.`
-                    : `New Patient visit scheduled for ${initialExamInfo.scheduled.date}. Its date fills in here once it's checked in or out.`}
-                </span>
-              )}
-            </div>
         </div>
         )}
 
-        {/* Every field has a fixed width once the case box is wide (two per line in a narrow box) so the
-            row wraps tidily. Prior Care is capped; Location is sized to fit the
-            longest office name (see locationFieldWidth). A cash case with
-            none of these fields skips the row. */}
+        {/* Case card, lower part: one aligned 3-column grid (1 column in a narrow
+            box). Row 1: Lien | Prior Care | Review. Row 2: Case Status under
+            Lien, Attorney Update under Prior Care (spanning to the right edge).
+            Compliance and Location (when shown) follow on the next row. */}
         {(!isCashPatient || complianceAccess(complianceEnabled, !patientReadOnly).showField || (officeSettings.locations?.length ?? 0) > 1) && (
-        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--line-soft)] p-4 [&_input]:min-w-0 [&_input]:w-full [&_select]:min-w-0">
-          {/* Left: LOP + Prior Care. Right: Case Status / Review / Location,
-              right-aligned on the same line; each group wraps as a unit. */}
-          <div className="flex w-full flex-wrap items-end gap-3 @2xl:w-auto">
+        <div className="grid items-start gap-3 border-b border-[var(--line-soft)] p-4 @min-[30rem]:grid-cols-3 [&>*]:min-w-0 [&_input]:min-w-0 [&_input]:w-full [&_select]:min-w-0" data-testid="case-card-lower-grid">
           {!isCashPatient && (
-            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-44">
+            <label className="grid min-w-0 gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">{lienLabel}</span>
               <select
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5564,7 +5551,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           )}
 
           {!isCashPatient && (
-            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-[22rem]">
+            <label className="grid min-w-0 gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Prior Care</span>
               <input
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5574,12 +5561,30 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
               />
             </label>
           )}
-          </div>
-          <div className="flex w-full flex-wrap items-end gap-3 @2xl:ml-auto @2xl:w-auto @2xl:justify-end">
+
+          {/* Review pill: the Additional Details "Review?" status, surfaced here
+              so following up on reviews doesn't mean opening that section. */}
+          {!isCashPatient && (
+            <label className="grid min-w-0 gap-1">
+              <span className="text-sm font-semibold text-[var(--text-muted)]">Review</span>
+              <select
+                className={`rounded-full border px-3 py-2 font-semibold ${reviewStatusTone(reviewStatus)}`}
+                onChange={(event) => handleReviewStatusChange(event.target.value)}
+                value={reviewDisplayValue}
+              >
+                {reviewSelectOptions.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           {/* Non-PI (cash) patients don't run through an insurance case
               lifecycle, so they have no Case Status. */}
           {!isCashPatient && (
-            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-52">
+            <label className="grid min-w-0 gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Case Status</span>
               <select
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5595,9 +5600,21 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </label>
           )}
 
+          {showCaseFields && !isSelfRepresentedAttorney(attorney) && attorney.trim() !== "" && (
+            <div className="grid min-w-0 gap-1 self-start @min-[30rem]:col-span-2" data-testid="case-attorney-update">
+              <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Update</span>
+              <AttorneyUpdateButton
+                appointments={patientAppointmentRecords}
+                attorneyContact={matchedAttorneyContact}
+                overrides={followUpOverridesByPatientId[patient.id] ?? null}
+                patient={attorneyUpdatePatient}
+              />
+            </div>
+          )}
+
           {/* Compliance: optional, shown only while switched on in Settings. */}
           {complianceAccess(complianceEnabled, !patientReadOnly).showField && (
-            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-44">
+            <label className="grid min-w-0 gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Compliance</span>
               <select
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5615,32 +5632,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </label>
           )}
 
-          {/* Review pill: the Additional Details "Review?" status, surfaced here
-              so following up on reviews doesn't mean opening that section. */}
-          {!isCashPatient && (
-            <label className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-44">
-              <span className="text-sm font-semibold text-[var(--text-muted)]">Review</span>
-              <select
-                className={`rounded-full border px-3 py-2 font-semibold ${reviewStatusTone(reviewStatus)}`}
-                onChange={(event) => handleReviewStatusChange(event.target.value)}
-                value={reviewDisplayValue}
-              >
-                {reviewSelectOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
           {/* Office this patient belongs to (2+ offices only). Saves to
               patients.location_id; drives the Patients/Schedule office filter. */}
           {(officeSettings.locations?.length ?? 0) > 1 && (
-            <label
-              className="grid min-w-0 gap-1 w-[calc(50%-0.375rem)] @2xl:w-[var(--loc-field-w)]"
-              style={{ "--loc-field-w": locationFieldWidth(officeSettings.locations ?? []) } as CSSProperties}
-            >
+            <label className="grid min-w-0 gap-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Location</span>
               <select
                 className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -5664,7 +5659,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
               </select>
             </label>
           )}
-          </div>
         </div>
         )}
 
@@ -5684,6 +5678,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           mriReferrals={mriReferrals}
           specialistReferrals={specialistReferrals}
           xrayReferrals={xrayReferrals}
+          caseRefused={{
+            xray: followUpOverridesByPatientId[patient.id]?.xray.patientRefused === true,
+            mri: followUpOverridesByPatientId[patient.id]?.mriCt.patientRefused === true,
+            specialist: followUpOverridesByPatientId[patient.id]?.specialist.patientRefused === true,
+          }}
+          rbSent={rbSentDate}
         />
 
       <div className="flex min-w-0 flex-col gap-5">
@@ -8043,25 +8043,25 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="flex flex-col gap-4">
-                <dl className="min-w-0 flex-1 space-y-2 text-sm sm:text-base">
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 @min-[28rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <dl className="min-w-0 space-y-2 text-sm sm:text-base">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{initialToDischarge}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">Discharge To R&amp;B:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{dischargeToRb}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">R&amp;B To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">% Paid:</dt>
                     <dd className="flex flex-wrap items-baseline gap-x-4 font-medium tabular-nums text-[var(--text-main)]">
                       <span>{formatPercentage(percentagePaid)}</span>
@@ -8073,7 +8073,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </div>
                 </dl>
                 <AskCalculator billed={billedAmountValue} />
-                </div>
+                </div></div>
               </div>
 
               {/* Review lives in the pill beside Lien and Case Status at the top. */}
