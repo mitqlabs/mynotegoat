@@ -1335,3 +1335,8 @@ button.bg-white {
     height: 90px;
   }
 }
+
+/* Quick Glance: the green completed ✓ stays readable on the dark theme. */
+:root[data-tone="dark"] .qg-done {
+  color: #34d399 !important;
+}
