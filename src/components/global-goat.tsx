@@ -1715,7 +1715,7 @@ export function GlobalGoatPopup({
         heading: describeBulkCancel(q, textDayPhrase(q.date, today)),
         dayWord: day,
         state: "open",
-        rows: rows.map((a) => ({ id: a.id, patientId: a.patientId, patientName: a.patientName, time: clock12(minutesOf(a.startTime)), type: a.appointmentType, provider: a.provider, prevStatus: a.status, checked: true })),
+        rows: rows.map((a) => ({ id: a.id, patientId: a.patientId, patientName: a.patientName, time: a.startTime.trim() ? clock12(minutesOf(a.startTime)) : "No time", type: a.appointmentType, provider: a.provider, prevStatus: a.status, checked: true })),
       },
     });
   };
