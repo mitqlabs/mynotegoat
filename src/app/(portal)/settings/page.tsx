@@ -18,6 +18,7 @@ import { SidebarOrderSection } from "@/components/sidebar-order-section";
 import { AdminAccessSection } from "@/components/admin-access-section";
 import { DeletePasswordField } from "@/components/delete-password-field";
 import { OfficeLocationsDoctorsSection } from "@/components/office-locations-doctors-section";
+import { ScheduleOfficeHoursCard } from "@/components/schedule-office-hours-card";
 import { PackageBuilderSettingsPanel } from "@/components/package-builder-settings-panel";
 import { TreatmentPlanSettingsSection } from "@/components/treatment-plan-settings-section";
 import { ReportTemplateSettingsPanel } from "@/components/report-template-settings-panel";
@@ -56,7 +57,7 @@ import { useEmailSettings } from "@/hooks/use-email-settings";
 import { getDefaultEmailSettings, emailAutoFields, emailAutoFieldLabels, type EmailAutoField } from "@/lib/email-settings";
 import { appointmentStatusOptions, formatAppointmentStatusLabel } from "@/lib/schedule-appointments";
 import { formatDurationMinutes } from "@/lib/schedule-appointment-types";
-import { appointmentIntervalOptions, weekdayLabels } from "@/lib/schedule-settings";
+import { appointmentIntervalOptions } from "@/lib/schedule-settings";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { CONTACT_CATEGORIES, PATIENTS_STORAGE_KEY, type ContactCategory } from "@/lib/mock-data";
 import {
@@ -2775,7 +2776,6 @@ export default function SettingsPage() {
     setAllowOverride,
     setAppointmentIntervalMin,
     setMaxAppointmentsPerSlot,
-    updateOfficeHour,
     resetToDefaults: resetScheduleSettingsToDefaults,
   } = useScheduleSettings();
   const {
@@ -3821,60 +3821,7 @@ export default function SettingsPage() {
             </div>
           </article>
 
-          <article className="rounded-xl border border-[var(--line-soft)] bg-white p-4">
-            <h4 className="text-lg font-semibold">Office Hours</h4>
-            {officeSettings.multiLocation ? (
-              <p className="mt-2 text-sm text-[var(--text-muted)]">
-                You&apos;re running multiple locations — office hours are set{" "}
-                <span className="font-semibold">per office</span> in Office Settings → Office
-                Information → Office Locations. The settings above (enforcement, interval, capacity)
-                still apply to every location.
-              </p>
-            ) : (
-            <div className="mt-3 space-y-2">
-              {scheduleSettings.officeHours.map((officeHour) => (
-                <div
-                  key={`office-hours-${officeHour.dayOfWeek}`}
-                  className="grid items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] p-2 sm:grid-cols-[130px_110px_1fr_1fr]"
-                >
-                  <span className="text-sm font-semibold">{weekdayLabels[officeHour.dayOfWeek]}</span>
-                  <label className="inline-flex items-center gap-2 text-sm">
-                    <input
-                      checked={officeHour.enabled}
-                      onChange={(event) =>
-                        updateOfficeHour(officeHour.dayOfWeek, { enabled: event.target.checked })
-                      }
-                      type="checkbox"
-                    />
-                    Open
-                  </label>
-                  <label className="grid gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                      Start
-                    </span>
-                    <TimeInput12h
-                      disabled={!officeHour.enabled}
-                      inputClassName="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
-                      onChange={(v) => updateOfficeHour(officeHour.dayOfWeek, { start: v })}
-                      value={officeHour.start}
-                    />
-                  </label>
-                  <label className="grid gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                      End
-                    </span>
-                    <TimeInput12h
-                      disabled={!officeHour.enabled}
-                      inputClassName="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
-                      onChange={(v) => updateOfficeHour(officeHour.dayOfWeek, { end: v })}
-                      value={officeHour.end}
-                    />
-                  </label>
-                </div>
-              ))}
-            </div>
-            )}
-          </article>
+          <ScheduleOfficeHoursCard />
         </div>
 
         <article className="mt-4 rounded-xl border border-[var(--line-soft)] bg-white p-4">

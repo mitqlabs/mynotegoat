@@ -1,11 +1,11 @@
 "use client";
 
-import { TimeInput12h } from "@/components/time-input-12h";
+import { OfficeHoursEditor } from "@/components/office-hours-editor";
 import { useEffect, useRef, useState } from "react";
+import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { parseAddressString } from "@/lib/address-parts";
-import { ToggleSwitch } from "@/components/toggle-switch";
 import { DebouncedInput } from "@/components/debounced-input";
 import {
   composeLocationAddress,
@@ -17,12 +17,7 @@ import {
 import { dualWriteKvOrThrow, fetchKvValue } from "@/lib/kv-cloud";
 import { getActiveWorkspaceIdSync } from "@/lib/workspace-storage";
 import { markLocalWrite } from "@/lib/local-sync";
-import {
-  getDefaultScheduleSettings,
-  loadScheduleSettings,
-  weekdayLabels,
-  type DailyOfficeHours,
-} from "@/lib/schedule-settings";
+import { loadScheduleSettings, type DailyOfficeHours } from "@/lib/schedule-settings";
 import { appConfirm } from "@/components/app-dialog";
 
 function genId(prefix: string) {
@@ -36,6 +31,8 @@ export function OfficeLocationsDoctorsSection() {
   const { officeSettings, updateOfficeSettings } = useOfficeSettings();
   const doctors = officeSettings.doctors ?? [];
   const locations = officeSettings.locations ?? [];
+  const { scheduleSettings } = useScheduleSettings();
+  const globalOfficeHours = scheduleSettings.officeHours;
 
   const [newDoctor, setNewDoctor] = useState("");
   const [newLocation, setNewLocation] = useState("");
@@ -184,14 +181,15 @@ export function OfficeLocationsDoctorsSection() {
 
   const removeLocation = (id: string) => setLocations((cur) => cur.filter((l) => l.id !== id));
 
+  // Absent = inherit the global schedule hours (what the Schedule uses too).
   const locHours = (loc: OfficeLocation): DailyOfficeHours[] =>
-    loc.officeHours ?? getDefaultScheduleSettings().officeHours;
+    loc.officeHours ?? globalOfficeHours;
 
   const setLocHour = (locId: string, dayOfWeek: number, patch: Partial<DailyOfficeHours>) => {
     setLocations((cur) =>
       cur.map((l) => {
         if (l.id !== locId) return l;
-        const base = l.officeHours ?? getDefaultScheduleSettings().officeHours;
+        const base = l.officeHours ?? globalOfficeHours;
         return {
           ...l,
           officeHours: base.map((h) => (h.dayOfWeek === dayOfWeek ? { ...h, ...patch } : h)),
@@ -423,69 +421,11 @@ export function OfficeLocationsDoctorsSection() {
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                           Office hours
                         </p>
-                        <div className="mt-1 grid gap-1">
-                          {locHours(loc).map((h) => (
-                            <div key={h.dayOfWeek} className="flex items-center gap-2">
-                              <span className="w-9 shrink-0 text-[11px] font-semibold text-[var(--text-muted)]">
-                                {weekdayLabels[h.dayOfWeek].slice(0, 3)}
-                              </span>
-                              <ToggleSwitch
-                                checked={h.enabled}
-                                onChange={(on) => setLocHour(loc.id, h.dayOfWeek, { enabled: on })}
-                                ariaLabel={`${weekdayLabels[h.dayOfWeek]} open`}
-                              />
-                              {h.enabled ? (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <TimeInput12h
-                                    inputClassName="w-[7.5rem] rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
-                                    onChange={(v) => setLocHour(loc.id, h.dayOfWeek, { start: v })}
-                                    value={h.start}
-                                  />
-                                  <span className="text-xs text-[var(--text-muted)]">–</span>
-                                  <TimeInput12h
-                                    inputClassName="w-[7.5rem] rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
-                                    onChange={(v) => setLocHour(loc.id, h.dayOfWeek, { end: v })}
-                                    value={h.end}
-                                  />
-                                  {h.start2 && h.end2 ? (
-                                    <>
-                                      <span className="text-[10px] font-semibold text-[var(--text-muted)]">then</span>
-                                      <TimeInput12h
-                                        inputClassName="w-[7.5rem] rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
-                                        onChange={(v) => setLocHour(loc.id, h.dayOfWeek, { start2: v })}
-                                        value={h.start2}
-                                      />
-                                      <span className="text-xs text-[var(--text-muted)]">–</span>
-                                      <TimeInput12h
-                                        inputClassName="w-[7.5rem] rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
-                                        onChange={(v) => setLocHour(loc.id, h.dayOfWeek, { end2: v })}
-                                        value={h.end2}
-                                      />
-                                      <button
-                                        className="text-xs font-semibold text-[var(--text-muted)] hover:text-[#b43b34]"
-                                        onClick={() => setLocHour(loc.id, h.dayOfWeek, { start2: undefined, end2: undefined })}
-                                        title="Remove the split (lunch) break"
-                                        type="button"
-                                      >
-                                        ✕
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <button
-                                      className="rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[var(--brand-primary)]"
-                                      onClick={() => setLocHour(loc.id, h.dayOfWeek, { start2: "14:00", end2: h.end })}
-                                      title="Add a lunch break / second block"
-                                      type="button"
-                                    >
-                                      + Split
-                                    </button>
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="text-xs text-[var(--text-muted)]">Closed</span>
-                              )}
-                            </div>
-                          ))}
+                        <div className="mt-1">
+                          <OfficeHoursEditor
+                            hours={locHours(loc)}
+                            onChange={(day, patch) => setLocHour(loc.id, day, patch)}
+                          />
                         </div>
                       </div>
 
