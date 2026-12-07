@@ -32,6 +32,8 @@ export const UNION_MERGE_KEYS = new Set([
   "casemate.patient-folders.v1",
   // Text Reminders → Messages library: merged by id (newest wins), deletes are tombstones.
   "casemate.sms-templates.v1",
+  // Attorney Update "last sent" per case: newest send per case wins.
+  "casemate.attorney-update-log.v1",
 ]);
 
 /**
@@ -1148,6 +1150,9 @@ async function bootstrapTableBackedEntities() {
           "casemate.quick-stats-settings.v1",
           "casemate.office-settings.v1",
           "casemate.email-settings.v1",
+          // Settings → Attorney Update Email, and each case's last update sent.
+          "casemate.attorney-update-settings.v1",
+          "casemate.attorney-update-log.v1",
           "casemate.case-statuses.v1",
           "casemate.compliance-options.v1",
           "casemate.key-dates.v1",

@@ -25,6 +25,7 @@ import { ReminderSettingsPanel } from "@/components/reminder-settings-panel";
 import { SmsTemplateSettingsPanel } from "@/components/sms-template-settings-panel";
 import { PatientFormsSettingsPanel } from "@/components/patient-forms-settings-panel";
 import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings-panel";
+import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
 import { SetupChecklist } from "@/components/setup-checklist";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
@@ -92,6 +93,7 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   forms: false,
   textReminders: false,
   emailSettings: false,
+  attorneyUpdate: false,
   admin: false,
   adminAccess: false,
   subscription: false,
@@ -2879,7 +2881,8 @@ export default function SettingsPage() {
         resolvedSection === "smsTemplates" ||
         resolvedSection === "forms" ||
         resolvedSection === "textReminders" ||
-        resolvedSection === "emailSettings"
+        resolvedSection === "emailSettings" ||
+        resolvedSection === "attorneyUpdate"
       ) {
         next.templates = true;
       }
@@ -4930,6 +4933,15 @@ export default function SettingsPage() {
             })}</p>
           </div>
         </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        hidden={!showSection("attorneyUpdate")}
+        isOpen={sectionIsOpen("attorneyUpdate")}
+        onToggle={() => toggleSection("attorneyUpdate")}
+        title="Attorney Update Email"
+      >
+        <AttorneyUpdateSettingsPanel />
       </CollapsibleSection>
 
         </div>

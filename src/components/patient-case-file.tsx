@@ -39,6 +39,7 @@ import {
 import { useComplianceOptions } from "@/hooks/use-compliance-options";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { AttorneyEmailCopy } from "@/components/attorney-email-copy";
+import { AttorneyUpdateButton } from "@/components/attorney-update-button";
 import { AttorneyFirmSelect } from "@/components/attorney-firm-select";
 import { compareAttorneyPickerNames, isSelfRepresentedAttorney, SELF_ATTORNEY_VALUE } from "@/lib/attorney-picker";
 import { ContactEmailLine, findEmailContact } from "@/components/contact-email-line";
@@ -2806,6 +2807,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // is left in place for other consumers (dashboard, etc.) but the
   // patient-page rollup no longer renders.
 
+  // The case as it is on screen right now (unsaved referral edits included),
+  // for the Send Update email.
+  const attorneyUpdatePatient = useMemo(
+    () => ({ ...patient, attorney, xrayReferrals, mriReferrals, specialistReferrals }),
+    [attorney, mriReferrals, patient, specialistReferrals, xrayReferrals],
+  );
+
   const matchedAttorneyContact = useMemo(
     () => {
       // SELF is not a firm. A contact named "Self" must not fill the phone.
@@ -5373,6 +5381,18 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             <div className="grid min-w-0 gap-1 self-start @min-[21rem]:col-span-2 @md:col-span-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Email</span>
               <AttorneyEmailCopy contact={matchedAttorneyContact} key={matchedAttorneyContact?.name ?? ""} />
+            </div>
+          )}
+
+          {showCaseFields && !isSelfRepresentedAttorney(attorney) && attorney.trim() !== "" && (
+            <div className="grid min-w-0 gap-1 self-start" data-testid="case-attorney-update">
+              <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Update</span>
+              <AttorneyUpdateButton
+                appointments={patientAppointmentRecords}
+                attorneyContact={matchedAttorneyContact}
+                overrides={followUpOverridesByPatientId[patient.id] ?? null}
+                patient={attorneyUpdatePatient}
+              />
             </div>
           )}
 
