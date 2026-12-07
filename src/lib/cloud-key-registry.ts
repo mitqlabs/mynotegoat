@@ -49,6 +49,10 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.dx-suggestion-ignores.v1": "workspace",
   "casemate.patient-billing.v1": "workspace",
   "casemate.email-settings.v1": "workspace",
+  // Settings → Attorney Update Email (what goes in the update + the template).
+  "casemate.attorney-update-settings.v1": "workspace",
+  // When each case's last attorney update was sent (patient id → sentAt). Union-merged.
+  "casemate.attorney-update-log.v1": "workspace",
   "casemate.dashboard-workspace-settings.v1": "workspace",
   "casemate.dashboard-priority-rules.v1": "workspace",
   "casemate.case-statuses.v1": "workspace",
