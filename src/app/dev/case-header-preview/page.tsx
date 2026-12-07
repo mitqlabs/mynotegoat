@@ -41,9 +41,10 @@ export default function CaseHeaderPreviewPage() {
   return (
     <div className="min-h-screen bg-[var(--shell-bg)] text-[var(--text-main)] lg:grid lg:grid-cols-[250px_minmax(0,1fr)]">
       <aside className="hidden border-r border-[var(--shell-border)] bg-[var(--bg-sidebar)] p-6 lg:block">
-        <div className="rounded-2xl border border-white/15 bg-white/5 px-3 py-3">
+        <div className="text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img alt="My Note Goat" className="h-20 w-full object-contain" src="/mynotegoatlogo.png" />
+          <img alt="My Note Goat" className="mx-auto mb-2 h-20 w-20 rounded-full object-cover" src="/goat-avatar/tablet-128.png" />
+          <div className="text-xl font-semibold tracking-wide text-white">My Note Goat</div>
         </div>
       </aside>
       <main className="min-w-0 p-4 lg:p-7">

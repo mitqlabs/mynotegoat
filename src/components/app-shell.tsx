@@ -258,19 +258,19 @@ export function AppShell({
                 {!sidebarCollapsed && (
                   <>
                     <div className="mb-8">
-                      <div className="rounded-2xl border border-white/15 bg-white/5 px-3 py-3">
-                        {showBrandLogo ? (
+                      <div className="text-center" data-testid="sidebar-brand">
+                        {showBrandLogo && (
                           <img
-                            src="/mynotegoatlogo.png"
+                            src="/goat-avatar/tablet-128.png"
+                            srcSet="/goat-avatar/tablet-128.png 1x, /goat-avatar/tablet-256.png 2x"
                             alt="My Note Goat"
-                            className="h-20 w-full object-contain"
+                            width={80}
+                            height={80}
+                            className="mx-auto mb-2 h-20 w-20 rounded-full object-cover"
                             onError={() => setShowBrandLogo(false)}
                           />
-                        ) : (
-                          <div className="text-center text-xl font-semibold tracking-wide text-white">
-                            My Note Goat
-                          </div>
                         )}
+                        <div className="text-xl font-semibold tracking-wide text-white">My Note Goat</div>
                       </div>
                       <p className="mt-2 text-sm text-[var(--sidebar-muted)]">Secure office workspace</p>
                       <DemoOfficeMarker compact />
