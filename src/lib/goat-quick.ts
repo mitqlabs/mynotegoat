@@ -34,7 +34,8 @@ export interface QuickPlan {
 }
 
 const LIVE = (s: string) => !/cancel|no show|check out|reschedul/i.test(s);
-const when = (a: { date: string; startTime: string }) => `${dayLabel(a.date)} at ${to12hLabel(a.startTime)}`;
+const when = (a: { date: string; startTime: string }) =>
+  a.startTime.trim() ? `${dayLabel(a.date)} at ${to12hLabel(a.startTime)}` : `${dayLabel(a.date)} (no time)`;
 const us = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
 
 export function planQuick(
@@ -72,8 +73,8 @@ export function planQuick(
   }
   const what = `${appt.appointmentType || "visit"}`;
   if (kind === "cancel") return { kind, patientId: p.id, patientName: p.fullName, appointmentId: appt.id, summary: `Cancel ${name}'s ${what} on ${when(appt)}?` };
-  if (kind === "checkIn") return { kind, patientId: p.id, patientName: p.fullName, appointmentId: appt.id, summary: `Check in ${name} (${to12hLabel(appt.startTime)} ${what})?` };
-  if (kind === "checkOut") return { kind, patientId: p.id, patientName: p.fullName, appointmentId: appt.id, summary: `Check out ${name} (${to12hLabel(appt.startTime)} ${what})?` };
+  if (kind === "checkIn") return { kind, patientId: p.id, patientName: p.fullName, appointmentId: appt.id, summary: `Check in ${name} (${appt.startTime.trim() ? `${to12hLabel(appt.startTime)} ` : ""}${what})?` };
+  if (kind === "checkOut") return { kind, patientId: p.id, patientName: p.fullName, appointmentId: appt.id, summary: `Check out ${name} (${appt.startTime.trim() ? `${to12hLabel(appt.startTime)} ` : ""}${what})?` };
   if (kind === "noShow") return { kind, patientId: p.id, patientName: p.fullName, appointmentId: appt.id, summary: `Mark ${name} a no-show for ${when(appt)}?` };
   // Reschedule: new day and/or time; whatever isn't said stays the same.
   const date = u.date?.iso ?? appt.date;

@@ -123,7 +123,7 @@ export function buildGoatPageModel(input: {
       tone = "new";
       badge = "New Pt";
     }
-    const label = to12hLabel(a.startTime);
+    const label = a.startTime.trim() ? to12hLabel(a.startTime) : "No time";
     const [clock, mer] = label.split(" ");
     return {
       id: a.id,

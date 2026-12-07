@@ -111,7 +111,7 @@ function scheduleByOffice(data: PracticeData, iso: string): string | null {
   for (const a of appts) {
     const loc = a.location?.trim() || "No office set";
     const h = Number(a.startTime.slice(0, 2));
-    const t = `${((h + 11) % 12) + 1}:${a.startTime.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
+    const t = !a.startTime.trim() ? "No time" : `${((h + 11) % 12) + 1}:${a.startTime.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
     by.set(loc, [...(by.get(loc) ?? []), `  • ${t} ${a.patientName}${a.appointmentType ? `, ${a.appointmentType}` : ""}`]);
   }
   return [...by.entries()].map(([loc, lines]) => `${loc} (${lines.length}):\n${lines.join("\n")}`).join("\n");
