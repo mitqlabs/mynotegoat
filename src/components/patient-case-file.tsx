@@ -24,6 +24,10 @@ import type { GoatContext, GoatSection } from "@/lib/goat";
 import { encounterToGoat, goatPeople, goatToday, imagingToGoat, planToGoat, specialistToGoat } from "@/lib/goat-context";
 import { useGoatTerms } from "@/hooks/use-goat-terms";
 import { useGoatFiles } from "@/hooks/use-goat-files";
+import { useGoatAnswerPrefs } from "@/hooks/use-goat-answer-prefs";
+import { recFormatFromPrefs } from "@/lib/goat-answer-prefs";
+import { GoatSuggestion } from "@/components/goat-suggestion";
+import { applyRecsSuggestion, specialistRecsSuggestion, type SpecialistRecsSuggestion } from "@/lib/specialist-recs-suggestion";
 import { useTreatmentPlans } from "@/hooks/use-treatment-plans";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { normalizeReviewStatus, reviewSelectOptionsFor, reviewStatusTone } from "@/lib/review-status";
@@ -2664,6 +2668,26 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     patientAppointmentRecords, patientEncounterRecords, patientDiagnoses, effectiveDischargeDate, dischargeInfo, billedAmount,
     paidAmount, paidDate, rbSentDate, redReqSignedDate,
   ]);
+
+  // G.O.A.T. Suggestion in Edit Specialist Referral: the specialist's recommendations
+  // read from their PM report in Patient Files (same reader as G.O.A.T.'s
+  // "what did dr armen recommend"). Only computed while the dialog is open.
+  const { prefs: goatAnswerPrefs } = useGoatAnswerPrefs();
+  const editingSpecialistOpen = Boolean(editingSpecialist);
+  const editingSpecialistName = editingSpecialist?.specialist ?? "";
+  const specialistGoatSuggestion = useMemo(
+    () =>
+      !editingSpecialistOpen
+        ? ({ status: "no-report", message: "" } as SpecialistRecsSuggestion)
+        : specialistRecsSuggestion({
+            files: goatFiles.enabled ? goatFiles.files : null,
+            specialist: editingSpecialistName,
+            people: goatContext.people,
+            termGroups: goatTermGroups,
+            recFormat: recFormatFromPrefs(goatAnswerPrefs),
+          }),
+    [editingSpecialistOpen, editingSpecialistName, goatFiles.enabled, goatFiles.files, goatContext.people, goatTermGroups, goatAnswerPrefs],
+  );
 
   // G.O.A.T. "Suggested from MRI" for the Diagnosis Codes box. Built from the
   // same privacy-filtered snapshot (hidden notes / SOAP / files are null there),
@@ -9011,6 +9035,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   value={editingSpecialist.recommendations}
                 />
               </label>
+
+              <GoatSuggestion
+                currentText={editingSpecialist.recommendations}
+                onUse={() =>
+                  setEditingSpecialist((current) =>
+                    current ? { ...current, recommendations: applyRecsSuggestion(current.recommendations, specialistGoatSuggestion.status === "found" ? specialistGoatSuggestion.text : "") } : current,
+                  )
+                }
+                suggestion={specialistGoatSuggestion}
+                suggestionText={specialistGoatSuggestion.status === "found" ? specialistGoatSuggestion.text : ""}
+              />
 
               <label className="flex items-center gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-sm font-semibold">
                 <input
