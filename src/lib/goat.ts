@@ -1171,11 +1171,12 @@ function askGoatOne(ctx: GoatContext, question: string): GoatResult {
   }
 
   // Quick plain answers from the per-file facts (imaging date + findings, a specialist's visit + ROM / recs).
-  if (!refAnswer && ctx.files?.length) {
-    const facts = factsForFiles(ctx.files);
+  // Also when there are no files: the filled-in MRI / X-ray Section alone is answered level by level, in full.
+  if (!refAnswer && (ctx.files?.length || (ctx.imaging ?? []).some((i) => (i.findings ?? "").trim()))) {
+    const facts = factsForFiles(ctx.files ?? []);
     const direct = imagingFactsAnswer(ctx, question, facts);
     if (direct) {
-      const filesRes = answerFromFiles(ctx.files, { question, words: [], asked: [], allGroups: ctx.termGroups ?? [], people: ctx.people ?? [], region: parseRegionQuery(question, []) });
+      const filesRes = ctx.files?.length ? answerFromFiles(ctx.files, { question, words: [], asked: [], allGroups: ctx.termGroups ?? [], people: ctx.people ?? [], region: parseRegionQuery(question, []) }) : null;
       return { answers: [direct], hits: [], terms: [], files: filesRes, filesFirst: false, highlight: [], sourcesCollapsed: true };
     }
   }

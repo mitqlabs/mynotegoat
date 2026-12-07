@@ -13,6 +13,8 @@ import {
   normalizeAttorneyUpdateLog,
   normalizeAttorneyUpdateSettings,
   renderAttorneyUpdateTemplate,
+  attorneyUpdateFieldLabels,
+  findBrokenAttorneyUpdateTokens,
 } from "../../src/lib/attorney-update";
 import { mailtoHref } from "../../src/lib/contact-email";
 
@@ -29,13 +31,16 @@ const appts = [
 const build = (patient: object, s = settings, overrides?: object) =>
   buildAttorneyUpdateEmail({ patient: { ...base, ...patient }, appointments: appts, settings: s, overrides: overrides as never, officeName: "Mock Chiro", today: TODAY });
 
+const T = "\t• ";
+
 // Appointments: last attended and next booked; other patients ignored.
 {
   const e = build({});
-  assert.equal(e.sentences.lastAppointment, "The patient was last seen on 12/01/2026.");
-  assert.equal(e.sentences.nextAppointment, "The next appointment is scheduled for 12/10/2026.");
+  assert.equal(e.sentences.lastAppointment, `${T}Last Appointment: 12/01/2026`);
+  assert.equal(e.sentences.nextAppointment, `${T}Next Appointment: 12/10/2026`);
   assert.equal(e.subject, "Case Status Update: Pat Mock (DOI 09/01/2026)");
   assert.match(e.body, /our mutual client Pat Mock \(DOB 05\/12\/1990, DOI 09\/01\/2026\)/);
+  assert.match(e.body, /\n\n\t• Last Appointment: 12\/01\/2026\n\t• Next Appointment: 12\/10\/2026\n\n/);
   assert.match(e.body, /Thank you,\nMock Chiro$/);
 }
 
@@ -45,30 +50,29 @@ const build = (patient: object, s = settings, overrides?: object) =>
   assert.equal(e.sentences.xray, "");
   assert.equal(e.sentences.mri, "");
   assert.equal(e.sentences.specialist, "");
-  assert.doesNotMatch(e.body, /X-ray|MRI|specialist/i);
+  assert.doesNotMatch(e.body, /X-Ray|MRI|Specialist/);
   assert.doesNotMatch(e.body, /\n\n\n/);
 }
 
-// Completed, scheduled, facility.
+// Completed, scheduled, facility, reviewed: one bullet each.
 {
   const e = build({
     xrayReferrals: [{ center: "Mock Imaging", sentDate: "11/01/2026", scheduledDate: "11/03/2026", doneDate: "11/03/2026" }],
-    mriReferrals: [{ modalityLabel: "MRI", center: "Mock MRI", regions: ["Lumbar"], sentDate: "11/20/2026", scheduledDate: "12/12/2026" }],
-    specialistReferrals: [{ specialist: "Dr. Mock (Ortho)", sentDate: "11/25/2026", scheduledDate: "11/30/2026", completedDate: "12/02/2026" }],
+    mriReferrals: [{ modalityLabel: "MRI", center: "Mock MRI (Glendale)", regions: ["Lumbar"], sentDate: "11/20/2026", doneDate: "11/30/2026", reportReviewedDate: "12/01/2026" }],
+    specialistReferrals: [{ specialist: "Dr. Mock (Ortho)", sentDate: "11/25/2026", scheduledDate: "12/12/2026" }],
   });
-  assert.equal(e.sentences.xray, "X-rays were completed on 11/03/2026 at Mock Imaging.");
-  assert.equal(e.sentences.mri, "The Lumbar MRI is scheduled for 12/12/2026 at Mock MRI.");
-  assert.equal(e.sentences.specialist, "The patient was referred to Dr. Mock (Ortho); the visit was scheduled for 11/30/2026 and completed on 12/02/2026.");
+  assert.equal(e.sentences.xray, `${T}X-Ray: Mock Imaging, completed 11/03/2026`);
+  assert.equal(e.sentences.mri, `${T}MRI (Lumbar): Mock MRI (Glendale), completed 11/30/2026, reviewed 12/01/2026`);
+  assert.equal(e.sentences.specialist, `${T}Specialist: Dr. Mock (Ortho), scheduled 12/12/2026`);
+  const caseUpdate = e.body.split("\n").filter((l) => l.startsWith(T));
+  assert.equal(caseUpdate.length, 5, "one bullet per line");
 }
 
-// Patient refused finishes the sentence (per referral, or the case-level box).
+// Patient refused (per referral, or the case-level box).
 {
-  const e = build({ xrayReferrals: [{ center: "Mock Imaging", sentDate: "11/01/2026", patientRefused: true }] });
-  assert.equal(e.sentences.xray, "X-rays were sent to Mock Imaging; patient refused.");
-  const c = build({}, settings, { mriCt: { patientRefused: true } });
-  assert.equal(c.sentences.mri, "An MRI was recommended; patient refused.");
-  const s = build({ specialistReferrals: [{ specialist: "Dr. Mock", sentDate: "11/25/2026", patientRefused: true }] });
-  assert.equal(s.sentences.specialist, "The patient was referred to Dr. Mock; patient refused.");
+  assert.equal(build({ xrayReferrals: [{ center: "Mock Imaging", sentDate: "11/01/2026", patientRefused: true }] }).sentences.xray, `${T}X-Ray: Patient refused`);
+  assert.equal(build({}, settings, { mriCt: { patientRefused: true } }).sentences.mri, `${T}MRI: Patient refused`);
+  assert.equal(build({ specialistReferrals: [{ specialist: "Dr. Mock", sentDate: "11/25/2026", patientRefused: true }] }).sentences.specialist, `${T}Specialist: Patient refused`);
 }
 
 // Prior/outside studies and "No X-Ray" are not ours to report.
@@ -84,18 +88,37 @@ const build = (patient: object, s = settings, overrides?: object) =>
     xrayReferrals: [{ center: "Mock Imaging", doneDate: "11/03/2026" }],
     mriReferrals: [{ center: "Mock MRI", doneDate: "11/10/2026" }],
   }, off);
-  assert.equal(e.sentences.xray, "X-rays were completed on 11/03/2026.");
+  assert.equal(e.sentences.xray, `${T}X-Ray: completed 11/03/2026`);
   assert.equal(e.sentences.mri, "");
   assert.equal(e.sentences.nextAppointment, "");
 }
 
 // Older charts with Case Flow dates only.
-assert.equal(build({ matrix: { mriSent: "11/01/2026", mriDone: "11/15/2026" } }).sentences.mri, "The MRI was completed on 11/15/2026.");
+assert.equal(build({ matrix: { mriSent: "11/01/2026", mriDone: "11/15/2026" } }).sentences.mri, `${T}MRI: completed 11/15/2026`);
+
+// Saved templates keep working: tokens are unchanged, only chip text changed.
+assert.deepEqual(Object.keys(attorneyUpdateFieldLabels), ["CASE_UPDATE", "FULL_NAME", "FIRST_NAME", "LAST_NAME", "DOB", "INJURY_DATE", "ATTORNEY", "OFFICE_NAME", "TODAY", "LAST_APPOINTMENT", "NEXT_APPOINTMENT", "XRAY_UPDATE", "MRI_UPDATE", "SPECIALIST_UPDATE"]);
+assert.equal(attorneyUpdateFieldLabels.CASE_UPDATE, "All Updates");
+assert.equal(attorneyUpdateFieldLabels.ATTORNEY, "Attorney / Firm");
+assert.equal(attorneyUpdateFieldLabels.MRI_UPDATE, "MRI Update");
+
+// Mike's damaged template: a missing "}}" and a bullet block mid-sentence never break the email.
+{
+  const s2 = { ...settings, bodyTemplate: "Hello,\n\nour mutual patient/{{CASE_UPDATE}}client {{FULL_NAME}}.\n\nThank you,\n{{OFFICE_NAME" };
+  const e = build({ xrayReferrals: [{ patientRefused: true }] }, s2);
+  assert.doesNotMatch(e.body, /\{\{|\}\}/);
+  assert.match(e.body, /Thank you,\nMock Chiro$/);
+  assert.match(e.body, /patient\/\n\t• Last Appointment: 12\/01\/2026\n/);
+  assert.match(e.body, /\t• X-Ray: Patient refused\nclient Pat Mock\./);
+  assert.deepEqual(findBrokenAttorneyUpdateTokens(s2.bodyTemplate), ["{{OFFICE_NAME (missing }})"]);
+  assert.deepEqual(findBrokenAttorneyUpdateTokens("{{NOPE}} {{FULL_NAME}}"), ["{{NOPE}}"]);
+  assert.equal(renderAttorneyUpdateTemplate("Hi {{NOPE}} {{FULL_NAM}}", { FULL_NAME: "Pat" }), "Hi  Pat");
+}
 
 // Template: a line whose fields are all empty disappears.
 assert.equal(renderAttorneyUpdateTemplate("A\n\n{{XRAY_UPDATE}}\n\n{{MRI_UPDATE}}\n\nB", { MRI_UPDATE: "M." }), "A\n\nM.\n\nB");
 
-assert.equal(renderAttorneyUpdateTemplate("A\n\n{{CASE_UPDATE}}\n\nB", { CASE_UPDATE: "X.\n\nM." }), "A\n\nX.\n\nM.\n\nB");
+assert.equal(renderAttorneyUpdateTemplate("A\n\n{{CASE_UPDATE}}\n\nB", { CASE_UPDATE: "\t• X: 1\n\t• M: 2" }), "A\n\n\t• X: 1\n\t• M: 2\n\nB");
 
 // mailto keeps line breaks and the address.
 assert.equal(mailtoHref("a@b.com", { subject: "S 1", body: "x\ny" }), "mailto:a@b.com?subject=S%201&body=x%0D%0Ay");

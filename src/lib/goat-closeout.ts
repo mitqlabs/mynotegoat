@@ -89,7 +89,7 @@ export function buildCloseout(input: {
       id: visit.id,
       name: visit.patientName,
       href: `/patients/${visit.patientId}`,
-      time: to12hLabel(visit.startTime),
+      time: visit.startTime.trim() ? to12hLabel(visit.startTime) : "No time",
     }));
   const tomorrow = addDays(input.todayIso, 1);
   const hours = getOfficeHoursForDate(input.settings as ScheduleSettingsConfig, tomorrow);

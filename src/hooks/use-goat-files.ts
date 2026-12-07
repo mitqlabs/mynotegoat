@@ -19,6 +19,9 @@ import {
 } from "@/lib/goat-files";
 
 const FILES_KEY = "casemate.files.v1";
+/** File names that look like an imaging report (read with OCR automatically). */
+const IMAGING_REPORT_NAME = /mri|x[\s_-]?rays?|\bxr\b|radiograph|\bct\b|cat[\s_-]?scan/i;
+const NOT_A_REPORT_NAME = /refer|order|request|\brx\b/i;
 
 export interface GoatFilesController {
   /** False when Patient Files are hidden for this user (G.O.A.T. then doesn't read them). */
@@ -72,7 +75,12 @@ export function useGoatFiles(patientId: string | undefined, enabled: boolean): G
     const timer = setTimeout(() => {
       void loadCachedText(list).then(
         () => {
-          if (alive) readGoatFiles(list, { ocr: false });
+          if (!alive) return;
+          // Imaging reports (MRI / X-ray / CT) are read in full right away, scans included,
+          // so G.O.A.T. never answers "MRI results" without them. Other scans wait for Read Files.
+          const imaging = list.filter((f) => IMAGING_REPORT_NAME.test(f.name) && !NOT_A_REPORT_NAME.test(f.name));
+          readGoatFiles(list.filter((f) => !imaging.includes(f)), { ocr: false });
+          if (imaging.length) readGoatFiles(imaging, { ocr: true });
         },
         (err: unknown) => console.warn("[goat-files] cache load failed:", err),
       );
