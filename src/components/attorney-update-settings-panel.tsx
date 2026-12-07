@@ -25,7 +25,7 @@ import { loadOfficeSettings } from "@/lib/office-settings";
 import { appConfirm } from "@/components/app-dialog";
 import { useDraftField } from "@/hooks/use-draft-field";
 
-const GROUPS = ["Appointments", "X-Ray", "MRI", "Specialist"] as const;
+const GROUPS = ["Appointments", "X-Ray", "MRI", "Specialist", "Case & Billing"] as const;
 
 const fieldClass =
   "rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-sm text-[var(--text-main)]";
@@ -137,7 +137,7 @@ export function AttorneyUpdateSettingsPanel() {
     <div className="grid gap-5" data-testid="attorney-update-settings">
       <div>
         <p className="text-sm font-semibold text-[var(--text-main)]">Include in the Update</p>
-        <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {GROUPS.map((group) => (
             <div className="rounded-xl border border-[var(--line-soft)] p-3" key={group}>
               <p className="text-sm font-semibold text-[var(--text-main)]">{group}</p>

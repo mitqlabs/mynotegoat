@@ -1,3 +1,5 @@
+import { buildDischargeIndex, patientDischargeInfo } from "@/lib/discharge-date";
+
 /**
  * Attorney case status update email (Settings → Attorney Update Email).
  *
@@ -29,6 +31,8 @@ export const attorneyUpdateIncludeOptions = [
   { key: "specialistScheduled", group: "Specialist", label: "Scheduled Date" },
   { key: "specialistCompleted", group: "Specialist", label: "Completed Date" },
   { key: "specialistName", group: "Specialist", label: "Specialist Referred To" },
+  { key: "dischargeDate", group: "Case & Billing", label: "Discharge Date" },
+  { key: "rbSent", group: "Case & Billing", label: "Report & Bill Sent" },
 ] as const;
 
 export type AttorneyUpdateIncludeKey = (typeof attorneyUpdateIncludeOptions)[number]["key"];
@@ -54,6 +58,8 @@ export const attorneyUpdateFieldLabels = {
   XRAY_UPDATE: "X-Ray Update",
   MRI_UPDATE: "MRI Update",
   SPECIALIST_UPDATE: "Specialist Update",
+  DISCHARGE_DATE: "Discharge Date",
+  RB_SENT: "Report & Bill Sent",
 } as const;
 
 export type AttorneyUpdateField = keyof typeof attorneyUpdateFieldLabels;
@@ -181,6 +187,8 @@ export interface AttorneyUpdateAppointment {
   patientName?: string;
   date: string; // YYYY-MM-DD
   status: string;
+  /** Used for the Discharge Date (a Discharge visit that was attended). */
+  appointmentType?: string;
 }
 
 export interface AttorneyUpdateInput {
@@ -204,6 +212,8 @@ export interface AttorneyUpdateEmail {
     xray: string;
     mri: string;
     specialist: string;
+    dischargeDate: string;
+    rbSent: string;
   };
 }
 
@@ -392,7 +402,9 @@ export function renderAttorneyUpdateTemplate(template: string, values: Partial<R
     const out = fill(line);
     return out.trim() === "" && (/\{\{/.test(line)) ? [] : [out];
   });
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const joined = kept.join("\n").replace(/\n{3,}/g, "\n\n");
+  // Trim blank space, but keep a leading tab so a first-line bullet stays indented.
+  return joined.replace(/^[ \r\n]+/, "").replace(/\s+$/, "");
 }
 
 function editDistance(a: string, b: string): number {
@@ -440,7 +452,15 @@ export function buildAttorneyUpdateEmail(input: AttorneyUpdateInput): AttorneyUp
   const specialist = specialistBullets(asList<SpecialistEntry>(patient.specialistReferrals), inc, input.overrides?.specialist, matrix);
 
   const name = displayName(patient.fullName);
-  const caseUpdate = [lastAppointment, nextAppointment, xray, mri, specialist].filter(Boolean).join("\n");
+  // Discharge Date: the same date the case page's Discharge box shows (a saved
+  // date, otherwise the latest attended Discharge visit). Nothing is written.
+  const discharge = patientDischargeInfo(patient, buildDischargeIndex(appts.map((a) => ({ patientId: a.patientId ?? "", patientName: a.patientName ?? "", appointmentType: a.appointmentType ?? "", status: a.status ?? "", date: a.date ?? "" }))), today).date;
+  const dischargeDate = inc.dischargeDate && discharge ? bullet("Discharge Date", usDateOf(discharge)) : "";
+  // Report & Bill Sent: the R&B Sent date in the case billing timing.
+  const rb = usDateOf(matrix.rbSent);
+  const rbSent = inc.rbSent && rb ? bullet("Report & Bill Sent", rb) : "";
+
+  const caseUpdate = [lastAppointment, nextAppointment, xray, mri, specialist, dischargeDate, rbSent].filter(Boolean).join("\n");
   const values: Record<AttorneyUpdateField, string> = {
     CASE_UPDATE: caseUpdate,
     FULL_NAME: name.full,
@@ -456,11 +476,13 @@ export function buildAttorneyUpdateEmail(input: AttorneyUpdateInput): AttorneyUp
     XRAY_UPDATE: xray,
     MRI_UPDATE: mri,
     SPECIALIST_UPDATE: specialist,
+    DISCHARGE_DATE: dischargeDate,
+    RB_SENT: rbSent,
   };
   return {
     subject: renderAttorneyUpdateTemplate(settings.subjectTemplate, values).replace(/\s*\(DOI \)/, "").replace(/\s+/g, " ").trim(),
     body: renderAttorneyUpdateTemplate(settings.bodyTemplate, values),
-    sentences: { lastAppointment, nextAppointment, xray, mri, specialist },
+    sentences: { lastAppointment, nextAppointment, xray, mri, specialist, dischargeDate, rbSent },
   };
 }
 
