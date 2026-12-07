@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isoToShortUs } from "@/lib/additional-dois";
 import type { DischargeInfo } from "@/lib/discharge-date";
 import { toUsDateCanonical } from "@/lib/follow-up-queue";
@@ -123,6 +124,7 @@ export function QuickGlance({
   specialistReferrals,
   appointments,
   legacyReviewed,
+  compact = false,
 }: {
   doi: string;
   /** Extra dates of injury on this same record (ISO), shown under the main DOI. */
@@ -138,6 +140,12 @@ export function QuickGlance({
   appointments?: Array<{ appointmentType: string; status: string }>;
   /** Legacy reviewed dates from the patient matrix (older imported charts). */
   legacyReviewed?: { xray?: string; mri?: string };
+  /**
+   * One thin row for the encounter header: the same data, the same ✓ styling,
+   * but no panel, no toggle and no appointment counts. Hover or tap an item
+   * for its full details.
+   */
+  compact?: boolean;
 }) {
   // Per visit type: scheduled / checked in / checked out / canceled — the same
   // black / blue / green / red the patient page's appointment chips use.
@@ -156,7 +164,17 @@ export function QuickGlance({
   };
   const doiLabel = toUsDateCanonical(doi ?? "");
   const ieLabel = toUsDateCanonical(ie ?? "");
-  type Row = { key: string; what: string; sent: string; completed: string; reviewed: string; refused: boolean };
+  type Row = {
+    key: string;
+    what: string;
+    /** Facility or provider only (no regions): the short label in compact mode. */
+    name: string;
+    regions: string;
+    sent: string;
+    completed: string;
+    reviewed: string;
+    refused: boolean;
+  };
   const reviewedOf = (entry: ImagingSummaryEntry) =>
     toUsDateCanonical(readStringField(entry, "reportReviewedDate", "reviewedDate", "reviewed"));
   const imagingRows = (entries: unknown[] | undefined, markCt: boolean): Row[] =>
@@ -169,6 +187,10 @@ export function QuickGlance({
       ]
         .filter(Boolean)
         .join(" · "),
+      name: [markCt && readStringField(entry, "modalityLabel") === "CT" ? "CT" : "", readStringField(entry, "center")]
+        .filter(Boolean)
+        .join(" · "),
+      regions: readRegionsList(entry),
       sent: toUsDateCanonical(readStringField(entry, "sentDate", "sent")),
       completed: toUsDateCanonical(readStringField(entry, "doneDate", "completedDate")),
       reviewed: reviewedOf(entry),
@@ -190,6 +212,8 @@ export function QuickGlance({
       asEntries(specialistReferrals).map((entry, index) => ({
         key: readStringField(entry, "id") || String(index),
         what: readStringField(entry, "specialist", "name"),
+        name: readStringField(entry, "specialist", "name"),
+        regions: "",
         sent: toUsDateCanonical(readStringField(entry, "sentDate", "sent")),
         completed: toUsDateCanonical(readStringField(entry, "completedDate")),
         reviewed: reviewedOf(entry),
@@ -199,6 +223,18 @@ export function QuickGlance({
   ];
 
   const dash = <span className="text-[var(--text-muted)]">—</span>;
+
+  if (compact) {
+    return (
+      <QuickGlanceCompactRow
+        billed={billed}
+        discharge={discharge}
+        doiLabel={doiLabel}
+        groups={groups}
+        ieLabel={ieLabel}
+      />
+    );
+  }
 
   return (
     <article className="panel-card p-3">
@@ -289,7 +325,7 @@ export function QuickGlance({
                         {row.refused ? (
                           <span className="font-semibold text-[#b43b34]">Refused</span>
                         ) : row.completed ? (
-                          <span className="font-semibold text-[#047857]">✓ {row.completed}</span>
+                          <span className="font-semibold text-[#047857] qg-done">✓ {row.completed}</span>
                         ) : (
                           dash
                         )}
@@ -339,6 +375,229 @@ export function QuickGlance({
       </div>
       )}
     </article>
+  );
+}
+
+type CompactRow = {
+  key: string;
+  what: string;
+  name: string;
+  regions: string;
+  sent: string;
+  completed: string;
+  reviewed: string;
+  refused: boolean;
+};
+
+/** MM/DD/YYYY -> MM/DD/YY so the one-line header stays thin. */
+function shortDate(label: string): string {
+  const m = label.match(/^(\d{2})\/(\d{2})\/\d{2}(\d{2})$/);
+  return m ? `${m[1]}/${m[2]}/${m[3]}` : label;
+}
+
+/**
+ * The compact form of Quick Glance (the encounter header). Fed by the exact
+ * same rows QuickGlance builds for the full panel, so a date can never differ
+ * between the two. Hover (or tap) an XR / MR / PM item for its full details.
+ */
+function QuickGlanceCompactRow({
+  doiLabel,
+  ieLabel,
+  discharge,
+  billed,
+  groups,
+}: {
+  doiLabel: string;
+  ieLabel: string;
+  discharge?: DischargeInfo;
+  billed: number;
+  groups: Array<[string, CompactRow[]]>;
+}) {
+  type DetailsTarget = { key: string; item: HTMLElement; row: HTMLElement | null };
+  const [hover, setHover] = useState<DetailsTarget | null>(null);
+  const [pinned, setPinned] = useState<DetailsTarget | null>(null);
+  // Only while an item's details are pinned open: a tap anywhere outside an
+  // item closes them.
+  const open = pinned !== null;
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => {
+      if (!(event.target as HTMLElement | null)?.closest?.("[data-qg-item]")) setPinned(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
+
+  const dash = <span className="text-[var(--text-muted)]">—</span>;
+  const dcText = discharge?.date
+    ? discharge.date
+    : discharge?.scheduled
+      ? `Sched. ${discharge.scheduled.date}`
+      : "";
+  const plain = (label: string, value: ReactNode) => (
+    <span className="whitespace-nowrap">
+      <span className="text-[var(--text-muted)]">{label} </span>
+      <span className="font-semibold tabular-nums">{value}</span>
+    </span>
+  );
+  const dates = (row: CompactRow, full: boolean) => {
+    const fmt = full ? (v: string) => v : shortDate;
+    return (
+      <>
+        <span className="whitespace-nowrap">
+          <span className="text-[var(--text-muted)]">Sent </span>
+          <span className="tabular-nums">{row.sent ? fmt(row.sent) : dash}</span>
+        </span>
+        <span className="whitespace-nowrap">
+          <span className="text-[var(--text-muted)]">Completed </span>
+          {row.refused ? (
+            <span className="font-semibold text-[#b43b34]">Refused</span>
+          ) : row.completed ? (
+            <span className="font-semibold tabular-nums text-[#047857] qg-done">✓ {fmt(row.completed)}</span>
+          ) : (
+            dash
+          )}
+        </span>
+        <span className="whitespace-nowrap">
+          <span className="text-[var(--text-muted)]">Reviewed </span>
+          {row.reviewed ? (
+            <span className="font-semibold tabular-nums text-[var(--brand-ink)]">✓ {fmt(row.reviewed)}</span>
+          ) : (
+            dash
+          )}
+        </span>
+      </>
+    );
+  };
+
+  return (
+    <div
+      className="flex flex-wrap items-start gap-x-4 gap-y-1.5 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-2.5 py-1.5 text-xs"
+      data-quick-glance="compact"
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        {plain("DOI", doiLabel ? shortDate(doiLabel) : dash)}
+        {plain("IE", ieLabel ? shortDate(ieLabel) : dash)}
+        {discharge && plain("DC", dcText ? shortDate(dcText) : dash)}
+        {plain("Billed", billed > 0 ? billed.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }) : dash)}
+      </div>
+      {groups.map(([label, rows]) => (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5" key={label}>
+          {rows.length === 0 ? (
+            <span className="whitespace-nowrap">
+              <span className="font-semibold text-[var(--text-muted)]">{label}</span> {dash}
+            </span>
+          ) : (
+            rows.map((row) => {
+              const itemKey = `${label}:${row.key}`;
+              const showing = hover?.key === itemKey || pinned?.key === itemKey;
+              const details = pinned?.key === itemKey ? pinned : hover;
+              return (
+                <span
+                  className="relative"
+                  data-qg-item
+                  key={itemKey}
+                  onMouseEnter={(event) => {
+                    const item = event.currentTarget;
+                    setHover({ key: itemKey, item, row: item.closest<HTMLElement>("[data-quick-glance=\"compact\"]") });
+                  }}
+                  onMouseLeave={() => setHover(null)}
+                >
+                  <button
+                    aria-expanded={showing}
+                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md text-left"
+                    onClick={(event) => {
+                      const item = event.currentTarget.parentElement;
+                      setPinned((cur) =>
+                        cur?.key === itemKey || !item
+                          ? null
+                          : { key: itemKey, item, row: item.closest<HTMLElement>("[data-quick-glance=\"compact\"]") },
+                      );
+                    }}
+                    type="button"
+                  >
+                    <span className="font-semibold text-[var(--text-muted)]">{label}</span>
+                    {row.name && <span className="max-w-[15rem] truncate font-semibold">{row.name}</span>}
+                    {dates(row, false)}
+                  </button>
+                  {showing && details && (
+                    <QuickGlanceDetails anchor={details.item} row={details.row}>
+                      <div className="font-semibold">
+                        {label}
+                        {row.name ? ` · ${row.name}` : ""}
+                      </div>
+                      {row.regions && <div className="mt-0.5">{row.regions}</div>}
+                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">{dates(row, true)}</div>
+                    </QuickGlanceDetails>
+                  )}
+                </span>
+              );
+            })
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+
+const DETAILS_GAP = 6;
+const VIEWPORT_PAD = 8;
+
+/**
+ * Hover / tap details for one compact Quick Glance item. Drawn in a portal on
+ * <body> with fixed positioning, so no card can clip it. It opens UPWARD, over
+ * the top of the compact row, so it never covers the View Prior / Copy buttons
+ * underneath. It flips below the row only when there is not enough room above
+ * (and there is more room below), and it is kept inside the screen sideways.
+ */
+function QuickGlanceDetails({
+  anchor,
+  row,
+  children,
+}: {
+  anchor: HTMLElement;
+  row: HTMLElement | null;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const tip = ref.current;
+      if (!tip) return;
+      const a = anchor.getBoundingClientRect();
+      const r = (row ?? anchor).getBoundingClientRect();
+      const t = tip.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const roomAbove = r.top - VIEWPORT_PAD;
+      const roomBelow = vh - r.bottom - VIEWPORT_PAD;
+      const above = roomAbove >= t.height + DETAILS_GAP || roomAbove >= roomBelow;
+      const top = above ? r.top - DETAILS_GAP - t.height : r.bottom + DETAILS_GAP;
+      const left = Math.min(Math.max(a.left, VIEWPORT_PAD), Math.max(VIEWPORT_PAD, vw - VIEWPORT_PAD - t.width));
+      setPos({ top: Math.max(VIEWPORT_PAD, Math.min(top, vh - VIEWPORT_PAD - t.height)), left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [anchor, row]);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      className="pointer-events-none fixed z-[90] w-max max-w-[min(22rem,calc(100vw-16px))] rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-xs shadow-lg"
+      data-qg-details
+      ref={ref}
+      role="tooltip"
+      style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: "hidden" }}
+    >
+      {children}
+    </div>,
+    document.body,
   );
 }
 

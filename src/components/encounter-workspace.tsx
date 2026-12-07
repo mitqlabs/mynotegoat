@@ -4065,6 +4065,21 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                   </div>
                 </div>
 
+                {/* Quick Glance, compact: the case dates stay in view while
+                    charting. The same QuickGlance as the side panel. */}
+                {selectedPatient && (
+                  <div className="mt-2">
+                    <EncounterQuickGlance
+                      appointments={scheduleAppointments.filter((a) => a.patientId === selectedPatient.id)}
+                      billedFallback={getPatientBillingRecord(selectedPatient.id)?.billedAmount ?? 0}
+                      compact
+                      dischargeIndex={dischargeIndex}
+                      notes={encountersByNewest.filter((e) => e.patientId === selectedPatient.id)}
+                      patient={selectedPatient}
+                    />
+                  </div>
+                )}
+
                 {/* The Provider / Type / Date / Status grid that used to
                     sit here was redundant once the left-hand appointments
                     table grew up. Date is fixed at encounter creation
@@ -4979,7 +4994,10 @@ function EncounterQuickGlance({
   billedFallback,
   appointments,
   dischargeIndex,
+  compact = false,
 }: {
+  /** One thin row for the encounter header (same QuickGlance, compact mode). */
+  compact?: boolean;
   patient: {
     id: string;
     fullName: string;
@@ -5023,6 +5041,7 @@ function EncounterQuickGlance({
   return (
     <QuickGlance
       appointments={appointments}
+      compact={compact}
       legacyReviewed={{
         xray: typeof patient.matrix?.xrayReviewed === "string" ? patient.matrix.xrayReviewed : undefined,
         mri: typeof patient.matrix?.mriReviewed === "string" ? patient.matrix.mriReviewed : undefined,
