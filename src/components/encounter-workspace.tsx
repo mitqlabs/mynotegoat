@@ -2947,18 +2947,26 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     let totalSections = 0;
     let totalMacros = 0;
     const npTrimSetting = macroLibrary.saltDefaults.npObjectiveTrim;
+    const sourceType = saltSourceEncounter.appointmentType ?? "";
+    const targetType = selectedEncounter.appointmentType ?? "";
     const trimObjective =
-      !!npTrimSetting &&
-      shouldTrimExamObjective(
-        saltSourceEncounter.appointmentType ?? "",
-        selectedEncounter.appointmentType ?? "",
-        npTrimSetting,
-      );
+      !!npTrimSetting && shouldTrimExamObjective(sourceType, targetType, npTrimSetting);
+    // Same tick as Copy Objective: from a New Patient exam, leave out History
+    // and start at the first body-region exam. Do not run the spacing
+    // normalizer — a Re-Exam target must not get bold/spacing rewrites.
+    const leaveOutHistory =
+      !trimObjective &&
+      !!npTrimSetting?.enabled &&
+      npTrimSetting.copyLeavesOutHistory &&
+      isNewPatientExamType(sourceType);
     sectionsWithText.forEach((section) => {
       let sourceText = saltSourceEncounter.soap[section].trim();
       if (section === "objective" && trimObjective) {
         const trimmed = trimNpObjective(sourceText, npTrimSetting);
         if (trimmed) sourceText = trimmed;
+      } else if (section === "objective" && leaveOutHistory) {
+        const withoutHistory = dropNpHistory(sourceText);
+        if (withoutHistory) sourceText = withoutHistory;
       }
       const rewritten = rewriteMacroRunIds(sourceText);
       const rewrittenText =
