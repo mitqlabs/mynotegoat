@@ -1,6 +1,6 @@
 /** Editor / previous-note divider math (pure). Run: npx tsx scripts/tests/split-heights.test.ts */
 import assert from "node:assert/strict";
-import { movePaneDivider, parseSavedHeight } from "../../src/lib/split-heights";
+import { movePaneDivider, parseSavedHeight, resizeBottomPane } from "../../src/lib/split-heights";
 
 const start = { top: 320, bottom: 260 };
 
@@ -25,4 +25,12 @@ assert.equal(parseSavedHeight("abc", 260), 260);
 assert.equal(parseSavedHeight("-5", 260), 260);
 assert.equal(parseSavedHeight("0", 260), 260);
 assert.equal(parseSavedHeight("333", 260), 333);
+
+// Bottom grip under the previous-note boxes: drag down makes them taller on their own.
+assert.equal(resizeBottomPane(260, 150, 140), 410);
+// Drag up makes them shorter, never under the minimum.
+assert.equal(resizeBottomPane(260, -50, 140), 210);
+assert.equal(resizeBottomPane(260, -999, 140), 140);
+// Capped so a runaway drag can't make the page absurdly long.
+assert.equal(resizeBottomPane(260, 99999, 140), 4000);
 console.log("split-heights: ok");

@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  attorneyUpdateIncludeOptions,
   buildAttorneyUpdateEmail,
   getDefaultAttorneyUpdateSettings,
   mergeAttorneyUpdateLogs,
@@ -97,7 +98,38 @@ const T = "\t• ";
 assert.equal(build({ matrix: { mriSent: "11/01/2026", mriDone: "11/15/2026" } }).sentences.mri, `${T}MRI: completed 11/15/2026`);
 
 // Saved templates keep working: tokens are unchanged, only chip text changed.
-assert.deepEqual(Object.keys(attorneyUpdateFieldLabels), ["CASE_UPDATE", "FULL_NAME", "FIRST_NAME", "LAST_NAME", "DOB", "INJURY_DATE", "ATTORNEY", "OFFICE_NAME", "TODAY", "LAST_APPOINTMENT", "NEXT_APPOINTMENT", "XRAY_UPDATE", "MRI_UPDATE", "SPECIALIST_UPDATE"]);
+assert.deepEqual(Object.keys(attorneyUpdateFieldLabels), ["CASE_UPDATE", "FULL_NAME", "FIRST_NAME", "LAST_NAME", "DOB", "INJURY_DATE", "ATTORNEY", "OFFICE_NAME", "TODAY", "LAST_APPOINTMENT", "NEXT_APPOINTMENT", "XRAY_UPDATE", "MRI_UPDATE", "SPECIALIST_UPDATE", "DISCHARGE_DATE", "RB_SENT"]);
+assert.equal(attorneyUpdateFieldLabels.DISCHARGE_DATE, "Discharge Date");
+assert.equal(attorneyUpdateFieldLabels.RB_SENT, "Report & Bill Sent");
+assert.deepEqual(attorneyUpdateIncludeOptions.filter((o) => o.group === "Case & Billing").map((o) => o.label), ["Discharge Date", "Report & Bill Sent"]);
+
+// Discharge Date (saved Discharge box, else latest attended Discharge visit)
+// and Report & Bill Sent (R&B Sent date): "• Label: date" inside {{CASE_UPDATE}},
+// own chips, left out when blank.
+{
+  const base = getDefaultAttorneyUpdateSettings();
+  const p = { id: "d1", fullName: "Dishigrikyan, Mkrtich", dob: "12/24/1959", dateOfLoss: "04/04/2026", matrix: { discharge: "07/06/2026", rbSent: "2026-07-20" } };
+  const appts = [
+    { patientId: "d1", date: "2026-07-06", status: "Check Out", appointmentType: "Discharge" },
+    { patientId: "d1", date: "2026-07-10", status: "Scheduled", appointmentType: "Discharge" },
+  ];
+  const e = buildAttorneyUpdateEmail({ patient: p, appointments: appts, settings: base, today: "2026-12-07" });
+  assert.match(e.body, /\t• Last Appointment: 07\/06\/2026\n\t• Discharge Date: 07\/06\/2026\n\t• Report & Bill Sent: 07\/20\/2026/);
+  const chip = buildAttorneyUpdateEmail({ patient: p, appointments: appts, settings: { ...base, bodyTemplate: "{{DISCHARGE_DATE}}\n{{RB_SENT}}" }, today: "2026-12-07" });
+  assert.equal(chip.body, "\t• Discharge Date: 07/06/2026\n\t• Report & Bill Sent: 07/20/2026");
+  // Derived from the attended Discharge visit when the box is blank; a Scheduled one never counts.
+  const derived = buildAttorneyUpdateEmail({ patient: { ...p, matrix: {} }, appointments: appts, settings: base, today: "2026-12-07" });
+  assert.match(derived.body, /\t• Discharge Date: 07\/06\/2026/);
+  assert.doesNotMatch(derived.body, /Report & Bill Sent/);
+  const scheduledOnly = buildAttorneyUpdateEmail({ patient: { ...p, matrix: {} }, appointments: [appts[1]], settings: base, today: "2026-12-07" });
+  assert.doesNotMatch(scheduledOnly.body, /Discharge Date/);
+  // Unchecked → left out.
+  const off = normalizeAttorneyUpdateSettings({ include: { dischargeDate: false, rbSent: false } });
+  const e2 = buildAttorneyUpdateEmail({ patient: p, appointments: appts, settings: off, today: "2026-12-07" });
+  assert.doesNotMatch(e2.body, /Discharge Date|Report & Bill Sent/);
+  // Saved settings from before these options existed → on by default.
+  assert.equal(normalizeAttorneyUpdateSettings({ include: { mriFacility: false } }).include.dischargeDate, true);
+}
 assert.equal(attorneyUpdateFieldLabels.CASE_UPDATE, "All Updates");
 assert.equal(attorneyUpdateFieldLabels.ATTORNEY, "Attorney / Firm");
 assert.equal(attorneyUpdateFieldLabels.MRI_UPDATE, "MRI Update");
