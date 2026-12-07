@@ -754,7 +754,7 @@ function AskCalculator({ billed }: { billed: number }) {
   const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
   const disc = pct === null ? null : 100 - pct;
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @xl:w-64">
+    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @min-[28rem]:w-48">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
         <div className="flex overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
@@ -794,7 +794,7 @@ function AskCalculator({ billed }: { billed: number }) {
         </div>
         <div className="flex justify-between gap-2">
           <dt className="text-[var(--text-muted)]">Discount</dt>
-          <dd className="font-medium text-[var(--text-main)]">
+          <dd className="text-right font-medium text-[var(--text-main)]">
             {disc === null || amt === null ? "-" : `${formatPercentage(disc)} (${formatCalcMoney(billed - amt)})`}
           </dd>
         </div>
@@ -8043,25 +8043,25 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="@container"><div className="flex flex-col gap-4 @xl:flex-row @xl:items-start @xl:justify-between">
-                <dl className="min-w-0 flex-1 space-y-2 text-sm sm:text-base">
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 @min-[28rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <dl className="min-w-0 space-y-2 text-sm sm:text-base">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{initialToDischarge}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">Discharge To R&amp;B:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{dischargeToRb}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">R&amp;B To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">% Paid:</dt>
                     <dd className="flex flex-wrap items-baseline gap-x-4 font-medium tabular-nums text-[var(--text-main)]">
                       <span>{formatPercentage(percentagePaid)}</span>
