@@ -255,7 +255,7 @@ export function NewPatientCasePopup({
             />
           </label>
           <label className="grid min-w-0 gap-1" data-testid="case-exam-time">
-            <span className="text-sm font-semibold text-[var(--text-muted)]">Time</span>
+            <span className="text-sm font-semibold text-[var(--text-muted)]">Time <span className="font-normal">(optional)</span></span>
             <TimeInput12h
               allowEmpty
               ariaLabel="Initial exam time"
@@ -275,8 +275,8 @@ export function NewPatientCasePopup({
           {!showPatientPicker && !askKind && (
           <p className="text-xs text-[var(--text-muted)]">
             {purpose === "intake"
-              ? "Save writes this onto the chart. An exam date and time book a New Patient visit and set the Initial Exam date. They leave New Patient Intake only when an attorney is set (Self counts) and that exam is booked or an Initial Exam date is saved. Attorney alone keeps them here."
-              : "Save keeps this with the new patient. Create Patient books the visit. They stay in New Patient Intake until an attorney is set (Self counts) and an Initial Exam date is saved or a New Patient visit is booked. The exam date is saved as the Initial Exam."}
+              ? "Save writes this onto the chart. An Initial Exam date books the New Patient visit, with the time if you add one. They leave New Patient Intake only when an attorney is set (Self counts) and that visit is booked."
+              : "Save keeps this with the new patient. Create Patient books the New Patient visit if you enter an Initial Exam date, with the time if you add one. They stay in New Patient Intake until an attorney is set (Self counts) and that visit is booked."}
           </p>
           )}
           {message && !conflict && (

@@ -221,7 +221,10 @@ function normalizeRecord(value: unknown, fallbackDate: string): ScheduleAppointm
     return null;
   }
 
-  const startTime = normalizeTime(row.startTime, "08:00");
+  // A stored "" is a no-time appointment (date only, booked from + Case).
+  // Only a missing or unreadable time falls back to 08:00.
+  const startTime =
+    typeof row.startTime === "string" && row.startTime.trim() === "" ? "" : normalizeTime(row.startTime, "08:00");
 
   return {
     id,
@@ -486,6 +489,9 @@ export function getStatusBadgeClass(status: AppointmentStatus) {
 }
 
 export function formatTimeLabel(value: string) {
+  if (!(value ?? "").trim()) {
+    return "No time";
+  }
   const match = timePattern.exec(value);
   if (!match) {
     return value;
