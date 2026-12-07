@@ -82,7 +82,7 @@ export function AttorneyUpdateButton({
       </a>
       {showLastSent && (
         <span className="text-xs text-[var(--text-muted)]" data-testid="attorney-update-last-sent">
-          {lastSent ? `Last sent ${lastSent}` : "Never sent"}
+          {lastSent ? `Last Sent ${lastSent}` : "Never Sent"}
         </span>
       )}
     </div>
