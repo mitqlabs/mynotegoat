@@ -36,7 +36,7 @@ const DEFAULT_COLORS: Record<string, string> = {
 export const COMPLIANCE_COLORS: Record<string, string> = DEFAULT_COLORS;
 
 /**
- * One editable option (Settings → Case Status Categories → Compliance Categories).
+ * One editable option (Settings → Case Statuses → Compliance Categories).
  * Stored in the cloud as a list of these; the boot merge (UNION_MERGE_KEYS) keeps both
  * sides per id, newest `updatedAt` wins, and a remove is a tombstone (`deleted`).
  */

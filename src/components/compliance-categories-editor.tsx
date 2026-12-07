@@ -82,7 +82,7 @@ function OptionRow({
   );
 }
 
-/** Settings → Office → Case Status Categories → Compliance Categories. Same style as the status rows. */
+/** Settings → Office → Case Statuses → Compliance Categories. Same style as the status rows. */
 export function ComplianceCategoriesEditor({ canEdit }: { canEdit: boolean }) {
   const { options, addOption, renameOption, setOptionColor, setOptionShown, removeOption, resetOptions } = useComplianceOptions();
   const [name, setName] = useState("");

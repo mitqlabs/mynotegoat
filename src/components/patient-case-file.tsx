@@ -1616,7 +1616,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // open") and every patient file honors it. Local toggles after
   // mount still work normally — the preference only seeds the
   // starting state, not subsequent expand/collapse.
-  // Per-section display mode from Settings → Patient Page Sections,
+  // Per-section display mode from Settings → Case Page,
   // read once at mount: "open" starts expanded, "show" collapsed, "hide"
   // isn't shown. hiddenStyle() drops a "hide" panel from layout while its
   // logic stays mounted (so background linkages keep working).
@@ -5859,7 +5859,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
       {/* Notes panel — sits between the patient info card above and
           the imaging triple below. Default open state is in
-          Settings → Patient Page Sections; Notes ships on by default
+          Settings → Case Page; Notes ships on by default
           so a free-form note left by the front desk never gets
           missed during a visit. */}
       {/* Notes | Case Flow / To-Do | G.O.A.T.: equal thirds on wide screens;

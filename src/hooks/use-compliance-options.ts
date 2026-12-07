@@ -18,7 +18,7 @@ import {
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 
 /**
- * The office's editable Compliance options (Settings → Case Status Categories).
+ * The office's editable Compliance options (Settings → Case Statuses).
  * Cloud-merged: every edit is stamped and merged with the cloud copy before it is
  * written, so another device's edits are never overwritten by a stale copy.
  */
