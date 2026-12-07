@@ -762,6 +762,39 @@ function AskCalculator({ billed }: { billed: number }) {
     <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @min-[28rem]:w-48">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
+      </div>
+      <div>
+        <div className="flex items-center gap-2">
+          <span className="shrink-0 font-medium text-[var(--text-muted)]">Offer</span>
+          <div className="relative min-w-0 flex-1">
+            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={offer}
+              onChange={(e) => setOffer(e.target.value)}
+              placeholder="0"
+              aria-label="Offer amount"
+              className="w-full rounded-md border border-[var(--line-soft)] bg-white py-1 pl-5 pr-2 tabular-nums"
+            />
+          </div>
+        </div>
+        <dl className="mt-1.5 space-y-0.5 tabular-nums">
+          <div className="flex justify-between gap-2">
+            <dt className="text-[var(--text-muted)]">Reduction</dt>
+            <dd className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-[var(--text-muted)]">Discount</dt>
+            <dd className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</dd>
+          </div>
+        </dl>
+      </div>
+      <div className="mt-2 border-t border-[var(--line-soft)] pt-2">
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className="font-medium text-[var(--text-muted)]">Ask</span>
         <div className="flex overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
           {(["pct", "amt"] as const).map((m) => (
             <button
@@ -804,34 +837,6 @@ function AskCalculator({ billed }: { billed: number }) {
           </dd>
         </div>
       </dl>
-      <div className="mt-2 border-t border-[var(--line-soft)] pt-2">
-        <div className="flex items-center gap-2">
-          <span className="shrink-0 font-medium text-[var(--text-muted)]">Offer</span>
-          <div className="relative min-w-0 flex-1">
-            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={offer}
-              onChange={(e) => setOffer(e.target.value)}
-              placeholder="0"
-              aria-label="Offer amount"
-              className="w-full rounded-md border border-[var(--line-soft)] bg-white py-1 pl-5 pr-2 tabular-nums"
-            />
-          </div>
-        </div>
-        <dl className="mt-1.5 space-y-0.5 tabular-nums">
-          <div className="flex justify-between gap-2">
-            <dt className="text-[var(--text-muted)]">Reduction</dt>
-            <dd className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[var(--text-muted)]">Discount</dt>
-            <dd className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</dd>
-          </div>
-        </dl>
       </div>
     </div>
   );
