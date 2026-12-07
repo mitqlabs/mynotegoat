@@ -39,6 +39,12 @@ export interface CaseNoteEntry {
   editedBy?: string;
   /** Tombstone: removed from view but kept in the cloud so it can be restored. */
   deleted?: boolean;
+  /**
+   * Auto-Notes: "<rule id>|<patient id>|<value>" for a note an Auto-Note rule
+   * wrote, so the same trigger on the same case with the same value never
+   * writes a second note (even after it was deleted).
+   */
+  autoKey?: string;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -93,6 +99,7 @@ export function normalizeEntries(value: unknown): CaseNoteEntry[] {
       updatedAt: typeof r.updatedAt === "string" && r.updatedAt ? r.updatedAt : createdAt,
       ...(typeof r.editedBy === "string" && r.editedBy ? { editedBy: r.editedBy } : {}),
       ...(r.deleted === true ? { deleted: true } : {}),
+      ...(typeof r.autoKey === "string" && r.autoKey ? { autoKey: r.autoKey } : {}),
     });
   }
   return out;
