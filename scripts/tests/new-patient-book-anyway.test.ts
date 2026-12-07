@@ -71,9 +71,14 @@ test("outside office hours (Sunday) is a conflict, override books it", () => {
   if (forced.kind === "book") assert.equal(forced.override, true);
 });
 
-test("bad date / missing time still give plain errors", () => {
+test("bad date still gives a plain error; a date with no time books a no-time visit", () => {
   assert.equal(planNewPatientFirstVisit({ dateMdy: "8/10", timeText: "4:00 PM" }, [], settings, types).kind, "error");
-  assert.equal(planNewPatientFirstVisit({ dateMdy: "08/10/2026", timeText: "" }, [], settings, types).kind, "error");
+  const plan = planNewPatientFirstVisit({ dateMdy: "08/10/2026", timeText: "" }, [], settings, types);
+  assert.equal(plan.kind, "book");
+  if (plan.kind === "book") {
+    assert.equal(plan.iso, "2026-08-10");
+    assert.equal(plan.time, "");
+  }
 });
 
 test("popup saves the override flag and wires chips + checkbox", () => {

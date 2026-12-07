@@ -138,10 +138,13 @@ export function EditAppointmentModal({
   }
 
   const handleSubmit = () => {
-    if (!date || !startTime) {
-      setError("Date and time are required.");
+    if (!date) {
+      setError("Date is required.");
       return;
     }
+    // A no-time appointment (booked from + Case with a date only) can be
+    // saved with no time. Adding a time here gives it a time as usual.
+    const hasNoTime = !startTime.trim();
     if (!appointmentType.trim()) {
       setError("Appointment type is required.");
       return;
@@ -150,7 +153,7 @@ export function EditAppointmentModal({
       setError("Provider and location are required.");
       return;
     }
-    if (!isStartTimeAlignedToInterval(startTime, scheduleSettings.appointmentIntervalMin)) {
+    if (!hasNoTime && !isStartTimeAlignedToInterval(startTime, scheduleSettings.appointmentIntervalMin)) {
       setError(
         `Start time must align to ${scheduleSettings.appointmentIntervalMin}-minute intervals.`,
       );
@@ -164,6 +167,7 @@ export function EditAppointmentModal({
     const movedOntoClosed = date !== appointment.date ? closedDateHit(keyDates, date) : null;
 
     if (
+      !hasNoTime &&
       !movedOntoClosed &&
       scheduleSettings.enforceOfficeHours &&
       !isAppointmentWithinOfficeHours(scheduleSettings, date, startTime, durationMin) &&
@@ -186,7 +190,7 @@ export function EditAppointmentModal({
       (entry) =>
         entry.id !== appointment.id && entry.date === date && entry.startTime === startTime,
     ).length;
-    if (!movedOntoClosed && !overrideActive && occupants >= slotCapacity) {
+    if (!hasNoTime && !movedOntoClosed && !overrideActive && occupants >= slotCapacity) {
       setError(
         `Time slot ${formatTimeLabel(startTime)} on ${formatUsDateFromIso(date)} is full (max ${slotCapacity}). Tick Override Office Hours to add anyway.`,
       );
