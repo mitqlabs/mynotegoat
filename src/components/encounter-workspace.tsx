@@ -83,6 +83,7 @@ import { DATE_SORT_KEYS, useDateSortPreference } from "@/hooks/use-date-sort-pre
 import { useTreatmentPlans } from "@/hooks/use-treatment-plans";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { QuickGlance } from "@/components/quick-glance";
+import { usePatientFollowUpOverrides } from "@/hooks/use-patient-follow-up-overrides";
 import { EncounterGoat } from "@/components/encounter-goat";
 import { useTreatmentPlanSettings } from "@/hooks/use-treatment-plan-settings";
 import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from "@/lib/mock-data";
@@ -5012,6 +5013,8 @@ function EncounterQuickGlance({
   appointments: Array<{ appointmentType: string; status: string; date: string }>;
   dischargeIndex: DischargeIndex;
 }) {
+  const { getRecord: getFollowUpOverride } = usePatientFollowUpOverrides();
+  const followUpOverride = getFollowUpOverride(patient.id);
   // Same visibility as the patient page's Additional Details section.
   const { sectionHidden } = useWorkspaceAccess();
   const dischargeHidden =
@@ -5054,6 +5057,12 @@ function EncounterQuickGlance({
       mriReferrals={patient.mriReferrals}
       specialistReferrals={patient.specialistReferrals}
       xrayReferrals={patient.xrayReferrals}
+      caseRefused={{
+        xray: followUpOverride.xray.patientRefused,
+        mri: followUpOverride.mriCt.patientRefused,
+        specialist: followUpOverride.specialist.patientRefused,
+      }}
+      rbSent={typeof patient.matrix?.rbSent === "string" ? patient.matrix.rbSent : ""}
     />
   );
 }
