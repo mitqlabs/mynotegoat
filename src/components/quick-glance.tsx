@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isoToShortUs } from "@/lib/additional-dois";
 import type { DischargeInfo } from "@/lib/discharge-date";
 import { toUsDateCanonical } from "@/lib/follow-up-queue";
@@ -412,15 +413,16 @@ function QuickGlanceCompactRow({
   billed: number;
   groups: Array<[string, CompactRow[]]>;
 }) {
-  const [hoverKey, setHoverKey] = useState<string | null>(null);
-  const [pinnedKey, setPinnedKey] = useState<string | null>(null);
+  type DetailsTarget = { key: string; item: HTMLElement; row: HTMLElement | null };
+  const [hover, setHover] = useState<DetailsTarget | null>(null);
+  const [pinned, setPinned] = useState<DetailsTarget | null>(null);
   // Only while an item's details are pinned open: a tap anywhere outside an
   // item closes them.
-  const open = pinnedKey !== null;
+  const open = pinned !== null;
   useEffect(() => {
     if (!open) return;
     const close = (event: PointerEvent) => {
-      if (!(event.target as HTMLElement | null)?.closest?.("[data-qg-item]")) setPinnedKey(null);
+      if (!(event.target as HTMLElement | null)?.closest?.("[data-qg-item]")) setPinned(null);
     };
     document.addEventListener("pointerdown", close);
     return () => document.removeEventListener("pointerdown", close);
@@ -488,37 +490,45 @@ function QuickGlanceCompactRow({
           ) : (
             rows.map((row) => {
               const itemKey = `${label}:${row.key}`;
-              const showing = hoverKey === itemKey || pinnedKey === itemKey;
+              const showing = hover?.key === itemKey || pinned?.key === itemKey;
+              const details = pinned?.key === itemKey ? pinned : hover;
               return (
                 <span
                   className="relative"
                   data-qg-item
                   key={itemKey}
-                  onMouseEnter={() => setHoverKey(itemKey)}
-                  onMouseLeave={() => setHoverKey(null)}
+                  onMouseEnter={(event) => {
+                    const item = event.currentTarget;
+                    setHover({ key: itemKey, item, row: item.closest<HTMLElement>("[data-quick-glance=\"compact\"]") });
+                  }}
+                  onMouseLeave={() => setHover(null)}
                 >
                   <button
                     aria-expanded={showing}
                     className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md text-left"
-                    onClick={() => setPinnedKey((cur) => (cur === itemKey ? null : itemKey))}
+                    onClick={(event) => {
+                      const item = event.currentTarget.parentElement;
+                      setPinned((cur) =>
+                        cur?.key === itemKey || !item
+                          ? null
+                          : { key: itemKey, item, row: item.closest<HTMLElement>("[data-quick-glance=\"compact\"]") },
+                      );
+                    }}
                     type="button"
                   >
                     <span className="font-semibold text-[var(--text-muted)]">{label}</span>
                     {row.name && <span className="max-w-[15rem] truncate font-semibold">{row.name}</span>}
                     {dates(row, false)}
                   </button>
-                  {showing && (
-                    <div
-                      className="absolute left-0 top-full z-30 mt-1 w-max max-w-[min(22rem,80vw)] rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-xs shadow-lg"
-                      role="tooltip"
-                    >
+                  {showing && details && (
+                    <QuickGlanceDetails anchor={details.item} row={details.row}>
                       <div className="font-semibold">
                         {label}
                         {row.name ? ` · ${row.name}` : ""}
                       </div>
                       {row.regions && <div className="mt-0.5">{row.regions}</div>}
                       <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">{dates(row, true)}</div>
-                    </div>
+                    </QuickGlanceDetails>
                   )}
                 </span>
               );
@@ -527,6 +537,67 @@ function QuickGlanceCompactRow({
         </div>
       ))}
     </div>
+  );
+}
+
+
+const DETAILS_GAP = 6;
+const VIEWPORT_PAD = 8;
+
+/**
+ * Hover / tap details for one compact Quick Glance item. Drawn in a portal on
+ * <body> with fixed positioning, so no card can clip it. It opens UPWARD, over
+ * the top of the compact row, so it never covers the View Prior / Copy buttons
+ * underneath. It flips below the row only when there is not enough room above
+ * (and there is more room below), and it is kept inside the screen sideways.
+ */
+function QuickGlanceDetails({
+  anchor,
+  row,
+  children,
+}: {
+  anchor: HTMLElement;
+  row: HTMLElement | null;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const tip = ref.current;
+      if (!tip) return;
+      const a = anchor.getBoundingClientRect();
+      const r = (row ?? anchor).getBoundingClientRect();
+      const t = tip.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const roomAbove = r.top - VIEWPORT_PAD;
+      const roomBelow = vh - r.bottom - VIEWPORT_PAD;
+      const above = roomAbove >= t.height + DETAILS_GAP || roomAbove >= roomBelow;
+      const top = above ? r.top - DETAILS_GAP - t.height : r.bottom + DETAILS_GAP;
+      const left = Math.min(Math.max(a.left, VIEWPORT_PAD), Math.max(VIEWPORT_PAD, vw - VIEWPORT_PAD - t.width));
+      setPos({ top: Math.max(VIEWPORT_PAD, Math.min(top, vh - VIEWPORT_PAD - t.height)), left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [anchor, row]);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      className="pointer-events-none fixed z-[90] w-max max-w-[min(22rem,calc(100vw-16px))] rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-xs shadow-lg"
+      data-qg-details
+      ref={ref}
+      role="tooltip"
+      style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: "hidden" }}
+    >
+      {children}
+    </div>,
+    document.body,
   );
 }
 
