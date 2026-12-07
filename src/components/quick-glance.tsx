@@ -472,7 +472,7 @@ function QuickGlanceCompactRow({
 
   return (
     <div
-      className="flex flex-wrap items-start gap-x-4 gap-y-1.5 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-2.5 py-1.5 text-xs"
+      className="flex flex-col items-start gap-y-1 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-2.5 py-1.5 text-xs"
       data-quick-glance="compact"
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
@@ -481,61 +481,87 @@ function QuickGlanceCompactRow({
         {discharge && plain("DC", dcText ? shortDate(dcText) : dash)}
         {plain("Billed", billed > 0 ? billed.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }) : dash)}
       </div>
-      {groups.map(([label, rows]) => (
-        <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-0.5" key={label}>
-          {rows.length === 0 ? (
-            <span className="whitespace-nowrap">
-              <span className="font-semibold text-[var(--text-muted)]">{label}</span> {dash}
-            </span>
-          ) : (
-            rows.map((row) => {
-              const itemKey = `${label}:${row.key}`;
-              const showing = hover?.key === itemKey || pinned?.key === itemKey;
-              const details = pinned?.key === itemKey ? pinned : hover;
-              return (
-                <span
-                  className="relative"
-                  data-qg-item
-                  key={itemKey}
-                  onMouseEnter={(event) => {
-                    const item = event.currentTarget;
-                    setHover({ key: itemKey, item, row: item.closest<HTMLElement>("[data-quick-glance=\"compact\"]") });
-                  }}
-                  onMouseLeave={() => setHover(null)}
-                >
-                  <button
-                    aria-expanded={showing}
-                    className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md text-left"
+      <div className="grid max-w-full grid-cols-[1.75rem_minmax(0,auto)_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5">
+        {groups.flatMap(([label, rows]) =>
+          rows.length === 0
+            ? [
+                <span className="col-span-5 grid grid-cols-subgrid items-baseline" key={label}>
+                  <span className="font-semibold text-[var(--text-muted)]">{label}</span>
+                  <span>{dash}</span>
+                  <span />
+                  <span />
+                  <span />
+                </span>,
+              ]
+            : rows.map((row, index) => {
+                const itemKey = `${label}:${row.key}`;
+                const showing = hover?.key === itemKey || pinned?.key === itemKey;
+                const details = pinned?.key === itemKey ? pinned : hover;
+                const cell = "whitespace-nowrap";
+                return (
+                  <span
+                    className="col-span-5 grid grid-cols-subgrid items-baseline"
+                    data-qg-item
+                    key={itemKey}
+                    onMouseEnter={(event) => {
+                      const item = event.currentTarget;
+                      setHover({ key: itemKey, item, row: item.closest<HTMLElement>("[data-quick-glance=\"compact\"]") });
+                    }}
+                    onMouseLeave={() => setHover(null)}
                     onClick={(event) => {
-                      const item = event.currentTarget.parentElement;
+                      const item = event.currentTarget;
                       setPinned((cur) =>
-                        cur?.key === itemKey || !item
+                        cur?.key === itemKey
                           ? null
                           : { key: itemKey, item, row: item.closest<HTMLElement>("[data-quick-glance=\"compact\"]") },
                       );
                     }}
-                    type="button"
                   >
-                    <span className="font-semibold text-[var(--text-muted)]">{label}</span>
-                    {row.name && <span className="max-w-[15rem] truncate font-semibold">{row.name}</span>}
-                    {dates(row, false)}
-                  </button>
-                  {showing && details && (
-                    <QuickGlanceDetails anchor={details.item} row={details.row}>
-                      <div className="font-semibold">
-                        {label}
-                        {row.name ? ` · ${row.name}` : ""}
-                      </div>
-                      {row.regions && <div className="mt-0.5">{row.regions}</div>}
-                      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">{dates(row, true)}</div>
-                    </QuickGlanceDetails>
-                  )}
-                </span>
-              );
-            })
-          )}
-        </div>
-      ))}
+                    <span className="font-semibold text-[var(--text-muted)]">{index === 0 ? label : ""}</span>
+                    <button
+                      aria-expanded={showing}
+                      className="max-w-[16rem] cursor-default truncate text-left font-semibold"
+                      type="button"
+                    >
+                      {row.name || <span className="font-normal text-[var(--text-muted)]">Referral</span>}
+                    </button>
+                    <span className={cell}>
+                      <span className="text-[var(--text-muted)]">Sent </span>
+                      <span className="tabular-nums">{row.sent ? shortDate(row.sent) : dash}</span>
+                    </span>
+                    <span className={cell}>
+                      <span className="text-[var(--text-muted)]">Completed </span>
+                      {row.refused ? (
+                        <span className="font-semibold text-[#b43b34]">Refused</span>
+                      ) : row.completed ? (
+                        <span className="font-semibold tabular-nums text-[#047857] qg-done">✓ {shortDate(row.completed)}</span>
+                      ) : (
+                        dash
+                      )}
+                    </span>
+                    <span className={cell}>
+                      <span className="text-[var(--text-muted)]">Reviewed </span>
+                      {row.reviewed ? (
+                        <span className="font-semibold tabular-nums text-[var(--brand-ink)]">✓ {shortDate(row.reviewed)}</span>
+                      ) : (
+                        dash
+                      )}
+                    </span>
+                    {showing && details && (
+                      <QuickGlanceDetails anchor={details.item} row={details.row}>
+                        <div className="font-semibold">
+                          {label}
+                          {row.name ? ` · ${row.name}` : ""}
+                        </div>
+                        {row.regions && <div className="mt-0.5">{row.regions}</div>}
+                        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">{dates(row, true)}</div>
+                      </QuickGlanceDetails>
+                    )}
+                  </span>
+                );
+              }),
+        )}
+      </div>
     </div>
   );
 }
