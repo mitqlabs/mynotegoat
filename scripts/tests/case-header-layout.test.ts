@@ -24,7 +24,8 @@ assert.ok(
   caseFile.includes("panel-card @container min-w-0 overflow-hidden"),
   "case box is a container so its fields reflow to the narrower column",
 );
-assert.ok(caseFile.includes("@min-[21rem]:grid-cols-2 @3xl:grid-cols-3"));
+assert.ok(caseFile.includes("p-4 @min-[21rem]:grid-cols-2 [&>*]:min-w-0"), "case card top: always two equal columns");
+assert.ok(!caseFile.includes("@min-[21rem]:grid-cols-2 @3xl:grid-cols-3"), "case card top never splits into three columns");
 assert.ok(
   !caseFile.includes("xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.1fr)_minmax(0,0.95fr)_minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,0.9fr)]"),
   "case fields no longer stretch into six viewport columns",
