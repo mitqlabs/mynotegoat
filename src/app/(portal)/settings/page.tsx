@@ -18,6 +18,7 @@ import { SidebarOrderSection } from "@/components/sidebar-order-section";
 import { AdminAccessSection } from "@/components/admin-access-section";
 import { DeletePasswordField } from "@/components/delete-password-field";
 import { OfficeLocationsDoctorsSection } from "@/components/office-locations-doctors-section";
+import { ScheduleOfficeHoursCard } from "@/components/schedule-office-hours-card";
 import { PackageBuilderSettingsPanel } from "@/components/package-builder-settings-panel";
 import { TreatmentPlanSettingsSection } from "@/components/treatment-plan-settings-section";
 import { ReportTemplateSettingsPanel } from "@/components/report-template-settings-panel";
@@ -25,6 +26,7 @@ import { ReminderSettingsPanel } from "@/components/reminder-settings-panel";
 import { SmsTemplateSettingsPanel } from "@/components/sms-template-settings-panel";
 import { PatientFormsSettingsPanel } from "@/components/patient-forms-settings-panel";
 import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings-panel";
+import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
 import { SetupChecklist } from "@/components/setup-checklist";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
@@ -55,7 +57,7 @@ import { useEmailSettings } from "@/hooks/use-email-settings";
 import { getDefaultEmailSettings, emailAutoFields, emailAutoFieldLabels, type EmailAutoField } from "@/lib/email-settings";
 import { appointmentStatusOptions, formatAppointmentStatusLabel } from "@/lib/schedule-appointments";
 import { formatDurationMinutes } from "@/lib/schedule-appointment-types";
-import { appointmentIntervalOptions, weekdayLabels } from "@/lib/schedule-settings";
+import { appointmentIntervalOptions } from "@/lib/schedule-settings";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { CONTACT_CATEGORIES, PATIENTS_STORAGE_KEY, type ContactCategory } from "@/lib/mock-data";
 import {
@@ -69,6 +71,7 @@ import type { DocumentTemplateScope } from "@/lib/document-templates";
 
 import { type SettingsSectionKey } from "@/lib/settings-catalog";
 import { computeSettingsSearch, showExtraSection, SETTINGS_TABS, SETTINGS_TAB_WRAPPERS, type SettingsTabId } from "@/lib/settings-search";
+import { settingsSectionIsOpen, settingsTabWrappers } from "@/lib/settings-collapse";
 import { pushSettingsToCloud } from "@/lib/settings-push-cloud";
 import { useWorkspacePeople } from "@/hooks/use-workspace-people";
 import { appConfirm, appPrompt } from "@/components/app-dialog";
@@ -92,6 +95,7 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   forms: false,
   textReminders: false,
   emailSettings: false,
+  attorneyUpdate: false,
   admin: false,
   adminAccess: false,
   subscription: false,
@@ -1013,11 +1017,20 @@ function CollapsibleSection({
   if (hidden) return null;
   return (
     <section className="panel-card w-full min-w-0 max-w-full overflow-x-clip p-4" id={id}>
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+      <div
+        className={`-mx-4 -mt-4 flex min-w-0 cursor-pointer flex-wrap items-start justify-between gap-3 px-4 pt-4 ${
+          isOpen ? "" : "-mb-4 pb-4"
+        }`}
+        onClick={onToggle}
+      >
         <button
           aria-expanded={isOpen}
           className="group flex min-w-0 flex-1 items-start justify-between gap-3 text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
-          onClick={onToggle}
+          onClick={(event) => {
+            // The header row around this button also toggles; don't toggle twice.
+            event.stopPropagation();
+            onToggle();
+          }}
           type="button"
         >
           <div>
@@ -1033,7 +1046,14 @@ function CollapsibleSection({
             ⌄
           </span>
         </button>
-        {actions ? <div className="min-w-0 max-w-full [&_.btn]:max-w-full [&_.btn]:whitespace-normal">{actions}</div> : null}
+        {actions ? (
+          <div
+            className="min-w-0 max-w-full cursor-auto [&_.btn]:max-w-full [&_.btn]:whitespace-normal"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {actions}
+          </div>
+        ) : null}
       </div>
       {isOpen ? <div className="mt-3 w-full min-w-0 max-w-full">{children}</div> : null}
     </section>
@@ -2756,7 +2776,6 @@ export default function SettingsPage() {
     setAllowOverride,
     setAppointmentIntervalMin,
     setMaxAppointmentsPerSlot,
-    updateOfficeHour,
     resetToDefaults: resetScheduleSettingsToDefaults,
   } = useScheduleSettings();
   const {
@@ -2879,7 +2898,8 @@ export default function SettingsPage() {
         resolvedSection === "smsTemplates" ||
         resolvedSection === "forms" ||
         resolvedSection === "textReminders" ||
-        resolvedSection === "emailSettings"
+        resolvedSection === "emailSettings" ||
+        resolvedSection === "attorneyUpdate"
       ) {
         next.templates = true;
       }
@@ -2917,6 +2937,16 @@ export default function SettingsPage() {
   const searchMatchKeys = searchResult ? searchResult.keys : null;
   // Active tab lives in the URL (?tab=…) so it survives reloads and
   // can be linked; deep links with ?section=… pick the matching tab.
+  // Sections the user opened or closed by hand. A focused tab and an active
+  // search open groups on their own, but only until the user taps a header.
+  const [touchedSections, setTouchedSections] = useState<ReadonlySet<SettingsSectionKey>>(() => new Set());
+  const markTouched = (keys: SettingsSectionKey[]) => {
+    setTouchedSections((current) => {
+      const next = new Set(current);
+      keys.forEach((key) => next.add(key));
+      return next;
+    });
+  };
   const [activeTab, setActiveTab] = useState<SettingsTabId>(() => {
     if (typeof window === "undefined") return "office";
     const params = new URLSearchParams(window.location.search);
@@ -2925,6 +2955,17 @@ export default function SettingsPage() {
     return tabForSection(params.get("section")) ?? "office";
   });
   const selectTab = (tab: SettingsTabId) => {
+    // Switching tabs starts that tab's wrapper groups open again.
+    if (tab !== activeTab) {
+      const wrappers = settingsTabWrappers(tab);
+      if (wrappers.length) {
+        setTouchedSections((current) => {
+          const next = new Set(current);
+          wrappers.forEach((key) => next.delete(key));
+          return next;
+        });
+      }
+    }
     setActiveTab(tab);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -2945,13 +2986,20 @@ export default function SettingsPage() {
     showExtraSection(id, activeTabDef.id, searchResult);
   // When filtering, auto-expand every visible section so the user
   // doesn't have to click through wrappers to see what they searched
-  // for. When search is empty, defer to the user's manual state.
-  const sectionIsOpen = (key: SettingsSectionKey): boolean => {
-    if (searchMatchKeys) return true;
-    // Inside a focused tab, wrappers are just containers — keep them open.
-    if (activeTabDef.id !== "all" && SETTINGS_TAB_WRAPPERS.has(key)) return true;
-    return Boolean(expandedSections[key]);
-  };
+  // for. Starting a new search resets hand-made choices so matches open;
+  // after that, tapping a header still closes it.
+  const searchActive = Boolean(searchMatchKeys);
+  useEffect(() => {
+    if (searchActive) setTouchedSections(new Set());
+  }, [searchActive]);
+  const sectionIsOpen = (key: SettingsSectionKey): boolean =>
+    settingsSectionIsOpen({
+      key,
+      expanded: expandedSections,
+      touched: touchedSections,
+      activeTab: activeTabDef.id,
+      searchActive: Boolean(searchMatchKeys),
+    });
 
   useEffect(() => {
     const section = new URLSearchParams(window.location.search).get("section");
@@ -2968,7 +3016,7 @@ export default function SettingsPage() {
   useEffect(() => {
     openSmsTemplatesRef.current = () => {
       if (!showSection("smsTemplates")) selectTab("all");
-      setExpandedSections((current) => ({ ...current, smsTemplates: true }));
+      setExpandedSections((current) => ({ ...current, smsTemplates: true, templates: true }));
       window.setTimeout(() => document.getElementById("settings-sms-templates")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     };
   });
@@ -2978,10 +3026,20 @@ export default function SettingsPage() {
     return () => window.removeEventListener("notegoat:open-sms-templates", open);
   }, []);
 
+  // The G.O.A.T. section opens for either "goat" or the old "goatPage" link,
+  // so one tap has to set both or an old link would keep it stuck open.
+  const toggleGoatSection = () => {
+    const nextOpen = !(sectionIsOpen("goat") || sectionIsOpen("goatPage"));
+    markTouched(["goat", "goatPage"]);
+    setExpandedSections((current) => ({ ...current, goat: nextOpen, goatPage: nextOpen }));
+  };
+
   const toggleSection = (sectionKey: SettingsSectionKey) => {
+    const nextOpen = !sectionIsOpen(sectionKey);
+    markTouched([sectionKey]);
     setExpandedSections((current) => ({
       ...current,
-      [sectionKey]: !current[sectionKey],
+      [sectionKey]: nextOpen,
     }));
   };
 
@@ -3037,6 +3095,7 @@ export default function SettingsPage() {
   };
 
   const setAllSections = (isOpen: boolean) => {
+    markTouched(Object.keys(defaultExpandedSections) as SettingsSectionKey[]);
     setExpandedSections((current) => {
       const next: Record<SettingsSectionKey, boolean> = { ...current };
       (Object.keys(current) as SettingsSectionKey[]).forEach((sectionKey) => {
@@ -3762,60 +3821,7 @@ export default function SettingsPage() {
             </div>
           </article>
 
-          <article className="rounded-xl border border-[var(--line-soft)] bg-white p-4">
-            <h4 className="text-lg font-semibold">Office Hours</h4>
-            {officeSettings.multiLocation ? (
-              <p className="mt-2 text-sm text-[var(--text-muted)]">
-                You&apos;re running multiple locations — office hours are set{" "}
-                <span className="font-semibold">per office</span> in Office Settings → Office
-                Information → Office Locations. The settings above (enforcement, interval, capacity)
-                still apply to every location.
-              </p>
-            ) : (
-            <div className="mt-3 space-y-2">
-              {scheduleSettings.officeHours.map((officeHour) => (
-                <div
-                  key={`office-hours-${officeHour.dayOfWeek}`}
-                  className="grid items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] p-2 sm:grid-cols-[130px_110px_1fr_1fr]"
-                >
-                  <span className="text-sm font-semibold">{weekdayLabels[officeHour.dayOfWeek]}</span>
-                  <label className="inline-flex items-center gap-2 text-sm">
-                    <input
-                      checked={officeHour.enabled}
-                      onChange={(event) =>
-                        updateOfficeHour(officeHour.dayOfWeek, { enabled: event.target.checked })
-                      }
-                      type="checkbox"
-                    />
-                    Open
-                  </label>
-                  <label className="grid gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                      Start
-                    </span>
-                    <TimeInput12h
-                      disabled={!officeHour.enabled}
-                      inputClassName="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
-                      onChange={(v) => updateOfficeHour(officeHour.dayOfWeek, { start: v })}
-                      value={officeHour.start}
-                    />
-                  </label>
-                  <label className="grid gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                      End
-                    </span>
-                    <TimeInput12h
-                      disabled={!officeHour.enabled}
-                      inputClassName="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
-                      onChange={(v) => updateOfficeHour(officeHour.dayOfWeek, { end: v })}
-                      value={officeHour.end}
-                    />
-                  </label>
-                </div>
-              ))}
-            </div>
-            )}
-          </article>
+          <ScheduleOfficeHoursCard />
         </div>
 
         <article className="mt-4 rounded-xl border border-[var(--line-soft)] bg-white p-4">
@@ -4645,7 +4651,7 @@ export default function SettingsPage() {
         description="G.O.A.T. Page, G.O.A.T. chat, and G.O.A.T. Mail."
         hidden={!showSection("goat") && !showSection("goatPage")}
         isOpen={sectionIsOpen("goat") || sectionIsOpen("goatPage")}
-        onToggle={() => toggleSection("goat")}
+        onToggle={() => toggleGoatSection()}
         title="G.O.A.T."
       >
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--bg-soft)] p-3 text-sm">
@@ -4930,6 +4936,15 @@ export default function SettingsPage() {
             })}</p>
           </div>
         </div>
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        hidden={!showSection("attorneyUpdate")}
+        isOpen={sectionIsOpen("attorneyUpdate")}
+        onToggle={() => toggleSection("attorneyUpdate")}
+        title="Attorney Update Email"
+      >
+        <AttorneyUpdateSettingsPanel />
       </CollapsibleSection>
 
         </div>

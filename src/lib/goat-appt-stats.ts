@@ -158,6 +158,7 @@ export function isOfficeStatsQuestion(question: string, today: string, patientNa
 }
 
 const t12 = (hhmm: string) => {
+  if (!(hhmm ?? "").trim()) return "No time";
   const [h, m] = hhmm.split(":").map(Number);
   if (Number.isNaN(h)) return hhmm;
   return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`;

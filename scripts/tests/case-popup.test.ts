@@ -50,6 +50,23 @@ if (booked.ok) {
   assert.equal(booked.visit?.override, false);
 }
 
+const dateOnly = reviewCasePopup(
+  { ...base, evalDate: "11/12/2026" },
+  { appointments: [], settings, types },
+);
+assert.equal(dateOnly.ok, true, "an Initial Exam date with no time saves");
+if (dateOnly.ok) {
+  assert.equal(dateOnly.visit?.iso, "2026-11-12", "date only still books the New Patient visit");
+  assert.equal(dateOnly.visit?.time, "", "with no time attached");
+  assert.equal(dateOnly.visit?.type, "Personal Injury New Patient");
+  assert.equal(dateOnly.initialExamIso, "2026-11-12");
+  assert.equal(dateOnly.movesToPatientList, true);
+}
+
+const timeOnly = reviewCasePopup({ ...base, evalTime: "10:00" }, { appointments: [], settings, types });
+assert.equal(timeOnly.ok, true, "a time with no date is ignored, not an error");
+if (timeOnly.ok) assert.equal(timeOnly.visit, null);
+
 const sunday = reviewCasePopup(
   { ...base, evalDate: "11/15/2026", evalTime: "10:00" },
   { appointments: [], settings, types },

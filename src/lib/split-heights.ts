@@ -19,6 +19,15 @@ export function movePaneDivider(start: PaneHeights, delta: number, minTop: numbe
   return { top, bottom: total - top };
 }
 
+/**
+ * Bottom grip under the previous-note boxes: dragging it down (positive delta)
+ * makes the bottom pane taller on its own. The editor above keeps its height, so
+ * the pair (and the page) grows. It cannot go under the bottom minimum.
+ */
+export function resizeBottomPane(startBottom: number, delta: number, minBottom: number, maxBottom = 4000): number {
+  return Math.min(maxBottom, Math.max(minBottom, startBottom + delta));
+}
+
 /** A saved height is only used when it is a sane positive number; otherwise the default. */
 export function parseSavedHeight(raw: string | null, fallback: number): number {
   const parsed = raw ? Number(raw) : NaN;

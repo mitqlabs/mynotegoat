@@ -61,6 +61,23 @@ const withHead = dropNpHistory(h("Vitals") + "<p>x</p>" + h("Head Exam") + "<p>o
 assert.ok(withHead.startsWith("<p><strong><u>Head Exam"));
 assert.equal(dropNpHistory("<p>no headings</p>"), null);
 assert.equal(normalizeNpObjectiveTrim({}).copyLeavesOutHistory, true);
+// Real NP Objective shape (History of Injury, Vitals, Medical History,
+// Family & Social, Functional Limitations, Chief Complaints, then Head Exam).
+const npToReexam =
+  h("History of Injury") + "<p>collision story</p>" +
+  h("Vitals") + "<p>BP</p>" +
+  h("Medical History") + "<p>none</p>" +
+  h("Family & Social History") + "<p>denies</p>" +
+  h("Functional Limitations") + "<p>lifting</p>" +
+  h("Chief Complaints") + "<p>neck</p>" +
+  h("Head Exam") + "<p>Abrasions: Unremarkable</p>" +
+  h("Cervical Exam") + "<p>findings</p>";
+const examOnly = dropNpHistory(npToReexam)!;
+assert.ok(examOnly.startsWith("<p><strong><u>Head Exam"), examOnly.slice(0, 80));
+assert.ok(examOnly.includes("Cervical Exam") && examOnly.includes("Abrasions: Unremarkable"));
+for (const gone of ["History of Injury", "Vitals", "Medical History", "Family & Social", "Functional Limitations", "Chief Complaints", "collision story"]) {
+  assert.ok(!examOnly.includes(gone), gone);
+}
 
 // Real-world re-exam layout from the editor: each region is ROM, then a
 // GENERIC Musculature heading that shares its paragraph with one

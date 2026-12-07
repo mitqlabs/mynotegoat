@@ -83,6 +83,7 @@ import { DATE_SORT_KEYS, useDateSortPreference } from "@/hooks/use-date-sort-pre
 import { useTreatmentPlans } from "@/hooks/use-treatment-plans";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { QuickGlance } from "@/components/quick-glance";
+import { usePatientFollowUpOverrides } from "@/hooks/use-patient-follow-up-overrides";
 import { EncounterGoat } from "@/components/encounter-goat";
 import { useTreatmentPlanSettings } from "@/hooks/use-treatment-plan-settings";
 import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from "@/lib/mock-data";
@@ -2947,18 +2948,26 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     let totalSections = 0;
     let totalMacros = 0;
     const npTrimSetting = macroLibrary.saltDefaults.npObjectiveTrim;
+    const sourceType = saltSourceEncounter.appointmentType ?? "";
+    const targetType = selectedEncounter.appointmentType ?? "";
     const trimObjective =
-      !!npTrimSetting &&
-      shouldTrimExamObjective(
-        saltSourceEncounter.appointmentType ?? "",
-        selectedEncounter.appointmentType ?? "",
-        npTrimSetting,
-      );
+      !!npTrimSetting && shouldTrimExamObjective(sourceType, targetType, npTrimSetting);
+    // Same tick as Copy Objective: from a New Patient exam, leave out History
+    // and start at the first body-region exam. Do not run the spacing
+    // normalizer — a Re-Exam target must not get bold/spacing rewrites.
+    const leaveOutHistory =
+      !trimObjective &&
+      !!npTrimSetting?.enabled &&
+      npTrimSetting.copyLeavesOutHistory &&
+      isNewPatientExamType(sourceType);
     sectionsWithText.forEach((section) => {
       let sourceText = saltSourceEncounter.soap[section].trim();
       if (section === "objective" && trimObjective) {
         const trimmed = trimNpObjective(sourceText, npTrimSetting);
         if (trimmed) sourceText = trimmed;
+      } else if (section === "objective" && leaveOutHistory) {
+        const withoutHistory = dropNpHistory(sourceText);
+        if (withoutHistory) sourceText = withoutHistory;
       }
       const rewritten = rewriteMacroRunIds(sourceText);
       const rewrittenText =
@@ -4057,6 +4066,21 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                   </div>
                 </div>
 
+                {/* Quick Glance, compact: the case dates stay in view while
+                    charting. The same QuickGlance as the side panel. */}
+                {selectedPatient && (
+                  <div className="mt-2">
+                    <EncounterQuickGlance
+                      appointments={scheduleAppointments.filter((a) => a.patientId === selectedPatient.id)}
+                      billedFallback={getPatientBillingRecord(selectedPatient.id)?.billedAmount ?? 0}
+                      compact
+                      dischargeIndex={dischargeIndex}
+                      notes={encountersByNewest.filter((e) => e.patientId === selectedPatient.id)}
+                      patient={selectedPatient}
+                    />
+                  </div>
+                )}
+
                 {/* The Provider / Type / Date / Status grid that used to
                     sit here was redundant once the left-hand appointments
                     table grew up. Date is fixed at encounter creation
@@ -4971,7 +4995,10 @@ function EncounterQuickGlance({
   billedFallback,
   appointments,
   dischargeIndex,
+  compact = false,
 }: {
+  /** One thin row for the encounter header (same QuickGlance, compact mode). */
+  compact?: boolean;
   patient: {
     id: string;
     fullName: string;
@@ -4986,6 +5013,8 @@ function EncounterQuickGlance({
   appointments: Array<{ appointmentType: string; status: string; date: string }>;
   dischargeIndex: DischargeIndex;
 }) {
+  const { getRecord: getFollowUpOverride } = usePatientFollowUpOverrides();
+  const followUpOverride = getFollowUpOverride(patient.id);
   // Same visibility as the patient page's Additional Details section.
   const { sectionHidden } = useWorkspaceAccess();
   const dischargeHidden =
@@ -5015,6 +5044,7 @@ function EncounterQuickGlance({
   return (
     <QuickGlance
       appointments={appointments}
+      compact={compact}
       legacyReviewed={{
         xray: typeof patient.matrix?.xrayReviewed === "string" ? patient.matrix.xrayReviewed : undefined,
         mri: typeof patient.matrix?.mriReviewed === "string" ? patient.matrix.mriReviewed : undefined,
@@ -5027,6 +5057,12 @@ function EncounterQuickGlance({
       mriReferrals={patient.mriReferrals}
       specialistReferrals={patient.specialistReferrals}
       xrayReferrals={patient.xrayReferrals}
+      caseRefused={{
+        xray: followUpOverride.xray.patientRefused,
+        mri: followUpOverride.mriCt.patientRefused,
+        specialist: followUpOverride.specialist.patientRefused,
+      }}
+      rbSent={typeof patient.matrix?.rbSent === "string" ? patient.matrix.rbSent : ""}
     />
   );
 }

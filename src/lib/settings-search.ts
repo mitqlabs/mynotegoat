@@ -105,7 +105,7 @@ export const SETTINGS_TABS: { id: SettingsTabId; label: string; keys: SettingsSe
   { id: "schedule", label: "Schedule", keys: ["officeSettings", "schedule"] },
   { id: "notes", label: "Notes & Macros", keys: ["macros", "soapMacros", "templates", "documents"] },
   { id: "goat", label: "G.O.A.T.", keys: ["goat", "goatPage"] },
-  { id: "reminders", label: "Reminders", keys: ["officeSettings", "dashboard", "templates", "smsTemplates", "textReminders", "emailSettings"] },
+  { id: "reminders", label: "Reminders", keys: ["officeSettings", "dashboard", "templates", "smsTemplates", "textReminders", "emailSettings", "attorneyUpdate"] },
   { id: "forms", label: "Forms", keys: ["templates", "forms"] },
   { id: "billing", label: "Billing", keys: ["macros", "billingMacros", "packageBuilder", "admin", "subscription"] },
   { id: "account", label: "Account", keys: ["admin", "diagnostics", "backup", "recovery", "security"] },

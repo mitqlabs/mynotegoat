@@ -43,6 +43,7 @@ function scheduleFor(iso: string, data: PracticeData): string {
 }
 
 function t12(hhmm: string): string {
+  if (!(hhmm ?? "").trim()) return "No time";
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
   if (!m) return hhmm;
   const h = Number(m[1]);

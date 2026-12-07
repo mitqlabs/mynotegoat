@@ -139,6 +139,7 @@ export function splitPatientName(fullName: string): { firstName: string; lastNam
 }
 
 export function to12h(hhmm: string): string {
+  if (!(hhmm || "").trim()) return "No time";
   const [h, m] = (hhmm || "").split(":").map(Number);
   if (!Number.isFinite(h)) return hhmm;
   const suffix = h >= 12 ? "PM" : "AM";

@@ -1186,11 +1186,14 @@ export default function AppointmentsPage() {
     if (!selectedAppointment) {
       return;
     }
-    if (!editDateDraft || !editTimeDraft) {
-      setEditError("Date and time are required.");
+    if (!editDateDraft) {
+      setEditError("Date is required.");
       return;
     }
-    if (!isStartTimeAlignedToInterval(editTimeDraft, scheduleSettings.appointmentIntervalMin)) {
+    // A no-time appointment (booked from + Case with a date only) can be
+    // saved with no time. Adding a time here gives it a time as usual.
+    const editHasNoTime = !editTimeDraft.trim();
+    if (!editHasNoTime && !isStartTimeAlignedToInterval(editTimeDraft, scheduleSettings.appointmentIntervalMin)) {
       setEditError(
         `Start time must align to ${scheduleSettings.appointmentIntervalMin}-minute intervals.`,
       );
@@ -1201,6 +1204,7 @@ export default function AppointmentsPage() {
       editDateDraft !== selectedAppointment.date ? closedDateHit(keyDates, editDateDraft) : null;
 
     if (
+      !editHasNoTime &&
       !movedOntoClosed &&
       scheduleSettings.enforceOfficeHours &&
       !isAppointmentWithinOfficeHours(
@@ -1222,7 +1226,7 @@ export default function AppointmentsPage() {
         entry.date === editDateDraft &&
         entry.startTime === editTimeDraft,
     ).length;
-    if (!movedOntoClosed && countAtSlot >= slotCapacity) {
+    if (!editHasNoTime && !movedOntoClosed && countAtSlot >= slotCapacity) {
       setEditError(
         `Time slot ${formatTimeLabel(editTimeDraft)} is full for ${formatUsDateFromIso(editDateDraft)} (max ${slotCapacity}).`,
       );
@@ -1466,8 +1470,10 @@ export default function AppointmentsPage() {
 
           <div className="mt-4 overflow-x-auto">
             <div className="min-w-[920px]">
-              {slots.map((slot) => {
-                const inSlot = selectedDayAppointmentsForView.filter((appointment) => appointment.startTime === slot);
+              {(selectedDayAppointmentsForView.some((appointment) => !appointment.startTime.trim()) ? ["", ...slots] : slots).map((slot) => {
+                const inSlot = selectedDayAppointmentsForView.filter((appointment) =>
+                  slot === "" ? !appointment.startTime.trim() : appointment.startTime === slot,
+                );
                 return (
                   <div
                     key={slot}

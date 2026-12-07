@@ -43,6 +43,12 @@ export function emailOptionLabel(e: ContactEmail): string {
 }
 
 /** mailto: link that opens the default mail app (e.g. Outlook) to this address. */
-export function mailtoHref(email: string): string {
-  return `mailto:${encodeURIComponent(email.trim()).replace(/%40/g, "@")}`;
+export function mailtoHref(email: string, message?: { subject?: string; body?: string }): string {
+  const to = encodeURIComponent(email.trim()).replace(/%40/g, "@");
+  const enc = (s: string) => encodeURIComponent(s.replace(/\r?\n/g, "\r\n"));
+  const params = [
+    message?.subject ? `subject=${enc(message.subject)}` : "",
+    message?.body ? `body=${enc(message.body)}` : "",
+  ].filter(Boolean);
+  return `mailto:${to}${params.length ? `?${params.join("&")}` : ""}`;
 }

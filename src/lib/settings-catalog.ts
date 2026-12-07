@@ -34,6 +34,8 @@ export type SettingsSectionKey =
   | "forms"
   | "textReminders"
   | "emailSettings"
+  // Attorney case status update email + Active Cases list (Send Update).
+  | "attorneyUpdate"
   // "admin" is the outer wrapper that nests the five admin-y subsections
   // (diagnostics, backup, recovery, security, subscription). Those child
   // keys still exist so each subsection's own expanded state, ?section=
@@ -277,6 +279,12 @@ export const settingsSearchCatalog: Array<{
     key: "emailSettings",
     title: "Email Settings",
     aliases: ["email", "send", "subject", "token", "outlook", "gmail"],
+    parent: "templates",
+  },
+  {
+    key: "attorneyUpdate",
+    title: "Attorney Update Email",
+    aliases: ["attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
     parent: "templates",
   },
   // Admin wrapper + children

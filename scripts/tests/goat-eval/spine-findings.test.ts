@@ -91,7 +91,8 @@ check("sentence case keeps mixed text", () => assert.equal(sentence("Mild disc b
   const ui = readFileSync("src/components/global-goat.tsx", "utf8");
   check("chat has Show original", () => assert.match(ui, /Show original/));
   check("panel has Show original", () => assert.match(readFileSync("src/components/goat-panel.tsx", "utf8"), /Show original/));
-  check("facts answer uses the parser", () => assert.match(readFileSync("src/lib/goat-facts-answer.ts", "utf8"), /parseSpineFindings/));
+  // The "MRI results" answer shows each level in full (imaging-levels.ts), not the summarized parse.
+  check("facts answer shows every level in full", () => assert.match(readFileSync("src/lib/goat-facts-answer.ts", "utf8"), /regionLevelFindings/));
 }
 
 console.log(`spine-findings: ${pass}/${pass + fail} passed (fictional reports only)`);

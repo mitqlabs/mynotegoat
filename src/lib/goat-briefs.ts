@@ -132,6 +132,7 @@ const money = (n: number) => n.toLocaleString("en-US", { style: "currency", curr
 const isActive = (p: BriefPatient) => p.caseStatus === "Active";
 const live = (a: BriefAppt) => !/cancel|no show|reschedul/i.test(a.status);
 function time12(t: string): string {
+  if (!(t ?? "").trim()) return "No time";
   const m = /^(\d{1,2}):(\d{2})/.exec(t);
   if (!m) return t;
   const h = +m[1];

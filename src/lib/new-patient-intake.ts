@@ -399,9 +399,18 @@ export function planNewPatientFirstVisit(
   settings: ScheduleSettingsConfig,
   types: Array<{ name: string; durationMin: number; isDefault?: boolean }>,
 ): NewPatientVisitPlan {
-  if (!input.dateMdy.trim() && !input.timeText.trim()) return { kind: "none" };
+  // The Initial Exam date and the time are separate and each optional.
+  // No date: nothing is booked (a time typed without a date is ignored).
+  // Date only: the New Patient visit is booked on that date with no time
+  // (startTime ""), shown as "No time". Date and time: booked as before.
+  if (!input.dateMdy.trim()) return { kind: "none" };
   const iso = mdyToIso(input.dateMdy);
   if (!iso) return { kind: "error", message: "New Patient Evaluation date must be MM/DD/YYYY." };
+  if (!input.timeText.trim()) {
+    const noTimeType = newPatientVisitType(types);
+    if (!noTimeType) return { kind: "error", message: "No appointment types are set up (Settings → Schedule)." };
+    return { kind: "book", iso, time: "", type: noTimeType.name, durationMin: noTimeType.durationMin, override: false };
+  }
   const t = intakeTime(input.timeText, iso, settings);
   if (!t) return { kind: "error", message: "Add the New Patient Evaluation time (e.g. 3:00 PM)." };
   const type = newPatientVisitType(types);
