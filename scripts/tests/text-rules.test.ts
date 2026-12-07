@@ -243,12 +243,12 @@ assert.match(howItWorksLine({ ...eight, quietStartHour: 22, quietEndHour: 7 }), 
 const once = automationOnceSteps(saved);
 assert.equal(once.length, 6);
 assert.match(once[0], /Open \*\*Shortcuts\*\*/);
-assert.match(once[2], /Set \*\*8:00 AM\*\*/);
+assert.match(once[2], /Set \*\*Time of Day\*\* to \*\*8:00 AM\*\*/);
 assert.doesNotMatch(once.join(" "), /Add every new shortcut/, "one shortcut, nothing new to add");
 assert.match(once[5], /9:00 AM/);
 assert.match(once[5], /10:00 AM/, "catch-up hour is included");
 const onlyEight = automationOnceSteps(eight);
-assert.match(onlyEight[2], /Set \*\*8:00 AM\*\*/);
+assert.match(onlyEight[2], /Set \*\*Time of Day\*\* to \*\*8:00 AM\*\*/);
 assert.doesNotMatch(onlyEight[2], /9:00 AM/);
 assert.match(onlyEight[5], /9:00 AM/, "catch-up after a single 8:00 AM send");
 
