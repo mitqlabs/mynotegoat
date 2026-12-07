@@ -754,7 +754,7 @@ function AskCalculator({ billed }: { billed: number }) {
   const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
   const disc = pct === null ? null : 100 - pct;
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm md:w-64">
+    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @xl:w-64">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
         <div className="flex overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
@@ -8049,7 +8049,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                <div className="@container"><div className="flex flex-col gap-4 @xl:flex-row @xl:items-start @xl:justify-between">
                 <dl className="min-w-0 flex-1 space-y-2 text-sm sm:text-base">
                   <div className="grid grid-cols-[minmax(0,220px)_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
@@ -8079,7 +8079,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </div>
                 </dl>
                 <AskCalculator billed={billedAmountValue} />
-                </div>
+                </div></div>
               </div>
 
               {/* Review lives in the pill beside Lien and Case Status at the top. */}
