@@ -27,6 +27,7 @@ import { SmsTemplateSettingsPanel } from "@/components/sms-template-settings-pan
 import { PatientFormsSettingsPanel } from "@/components/patient-forms-settings-panel";
 import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings-panel";
 import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
+import { AutoNotesSettingsPanel } from "@/components/auto-notes-settings-panel";
 import { SettingsSection } from "@/components/settings-section";
 import { SetupChecklist } from "@/components/setup-checklist";
 import { AddressFieldGroup } from "@/components/address-field-group";
@@ -101,6 +102,7 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   textReminders: false,
   emailSettings: false,
   attorneyUpdate: false,
+  autoNotes: false,
   admin: false,
   adminAccess: false,
   subscription: false,
@@ -4790,6 +4792,16 @@ export default function SettingsPage() {
         title="Attorney Update Template"
       >
         <AttorneyUpdateSettingsPanel />
+      </SettingsSection>
+
+      <SettingsSection
+        hidden={!showSection("autoNotes")}
+        id="settings-auto-notes"
+        isOpen={sectionIsOpen("autoNotes")}
+        onToggle={() => toggleSection("autoNotes")}
+        title="Auto-Notes"
+      >
+        <AutoNotesSettingsPanel />
       </SettingsSection>
 
       <SettingsSection

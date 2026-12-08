@@ -13,7 +13,9 @@ import { type MaritalStatus } from "@/lib/marital-status";
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from "react";
+import { isCompleteUsDate, referralDateChanges, type AutoNoteEventId } from "@/lib/auto-notes";
+import { fireAutoNote } from "@/lib/auto-notes-store";
 import { ContactGapPrompt, findContactByName, type ContactGap } from "@/components/contact-gap-prompt";
 import { useCasePatientPhoto } from "@/components/case-header-photo";
 import { PatientFileHeader } from "@/components/patient-file-header";
@@ -1569,6 +1571,48 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // workspace's Notes box (quick-note log + old free-form text, seeded from the legacy matrix.notes value).
   const patientNotes = useCaseNotesText(patient.id, patient.matrix?.notes ?? "");
   const [caseStatus, setCaseStatus] = useState<string>(patient.caseStatus);
+
+  // Auto-Notes (Settings → Templates → Auto-Notes). Only a person's own edit
+  // fires an event: a date typed into a box and left (blur) with a new,
+  // complete date, or a saved X-Ray / MRI / PM date. Never on load. The note
+  // carries the event's own date.
+  const autoNoteFocusValues = useRef<Partial<Record<string, string>>>({});
+  const autoNotePatient = () => ({
+    id: patient.id,
+    fullName: patient.fullName,
+    dob: patient.dob,
+    dateOfLoss: dateOfLoss || patient.dateOfLoss,
+    attorney,
+  });
+  const autoNoteDateBox = (event: AutoNoteEventId) => ({
+    onFocus: (e: FocusEvent<HTMLInputElement>) => {
+      autoNoteFocusValues.current[event] = e.currentTarget.value.trim();
+    },
+    onBlur: (e: FocusEvent<HTMLInputElement>) => {
+      const value = e.currentTarget.value.trim();
+      const before = autoNoteFocusValues.current[event] ?? "";
+      delete autoNoteFocusValues.current[event];
+      if (value !== before && isCompleteUsDate(value)) void fireAutoNote({ event, patient: autoNotePatient(), date: value });
+    },
+  });
+  const fireReferralAutoNotes = <T extends Record<string, unknown>>(
+    kind: "xray" | "mri" | "pm",
+    prev: T | undefined | null,
+    next: T & { id: string },
+    details: string,
+  ) => {
+    const fields: Array<[AutoNoteEventId, keyof T]> =
+      kind === "pm"
+        ? [["pmSent", "sentDate"], ["pmReceived", "reportReceivedDate"]]
+        : [
+            [`${kind}Sent`, "sentDate"],
+            [`${kind}Received`, "reportReceivedDate"],
+            [`${kind}Reviewed`, "reportReviewedDate"],
+          ];
+    for (const change of referralDateChanges(prev, next, fields)) {
+      void fireAutoNote({ event: change.event, patient: autoNotePatient(), date: change.date, details, ref: next.id });
+    }
+  };
   // Optional Compliance (only shown while the office has switched it on). "" = not set.
   const [compliance, setCompliance] = useState<string>(patient.compliance ?? "");
   const complianceOption = resolveComplianceOption(compliance, complianceOptions);
@@ -3190,6 +3234,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
     // Update React state
     setReferrals(nextReferrals);
+    fireReferralAutoNotes(
+      mode,
+      editingId ? currentReferrals.find((entry) => entry.id === editingId) : null,
+      nextEntry,
+      nextEntry.center,
+    );
 
     // Persist immediately to localStorage
     const sentDateIso = toIsoDateFromUsDate(nextEntry.sentDate);
@@ -3357,6 +3407,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       current.map((entry) => (entry.id === referral.id ? referral : entry)),
     );
 
+    fireReferralAutoNotes(
+      mode,
+      currentReferrals.find((entry) => entry.id === referral.id),
+      referral,
+      referral.center,
+    );
+
     // Persist immediately
     const nextReferrals = currentReferrals.map((entry) => (entry.id === referral.id ? referral : entry));
     const referralKey = mode === "xray" ? "xrayReferrals" : "mriReferrals";
@@ -3460,6 +3517,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     };
     const nextSpecialists = [...specialistReferrals, newItem];
     setSpecialistReferrals(nextSpecialists);
+    fireReferralAutoNotes("pm", null, newItem, specialistName);
     setSpecialistDraft({
       specialist: "",
       sentDate: "",
@@ -3494,6 +3552,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       return;
     }
     const editedSpecialist = editingSpecialist;
+    fireReferralAutoNotes(
+      "pm",
+      specialistReferrals.find((entry) => entry.id === editedSpecialist.id),
+      editedSpecialist,
+      editedSpecialist.specialist,
+    );
     const nextSpecialists = specialistReferrals.map((entry) =>
       entry.id === editedSpecialist.id ? editedSpecialist : entry,
     );
@@ -5742,10 +5806,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           specialistReferrals={specialistReferrals}
           xrayReferrals={xrayReferrals}
           caseRefused={{
-            xray: followUpOverridesByPatientId[patient.id]?.xray.patientRefused === true,
-            mri: followUpOverridesByPatientId[patient.id]?.mriCt.patientRefused === true,
-            specialist: followUpOverridesByPatientId[patient.id]?.specialist.patientRefused === true,
-          }}
+        xray: followUpOverridesByPatientId[patient.id]?.xray,
+        mri: followUpOverridesByPatientId[patient.id]?.mriCt,
+        specialist: followUpOverridesByPatientId[patient.id]?.specialist,
+      }}
           rbSent={rbSentDate}
         />
 
@@ -7982,6 +8046,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     data-discharge-source={dischargeInfo.source}
                     inputMode="numeric"
                     maxLength={10}
+                    {...autoNoteDateBox("discharged")}
                     onChange={(event) => setDischargeDate(formatUsDateInput(event.target.value))}
                     placeholder="MM/DD/YYYY"
                     // Inline: global input styles out-rank Tailwind's text colour utilities.
@@ -8063,6 +8128,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
                   inputMode="numeric"
                   maxLength={10}
+                  {...autoNoteDateBox("rbSent")}
                   onChange={(event) => setRbSentDate(formatUsDateInput(event.target.value))}
                   placeholder="MM/DD/YYYY"
                   value={rbSentDate}
@@ -8075,6 +8141,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   data-testid="redreq-signed"
                   inputMode="numeric"
                   maxLength={10}
+                  {...autoNoteDateBox("redReqSigned")}
                   onChange={(event) => setRedReqSignedDate(formatUsDateInput(event.target.value))}
                   placeholder="MM/DD/YYYY"
                   value={redReqSignedDate}
@@ -8086,6 +8153,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
                   inputMode="numeric"
                   maxLength={10}
+                  {...autoNoteDateBox("paid")}
                   onChange={(event) => setPaidDate(formatUsDateInput(event.target.value))}
                   placeholder="MM/DD/YYYY"
                   value={paidDate}
