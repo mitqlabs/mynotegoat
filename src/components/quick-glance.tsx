@@ -533,13 +533,14 @@ function QuickGlanceCompactRow({
         <span data-quick-glance="rb">{plain("R&B", rbLabel ? shortDate(rbLabel) : dash)}</span>
         {plain("Billed", billed > 0 ? billed.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }) : dash)}
       </div>
-      <div className="grid max-w-full grid-cols-[1.75rem_minmax(0,auto)_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5">
+      <div className="grid max-w-full grid-cols-[1.75rem_minmax(0,auto)_minmax(0,auto)_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5">
         {groups.flatMap(([label, rows]) =>
           rows.length === 0
             ? [
-                <span className="col-span-5 grid grid-cols-subgrid items-baseline" key={label}>
+                <span className="col-span-6 grid grid-cols-subgrid items-baseline" key={label}>
                   <span className="font-semibold text-[var(--text-muted)]">{label}</span>
                   <span>{dash}</span>
+                  <span />
                   <span />
                   <span />
                   <span />
@@ -552,7 +553,7 @@ function QuickGlanceCompactRow({
                 const cell = "whitespace-nowrap";
                 return (
                   <span
-                    className="col-span-5 grid grid-cols-subgrid items-baseline"
+                    className="col-span-6 grid grid-cols-subgrid items-baseline"
                     data-qg-item
                     key={itemKey}
                     onMouseEnter={(event) => {
@@ -571,16 +572,17 @@ function QuickGlanceCompactRow({
                   >
                     <span className="font-semibold text-[var(--text-muted)]">{index === 0 ? label : ""}</span>
                     {row.statusOnly ? (
-                      <span className="col-span-4"><StatusLabel text={row.statusOnly ?? ""} /></span>
+                      <span className="col-span-5"><StatusLabel text={row.statusOnly ?? ""} /></span>
                     ) : (
                     <>
                     <button
                       aria-expanded={showing}
-                      className="max-w-[16rem] cursor-default truncate text-left font-semibold"
+                      className="min-w-0 cursor-default text-left font-semibold"
                       type="button"
                     >
                       {row.name || <span className="font-normal text-[var(--text-muted)]">Referral</span>}
                     </button>
+                    <span className="min-w-0 text-[var(--text-muted)]" data-qg-regions>{row.regions}</span>
                     <span className={cell}>
                       <span className="text-[var(--text-muted)]">Sent </span>
                       <span className="tabular-nums">{row.sent ? shortDate(row.sent) : dash}</span>
