@@ -5718,10 +5718,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           specialistReferrals={specialistReferrals}
           xrayReferrals={xrayReferrals}
           caseRefused={{
-            xray: followUpOverridesByPatientId[patient.id]?.xray.patientRefused === true,
-            mri: followUpOverridesByPatientId[patient.id]?.mriCt.patientRefused === true,
-            specialist: followUpOverridesByPatientId[patient.id]?.specialist.patientRefused === true,
-          }}
+        xray: followUpOverridesByPatientId[patient.id]?.xray,
+        mri: followUpOverridesByPatientId[patient.id]?.mriCt,
+        specialist: followUpOverridesByPatientId[patient.id]?.specialist,
+      }}
           rbSent={rbSentDate}
         />
 
