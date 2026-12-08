@@ -103,8 +103,12 @@ export function installDemoOutboundGuard() {
   };
 }
 
-export async function startDemoSession(): Promise<{ ok: true } | { ok: false; error: string }> {
-  const response = await fetch("/api/demo/login", { method: "POST" });
+export async function startDemoSession(passcode: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const response = await fetch("/api/demo/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ passcode }),
+  });
   const body = (await response.json().catch(() => ({}))) as { error?: string; access_token?: string; refresh_token?: string };
   if (!response.ok || !body.access_token || !body.refresh_token) {
     return { ok: false, error: body.error || "Demo login is not ready." };
