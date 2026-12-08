@@ -5058,9 +5058,9 @@ function EncounterQuickGlance({
       specialistReferrals={patient.specialistReferrals}
       xrayReferrals={patient.xrayReferrals}
       caseRefused={{
-        xray: followUpOverride.xray.patientRefused,
-        mri: followUpOverride.mriCt.patientRefused,
-        specialist: followUpOverride.specialist.patientRefused,
+        xray: followUpOverride?.xray,
+        mri: followUpOverride?.mriCt,
+        specialist: followUpOverride?.specialist,
       }}
       rbSent={typeof patient.matrix?.rbSent === "string" ? patient.matrix.rbSent : ""}
     />

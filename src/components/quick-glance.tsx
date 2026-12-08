@@ -181,7 +181,7 @@ export function QuickGlance({
     reviewed: string;
     refused: boolean;
     /** Only a case-level Patient Refused mark, with no referral behind it. */
-    refusedOnly?: boolean;
+    statusOnly?: string;
   };
   const reviewedOf = (entry: ImagingSummaryEntry) =>
     toUsDateCanonical(readStringField(entry, "reportReviewedDate", "reviewedDate", "reviewed"));
@@ -233,10 +233,11 @@ export function QuickGlance({
   const dash = <span className="text-[var(--text-muted)]">—</span>;
   const rbLabel = toUsDateCanonical(rbSent ?? "");
   for (const [label, rows] of groups) {
-    if (!categoryRefused(label, caseRefused)) continue;
+    const status = categoryStatusLabel(label, caseRefused);
+    if (!status) continue;
     if (rows.length === 0) {
-      rows.push({ key: "case-refused", what: "", name: "", regions: "", sent: "", completed: "", reviewed: "", refused: true, refusedOnly: true });
-    } else {
+      rows.push({ key: "case-status", what: "", name: "", regions: "", sent: "", completed: "", reviewed: "", refused: false, statusOnly: status });
+    } else if (status === "Patient Refused") {
       for (const row of rows) row.refused = true;
     }
   }
@@ -334,8 +335,8 @@ export function QuickGlance({
               {rows.length === 0 ? (
                 dash
               ) : (
-                rows.map((row) => row.refusedOnly ? (
-                  <div key={row.key}>{PATIENT_REFUSED}</div>
+                rows.map((row) => row.statusOnly ? (
+                  <div key={row.key}><StatusLabel text={row.statusOnly ?? ""} /></div>
                 ) : (
                   <div key={row.key}>
                     <div className="font-semibold">{row.what || <span className="text-[var(--text-muted)]">Referral</span>}</div>
@@ -402,19 +403,28 @@ export function QuickGlance({
   );
 }
 
-export type RefusedCategories = { xray?: boolean; mri?: boolean; specialist?: boolean };
+export type CaseLevelFlags = { patientRefused?: boolean; completedPriorCare?: boolean; notNeeded?: boolean };
+export type RefusedCategories = { xray?: CaseLevelFlags; mri?: CaseLevelFlags; specialist?: CaseLevelFlags };
 
-/** True when the case-level Patient Refused box is ticked for this XR / MR / PM label. */
-function categoryRefused(label: string, refused?: RefusedCategories): boolean {
-  if (!refused) return false;
-  if (label === "XR") return refused.xray === true;
-  if (label === "MR") return refused.mri === true;
-  return refused.specialist === true;
+/**
+ * The case-level status ticked for this XR / MR / PM label (the Patient Refused /
+ * Completed Prior Care / No X-Ray / No MRI / No Spcl boxes on the case page), or ""
+ * when none. Same order the case page uses for an empty imaging list.
+ */
+function categoryStatusLabel(label: string, flags?: RefusedCategories): string {
+  const f = !flags ? undefined : label === "XR" ? flags.xray : label === "MR" ? flags.mri : flags.specialist;
+  if (!f) return "";
+  if (f.completedPriorCare) return "Completed Prior Care";
+  if (f.patientRefused) return "Patient Refused";
+  if (f.notNeeded) return label === "XR" ? "No X-Ray" : label === "MR" ? "No MRI" : "No Spcl";
+  return "";
 }
 
-const PATIENT_REFUSED = (
-  <span className="whitespace-nowrap font-semibold text-[#e0796f]">Patient Refused</span>
-);
+/** Red status text, shared by every Quick Glance view. */
+function StatusLabel({ text }: { text: string }) {
+  return <span className="whitespace-nowrap font-semibold text-[#e0796f]">{text}</span>;
+}
+
 
 type CompactRow = {
   key: string;
@@ -425,7 +435,7 @@ type CompactRow = {
   completed: string;
   reviewed: string;
   refused: boolean;
-  refusedOnly?: boolean;
+  statusOnly?: string;
 };
 
 /** MM/DD/YYYY -> MM/DD/YY so the one-line header stays thin. */
@@ -560,8 +570,8 @@ function QuickGlanceCompactRow({
                     }}
                   >
                     <span className="font-semibold text-[var(--text-muted)]">{index === 0 ? label : ""}</span>
-                    {row.refusedOnly ? (
-                      <span className="col-span-4">{PATIENT_REFUSED}</span>
+                    {row.statusOnly ? (
+                      <span className="col-span-4"><StatusLabel text={row.statusOnly ?? ""} /></span>
                     ) : (
                     <>
                     <button
@@ -595,7 +605,7 @@ function QuickGlanceCompactRow({
                     </span>
                     </>
                     )}
-                    {showing && details && !row.refusedOnly && (
+                    {showing && details && !row.statusOnly && (
                       <QuickGlanceDetails anchor={details.item} row={details.row}>
                         <div className="font-semibold">
                           {label}
@@ -708,7 +718,7 @@ function StatusCounts({
 }
 
 type CaseStep = { label: string; value: string; tone?: "done" | "refused" };
-type CaseReferralBlock = { key: string; what: string; steps: CaseStep[]; refusedOnly?: boolean };
+type CaseReferralBlock = { key: string; what: string; steps: CaseStep[]; statusOnly?: string };
 
 /**
  * Quick Glance for the top row of the patient page. Always open (no toggle).
@@ -819,10 +829,11 @@ export function CaseQuickGlance({
   ];
   const rbLabel = toUsDateCanonical(rbSent ?? "");
   for (const [label, blocks] of groups) {
-    if (!categoryRefused(label, caseRefused)) continue;
+    const status = categoryStatusLabel(label, caseRefused);
+    if (!status) continue;
     if (blocks.length === 0) {
-      blocks.push({ key: "case-refused", what: "", steps: [], refusedOnly: true });
-    } else {
+      blocks.push({ key: "case-status", what: "", steps: [], statusOnly: status });
+    } else if (status === "Patient Refused") {
       for (const block of blocks) {
         block.steps = block.steps.map((step) =>
           step.label === "Completed" ? { label: "Completed", value: "Patient Refused", tone: "refused" } : step,
@@ -907,8 +918,8 @@ export function CaseQuickGlance({
             <div className="mb-1 font-semibold text-[var(--text-muted)]">{label}</div>
             {blocks.length === 0 ? (
               dash
-            ) : blocks.length === 1 && blocks[0].refusedOnly ? (
-              PATIENT_REFUSED
+            ) : blocks.length === 1 && blocks[0].statusOnly ? (
+              <StatusLabel text={blocks[0].statusOnly ?? ""} />
             ) : (
               <div className="grid min-w-0 gap-2">
                 {blocks.map((block, index) => (
