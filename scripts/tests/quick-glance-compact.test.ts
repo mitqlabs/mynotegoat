@@ -36,6 +36,9 @@ assert.ok(!compact.includes("Appointments"), "no appointment counts in the heade
 assert.ok(!compact.includes("Quick Glance"), "no panel title");
 
 const full = renderToStaticMarkup(createElement(QuickGlance, props));
-assert.ok(full.includes("Appointments") && full.includes("Quick Glance"), "full panel is unchanged");
-assert.ok(full.includes("Lumbar"), "full panel still lists regions");
+assert.ok(full.includes("Appointments"), "the Encounters side-rail card keeps Appointments");
+assert.ok(!full.includes("Quick Glance"), "the Encounters side-rail card has no Quick Glance header bar");
+assert.ok(!full.includes("Sample Imaging") && !full.includes("Dr. Sample"), "the Encounters side-rail card drops the XR / MR / PM boxes");
+assert.ok(full.includes("Re-Exam"), "appointment counts still listed");
+assert.ok(!full.includes("Lumbar"), "regions are not repeated in the Encounters side-rail card");
 console.log("quick-glance-compact: ok");
