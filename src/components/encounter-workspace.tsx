@@ -10,6 +10,7 @@ import { ResizableColumns } from "@/components/resizable-columns";
 import { SplitPane } from "@/components/split-pane";
 import { buildDischargeIndex, patientDischargeInfo, type DischargeIndex } from "@/lib/discharge-date";
 import { resolveInitialExamDate } from "@/lib/initial-exam-date";
+import { macroDatePrefills, type MacroDateContext } from "@/lib/macro-date-sources";
 import { loadPatientPagePrefs } from "@/lib/patient-page-prefs";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
@@ -616,6 +617,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
   const { scheduleAppointments, updateAppointment } = useScheduleAppointments();
   // Discharge visits across the schedule — the Discharge box date (lib/discharge-date).
   const dischargeIndex = useMemo(() => buildDischargeIndex(scheduleAppointments), [scheduleAppointments]);
+  const { sectionHidden: workspaceSectionHidden } = useWorkspaceAccess();
   const {
     encountersByNewest: hookEncountersByNewest,
     createEncounter,
@@ -2500,6 +2502,42 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     treatmentPlanSettings.planOverridesSalt,
   ]);
 
+  // The case's dates, read the way Quick Glance reads them, for a macro Date
+  // prompt's Fill From. Read-only: nothing here is saved.
+  const buildMacroDateContext = (): MacroDateContext => {
+    const patient = selectedPatient;
+    const matrix = patient?.matrix as Record<string, unknown> | undefined;
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    const patientAppointments = patient
+      ? scheduleAppointments.filter((a) => a.patientId === patient.id)
+      : [];
+    return {
+      visitDate: selectedEncounter?.encounterDate ?? "",
+      dateOfInjury: patient?.dateOfLoss ?? "",
+      initialExam: patient
+        ? resolveInitialExamDate(
+            text(matrix?.initialExam),
+            patientAppointments,
+            encountersByNewest.filter((e) => e.patientId === patient.id),
+          ).date
+        : "",
+      // Same rule as Quick Glance: a role that cannot see Additional Details gets no Discharge date.
+      discharge:
+        patient && !workspaceSectionHidden("additionalDetails")
+          ? patientDischargeInfo(
+              { id: patient.id, fullName: patient.fullName, matrix: { discharge: text(matrix?.discharge) } },
+              dischargeIndex,
+            ).date
+          : "",
+      rbSent: text(matrix?.rbSent),
+      redReqSigned: text(matrix?.redReqSigned),
+      xrayReferrals: patient?.xrayReferrals,
+      mriReferrals: patient?.mriReferrals,
+      specialistReferrals: patient?.specialistReferrals,
+      legacyReviewed: { xray: text(matrix?.xrayReviewed), mri: text(matrix?.mriReviewed) },
+    };
+  };
+
   const handleRunMacroClick = (macro: MacroTemplate) => {
     if (!selectedEncounter) {
       setMessage("Select an encounter first.");
@@ -2518,6 +2556,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       }
       initialAnswers[question.id] = question.options[0] ?? "";
     });
+    // Date prompts with a Fill From start with that case date (still editable).
+    Object.assign(initialAnswers, macroDatePrefills(macro.questions, buildMacroDateContext()));
     if (needsSpecialistPicker) {
       initialAnswers.__specialist_referred__ = specialistContactNames[0] ?? "";
     }
