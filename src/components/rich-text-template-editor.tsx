@@ -76,6 +76,37 @@ function normalizeOutgoingValue(value: string) {
   return value.replace(/^\s+|\s+$/g, "").trim();
 }
 
+/**
+ * Chrome drops the caret INSIDE the last macro-prompt pill
+ * (contenteditable=false) when inserted HTML ends with that pill, e.g. a
+ * Subjective complaint line "Palliative: [Resting]". Keys typed there,
+ * Enter included, do nothing, so the user had to click back into the note
+ * at the end of the line. Move the caret to just AFTER that pill so Enter
+ * starts the next line, the way it does when a macro ends with plain text.
+ */
+function moveCaretOutOfMacroPill(editor: HTMLElement) {
+  if (typeof window === "undefined") return;
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return;
+  const range = selection.getRangeAt(0);
+  if (!range.collapsed || !editor.contains(range.startContainer)) return;
+  let node: Node | null = range.startContainer;
+  let pill: HTMLElement | null = null;
+  while (node && node !== editor) {
+    if (node instanceof HTMLElement && node.classList.contains("macro-prompt")) {
+      pill = node;
+      break;
+    }
+    node = node.parentNode;
+  }
+  if (!pill) return;
+  const next = document.createRange();
+  next.setStartAfter(pill);
+  next.collapse(true);
+  selection.removeAllRanges();
+  selection.addRange(next);
+}
+
 function EditorTool({
   label,
   onClick,
@@ -345,6 +376,7 @@ export const RichTextTemplateEditor = forwardRef<
     editor.focus();
     restoreSelection();
     document.execCommand("insertHTML", false, html);
+    moveCaretOutOfMacroPill(editor);
     captureSelection();
     emitChange();
   };
@@ -419,6 +451,7 @@ export const RichTextTemplateEditor = forwardRef<
       end.setEnd(selection.getRangeAt(0).startContainer, selection.getRangeAt(0).startOffset);
       lastInlineEndRef.current = end.toString().length;
     }
+    moveCaretOutOfMacroPill(editor);
     captureSelection();
     emitChange();
   };
