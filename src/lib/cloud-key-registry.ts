@@ -53,6 +53,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.attorney-update-settings.v1": "workspace",
   // When each case's last attorney update was sent (patient id → sentAt). Union-merged.
   "casemate.attorney-update-log.v1": "workspace",
+  // Settings → Templates → Auto-Notes ("if this is done, make this note" rules).
+  "casemate.auto-notes.v1": "workspace",
   "casemate.dashboard-workspace-settings.v1": "workspace",
   "casemate.dashboard-priority-rules.v1": "workspace",
   "casemate.case-statuses.v1": "workspace",

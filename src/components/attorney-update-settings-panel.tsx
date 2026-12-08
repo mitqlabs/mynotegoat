@@ -24,6 +24,7 @@ import { patients, PATIENTS_STORAGE_KEY } from "@/lib/mock-data";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { appConfirm } from "@/components/app-dialog";
 import { useDraftField } from "@/hooks/use-draft-field";
+import { TokenChips } from "@/components/token-chips";
 
 const GROUPS = ["Appointments", "X-Ray", "MRI", "Specialist", "Case & Billing"] as const;
 
@@ -65,7 +66,6 @@ export function AttorneyUpdateSettingsPanel() {
   const { scheduleAppointments } = useScheduleAppointments();
   const { recordsByPatientId } = usePatientFollowUpOverrides();
   const [listVersion, setListVersion] = useState(0);
-  const [copied, setCopied] = useState("");
   const [activeEditor, setActiveEditor] = useState<"body" | "subject">("body");
 
   const settingsRef = useRef(settings);
@@ -123,8 +123,6 @@ export function AttorneyUpdateSettingsPanel() {
     const token = `{{${field}}}`;
     const intoSubject = activeEditor === "subject" && !!subjectRef.current;
     (intoSubject ? subject : body).insertAtCaret(token);
-    setCopied(field);
-    window.setTimeout(() => setCopied(""), 1200);
   };
 
   const contactFor = (attorney: string) => {
@@ -199,21 +197,7 @@ export function AttorneyUpdateSettingsPanel() {
               </span>
             )}
           </label>
-          <div className="flex flex-wrap gap-1.5">
-            {attorneyUpdateFields.map((field) => (
-              <button
-                className="rounded-lg border border-[var(--line-soft)] px-2 py-1 text-xs text-[var(--text-main)] hover:bg-[var(--bg-soft)]"
-                key={field}
-                // Keep the caret in the editor, so the chip lands where he was typing.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => insertField(field)}
-                title={`Add {{${field}}} to the email`}
-                type="button"
-              >
-                {copied === field ? "Added" : attorneyUpdateFieldLabels[field]}
-              </button>
-            ))}
-          </div>
+          <TokenChips fields={attorneyUpdateFields} labels={attorneyUpdateFieldLabels} onInsert={insertField} target="the email" />
           <div>
             <button
               className="btn btn-secondary btn-sm"

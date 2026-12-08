@@ -42,6 +42,8 @@ export type SettingsSectionKey =
   | "emailSettings"
   // Attorney case status update email + Active Cases list (Send Update).
   | "attorneyUpdate"
+  // "If this is done, make this note" rules (Templates → Auto-Notes).
+  | "autoNotes"
   // "admin" is the outer wrapper that nests the five admin-y subsections
   // (diagnostics, backup, recovery, security, subscription). Those child
   // keys still exist so each subsection's own expanded state, ?section=
@@ -327,6 +329,12 @@ export const settingsSearchCatalog: Array<{
     key: "attorneyUpdate",
     title: "Attorney Update Template",
     aliases: ["attorney update email", "attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
+    parent: "templates",
+  },
+  {
+    key: "autoNotes",
+    title: "Auto-Notes",
+    aliases: ["auto note", "auto notes", "autonote", "automatic note", "if then", "rule", "rules", "r&b sent note", "note when", "make a note"],
     parent: "templates",
   },
   // Admin wrapper + children
