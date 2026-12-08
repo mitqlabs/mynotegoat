@@ -29,7 +29,7 @@ assert.ok(compact.includes('data-quick-glance="compact"'), "compact marker");
 assert.ok(compact.includes("01/10/26") && compact.includes("01/12/26"), "DOI and IE, short dates");
 assert.ok(compact.includes("$1,250"), "billed");
 assert.ok(compact.includes("Sample Imaging"), "facility name");
-assert.ok(!compact.includes("Lumbar"), "regions only in the hover details");
+assert.ok(compact.includes("Lumbar"), "regions shown in the compact header regions column");
 assert.ok(compact.includes("✓ 02/10/26") && compact.includes("✓ 02/12/26"), "completed and reviewed checks");
 assert.ok(compact.includes("Dr. Sample") && compact.includes("Refused"), "specialist refused");
 assert.ok(!compact.includes("Appointments"), "no appointment counts in the header row");
