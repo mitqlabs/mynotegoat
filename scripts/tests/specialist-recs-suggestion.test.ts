@@ -44,7 +44,7 @@ const people = [{ name: "Dr. Jane Mockerton", specialty: "Pain Management", refe
 {
   const s = specialistRecsSuggestion({ files: [files[0], files[2]], specialist: "Dr. Jane Mockerton", people });
   assert.equal(s.status, "no-report");
-  if (s.status !== "found") assert.match(s.message, /^No PM report found for Dr\. Jane Mockerton in Patient Files\./);
+  assert.match(s.message, /^No PM report found for Dr\. Jane Mockerton in Patient Files\./);
 }
 
 // Another specialist on the referral → don't suggest a different doctor's recommendations.
@@ -57,7 +57,7 @@ const people = [{ name: "Dr. Jane Mockerton", specialty: "Pain Management", refe
 {
   const s = specialistRecsSuggestion({ files: [f("pm", "Specialist Report - DR. JANE MOCKERTON.pdf", null, "needsOcr")], specialist: "Dr. Jane Mockerton", people });
   assert.equal(s.status, "no-report");
-  if (s.status !== "found") assert.match(s.message, /1 file isn't read yet\./);
+  assert.match(s.message, /1 file isn't read yet\./);
 }
 
 // Report read but no recommendations.
