@@ -1,11 +1,11 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { askGoat, type GoatAnswerGroup, type GoatBlock, type GoatContext, type GoatResult, type GoatSection } from "@/lib/goat";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { askGoat, type GoatAnswerGroup, type GoatContext, type GoatResult, type GoatSection } from "@/lib/goat";
 import { GOAT_LINES_PER_FILE, pendingFilesNote, type GoatFileMatch, type GoatFilesResult } from "@/lib/goat-docs";
-import { makeMatcher } from "@/lib/goat-terms";
 import type { GoatFilesController } from "@/hooks/use-goat-files";
 import { GoatAvatar } from "@/components/goat-avatar";
+import { FindingsBlock, Highlight } from "@/components/goat-findings-block";
 import { CopyButton } from "@/components/copy-button";
 import { GoatStatusLine, type GoatStatus } from "@/components/goat-smart";
 import { useGoatAnswerPrefs } from "@/hooks/use-goat-answer-prefs";
@@ -25,63 +25,11 @@ const SECTION_LABEL: Record<GoatSection, string> = {
   details: "Additional Details",
 };
 
-/** Mark the searched words (and their synonyms) inside a snippet — whole words only. */
-function Highlight({ text, terms }: { text: string; terms: string[] }) {
-  const matcher = useMemo(() => makeMatcher(terms), [terms]);
-  if (!terms.length) return <>{text}</>;
-  const parts: ReactNode[] = [];
-  let at = 0;
-  for (const [start, end] of matcher.ranges(text)) {
-    if (start > at) parts.push(<Fragment key={`t${at}`}>{text.slice(at, start)}</Fragment>);
-    parts.push(
-      <mark key={`m${start}`} className="tone-warn-badge rounded px-0.5 text-inherit">
-        {text.slice(start, end)}
-      </mark>,
-    );
-    at = end;
-  }
-  if (at < text.length) parts.push(<Fragment key={`t${at}`}>{text.slice(at)}</Fragment>);
-  return <>{parts}</>;
-}
-
 const DOC_BADGE: Record<GoatFileMatch["docType"], { label: string; className: string }> = {
   report: { label: "Report", className: "tone-ok" },
   referral: { label: "Referral", className: "tone-warn" },
   other: { label: "Document", className: "tone-neutral" },
 };
-
-/** One region's findings: a subheading, then each item on its own line, in full. */
-function FindingsBlock({ block, highlight }: { block: GoatBlock; highlight: string[] }) {
-  const [all, setAll] = useState(false);
-  const focused = block.focus && block.focus.length < block.items.length && !all;
-  const shown = focused ? block.items.filter((_, i) => block.focus!.includes(i)) : block.items;
-  return (
-    <div className="mt-1.5">
-      {block.heading &&
-        (block.plain ? (
-          <div className="text-sm font-semibold text-[#2f7f93]">{block.heading}</div>
-        ) : (
-          <div className="text-xs font-semibold uppercase tracking-wide text-[#2f7f93]">{block.heading}</div>
-        ))}
-      <ul className="mt-0.5 space-y-1 text-sm leading-snug">
-        {shown.map((item, i) => (
-          <li key={i} className="whitespace-pre-line">
-            <Highlight text={item} terms={highlight} />
-          </li>
-        ))}
-      </ul>
-      {block.focus && block.focus.length < block.items.length && (
-        <button
-          className="mt-0.5 text-xs font-semibold text-[var(--brand-primary)] hover:underline"
-          onClick={() => setAll((v) => !v)}
-          type="button"
-        >
-          {all ? "Show less" : block.more ? `Show all ${block.items.length} ${block.more}` : `Show all ${block.items.length}${block.heading ? ` ${block.heading}` : ""} findings`}
-        </button>
-      )}
-    </div>
-  );
-}
 
 /** An answer's records (e.g. each MRI) with their findings by region. */
 function AnswerGroups({ groups, highlight }: { groups: GoatAnswerGroup[]; highlight: string[] }) {

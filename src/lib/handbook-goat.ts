@@ -123,6 +123,7 @@ export const goatHandbookChapter: HandbookChapter = {
         "Then one Findings card from the report, in the doctor's own words: Recommendations first, then Range of motion by region (every movement with its degrees and with / without pain, e.g. \"40° anterior flexion (with pain)\"), then Exam findings by region (palpation, facet loading, straight leg raise, Spurling's and other tests), then Assessment / Diagnoses, with Open file. Nothing is guessed: a part the report doesn't have is left out, and a complaint in the history (\"worse with neck range of motion\") is never listed as ROM. Letterhead, addresses, signatures and page footers are left out.",
         "Ask \"pm rom\" for just the Range of motion card, or \"pm recs\" for just the recommendations. The Findings card has no raw line dump.",
         "If a report from the specialist is dated after the referral but the referral isn't marked completed, G.O.A.T. says so. It never changes the referral itself — mark it completed in the Specialist box.",
+        "Edit Specialist Referral → Recommendations: a G.O.A.T. Suggestion under the Recommendations box shows that specialist's recommendations from their PM report in Patient Files. Tap Use to put them in the box (it adds to what's already there). Nothing is saved until Save Specialist. If there is no report from that specialist, or it isn't read yet, it says so.",
       ],
       why: "Rules only, in your browser — no outside AI. Contacts not linked to this patient are never listed.",
     },
