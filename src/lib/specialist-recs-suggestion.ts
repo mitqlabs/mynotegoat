@@ -8,7 +8,7 @@
  * The text is the same plain text as G.O.A.T.'s Copy button, so the box and the
  * G.O.A.T. card match. Pure, no I/O, no AI call.
  */
-import { classifyDoc, isImagingReport, recommendationsFromFiles, type GoatFile, type GoatPerson } from "@/lib/goat-docs";
+import { classifyDoc, fileFromDoctor, isImagingReport, pmProviders, recommendationsFromFiles, unreadFilesFromDoctors, type GoatFile, type GoatPerson } from "@/lib/goat-docs";
 import { parseRegionQuery } from "@/lib/goat-regions";
 import { groupsInQuestion, type GoatTermGroup } from "@/lib/goat-terms";
 import type { RecBlock, RecFormatOptions } from "@/lib/goat-recs";
@@ -29,8 +29,18 @@ export type SpecialistRecsSuggestion =
 const nameKey = (n: string) =>
   (n ?? "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z]+/g, " ").replace(/\b(dr|md|do|dc|np|pa|phd)\b/g, " ").replace(/\s+/g, " ").trim();
 
-/** The report is a doctor's report, not an MRI / X-ray / CT (those have their own "Recommended clinical correlation" lines). */
-const isDoctorReport = (f: GoatFile) => classifyDoc(f) !== "referral" && !isImagingReport(f, []);
+/** The file name itself says MRI / X-ray / CT (the same name check that decides which scans are read first). */
+const IMAGING_FILE_NAME = /mri|x[\s_-]?rays?|\bxr\b|radiograph|\bct\b|cat[\s_-]?scan/i;
+
+/**
+ * The report is a doctor's report, not an MRI / X-ray / CT (those have their own
+ * "Recommended clinical correlation" lines). A PM report often lists the patient's
+ * earlier MRI studies ("Imaging: MRI L-SPINE – Jan 05, 2026"), so the report text
+ * alone doesn't make it an imaging report: only an imaging file name, or imaging
+ * content when the file isn't from this specialist, does.
+ */
+const isDoctorReport = (f: GoatFile, specialist: string) =>
+  classifyDoc(f) !== "referral" && !IMAGING_FILE_NAME.test(f.name) && (!isImagingReport(f, []) || (specialist ? fileFromDoctor(f, specialist) : false));
 
 export function specialistRecsSuggestion(input: {
   files: GoatFile[] | null | undefined;
@@ -42,7 +52,7 @@ export function specialistRecsSuggestion(input: {
 }): SpecialistRecsSuggestion {
   const specialist = (input.specialist ?? "").trim();
   const all = input.files ?? [];
-  const files = all.filter(isDoctorReport);
+  const files = all.filter((f) => isDoctorReport(f, specialist));
   const unread = all.filter((f) => f.status === "unread" || f.status === "needsOcr" || f.status === "reading").length;
   const unreadBit = unread ? ` ${unread} file${unread === 1 ? " isn't" : "s aren't"} read yet.` : "";
 
@@ -71,6 +81,10 @@ export function specialistRecsSuggestion(input: {
   // The reader's own note says it checked this doctor's report(s) but found no recommendation sentences.
   if (rec?.notes.some((n) => /no recommendation sentences/i.test(n))) {
     return { status: "no-recs", message: `No recommendations found in ${who}'s report.${unreadBit}` };
+  }
+  const unreadTheirs = unreadFilesFromDoctors(all, specialist ? [{ name: specialist }] : pmProviders(people));
+  if (unreadTheirs.length) {
+    return { status: "no-report", message: `${unreadTheirs[0].name} looks like ${who}'s report but isn't read yet. Use Read files, then check again.` };
   }
   return { status: "no-report", message: `No PM report found for ${who} in Patient Files.${unreadBit}` };
 }

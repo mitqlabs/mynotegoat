@@ -11,7 +11,7 @@
 
 import { appointmentLinesForAi } from "@/lib/goat-appointments";
 import { askGoat, plainText, type GoatAnswer, type GoatContext, type GoatResult, type GoatSection } from "@/lib/goat";
-import { classifyDoc, docDate, docUnits, isImagingReport, resolveWho, surnameOf, type DocUnit, type GoatDocType, type GoatFile } from "@/lib/goat-docs";
+import { classifyDoc, docDate, docUnits, fileFromDoctor, isImagingReport, resolveWho, type DocUnit, type GoatDocType, type GoatFile } from "@/lib/goat-docs";
 import { groupsInQuestion, makeMatcher, type TermMatcher } from "@/lib/goat-terms";
 import { regionsNamedIn, type BodyRegion } from "@/lib/goat-regions";
 
@@ -266,13 +266,13 @@ export function buildAiSources(ctx: GoatContext, question: string, budgetChars =
   const exactOnly = visitOnly || (result.answers.some((a) => ["appointments", "info", "treatmentPlan", "diagnosis", "details"].includes(a.section)) && intents.length === 0 && !asks.includes("summary"));
   const readFiles = (exactOnly ? [] : ctx.files ?? []).filter((f) => f.status === "read" && f.pages && f.pages.length);
   const unread = (ctx.files ?? []).filter((f) => f.status === "unread" || f.status === "needsOcr" || f.status === "reading").length;
-  const whoMatchers = who.people.map((p) => ({ name: p.name, m: makeMatcher([p.name, surnameOf(p.name)].filter((t) => t.length >= 3)) }));
+  const whoMatchers = who.people.map((p) => ({ name: p.name }));
   const specialty = makeMatcher(who.specialtyGroups.flatMap((g) => g.terms).filter((t) => t.length > 3));
   const hasWho = whoMatchers.length > 0 || who.specialtyGroups.length > 0;
   type FileInfo = { file: GoatFile; type: GoatDocType; whoNames: string[]; whoScore: number };
   let infos: FileInfo[] = readFiles.map((file) => {
     const text = (file.pages ?? []).join("\n");
-    const whoNames = whoMatchers.filter(({ m }) => m.test(text) || m.test(file.name)).map(({ name }) => name);
+    const whoNames = whoMatchers.filter(({ name }) => fileFromDoctor(file, name)).map(({ name }) => name);
     const whoScore = whoNames.length ? 2 : hasWho && specialty.terms.length && (specialty.test(text) || specialty.test(file.name)) ? 1 : 0;
     return { file, type: classifyDoc(file), whoNames, whoScore };
   });

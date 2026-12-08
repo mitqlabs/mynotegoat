@@ -4,7 +4,7 @@
  * recommendations, procedures / injections, medications, ROM and follow-up.
  * Cached per file id + text hash (see goat-facts-store.ts) so it runs once per file version.
  */
-import type { GoatFile } from "@/lib/goat-docs";
+import { providerNameCore, type GoatFile } from "@/lib/goat-docs";
 import { reportVisitDate, toMDY } from "@/lib/goat-referrals";
 import { levelsIn, regionOfLevel } from "@/lib/goat-regions";
 
@@ -105,7 +105,8 @@ const titleCase = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.to
 function doctorOf(name: string, text: string): string {
   const base = name.replace(/\.(pdf|docx?|txt|png|jpe?g)$/i, "");
   const fromName = /\bdr\.?\s+([a-z][a-z' .-]+?)\s*$/i.exec(base);
-  if (fromName) return `Dr. ${titleCase(fromName[1].trim())}`;
+  // "Dr. Haroutunian Report" → "Dr. Haroutunian" (shared name clean-up).
+  if (fromName && providerNameCore(fromName[1])) return `Dr. ${titleCase(providerNameCore(fromName[1]))}`;
   const head = text.slice(0, 2500);
   const provider = /\bprovider\s*:\s*(?:dr\.?\s+)?([A-Za-z][A-Za-z'.-]+(?:\s+[A-Za-z][A-Za-z'.-]+){1,3}?)(?=\s*,|\s+M\.?D\b|\s+D\.?O\b|\s*\||\s+\w+\s*:|\s*$)/im.exec(head);
   if (provider && !/^(visit|chart|office)$/i.test(provider[1])) return `Dr. ${titleCase(provider[1].trim())}`;
