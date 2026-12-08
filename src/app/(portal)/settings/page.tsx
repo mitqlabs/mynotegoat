@@ -27,6 +27,7 @@ import { SmsTemplateSettingsPanel } from "@/components/sms-template-settings-pan
 import { PatientFormsSettingsPanel } from "@/components/patient-forms-settings-panel";
 import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings-panel";
 import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
+import { SettingsSection } from "@/components/settings-section";
 import { SetupChecklist } from "@/components/setup-checklist";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
@@ -70,8 +71,8 @@ import { MergePatientsModal } from "@/components/merge-patients-modal";
 import type { DocumentTemplateScope } from "@/lib/document-templates";
 
 import { type SettingsSectionKey } from "@/lib/settings-catalog";
-import { computeSettingsSearch, showExtraSection, SETTINGS_TABS, SETTINGS_TAB_WRAPPERS, type SettingsTabId } from "@/lib/settings-search";
-import { settingsSectionIsOpen, settingsTabWrappers } from "@/lib/settings-collapse";
+import { computeSettingsSearch, settingsTabForSection, settingsTabFromParam, showExtraSection, SETTINGS_TABS, type SettingsTabId } from "@/lib/settings-search";
+import { settingsOpenPath, settingsSectionIsOpen, settingsTabWrappers } from "@/lib/settings-collapse";
 import { pushSettingsToCloud } from "@/lib/settings-push-cloud";
 import { useWorkspacePeople } from "@/hooks/use-workspace-people";
 import { appConfirm, appPrompt } from "@/components/app-dialog";
@@ -81,6 +82,10 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   office: false,
   contactCategories: false,
   schedule: false,
+  scheduleHours: true,
+  scheduleTypes: true,
+  scheduleStatuses: true,
+  scheduleRooms: true,
   dashboard: false,
   caseStatuses: false,
   patientPage: false,
@@ -108,21 +113,11 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   goatPage: false,
   themes: false,
   sidebar: false,
+  team: false,
+  modules: false,
+  marketing: false,
+  treatmentPlan: false,
 };
-
-/** Settings tabs. Each tab shows a subset of sections; wrappers listed
- *  so their children are reachable. "all" shows everything. */
-function isSettingsTabId(value: string | null): value is SettingsTabId {
-  return !!value && SETTINGS_TABS.some((tab) => tab.id === value);
-}
-function tabForSection(key: string | null): SettingsTabId | null {
-  if (!key) return null;
-  const resolved = key === "reports" ? "documents" : key;
-  const hit = SETTINGS_TABS.find((tab) => tab.id !== "all" && (tab.keys as string[]).includes(resolved) && !SETTINGS_TAB_WRAPPERS.has(resolved as SettingsSectionKey));
-  if (hit) return hit.id;
-  const wrapperTab: Record<string, SettingsTabId> = { officeSettings: "office", macros: "notes", templates: "notes", admin: "account" };
-  return wrapperTab[resolved] ?? null;
-}
 
 type BackupModuleId =
   | "officeSettings"
@@ -987,77 +982,6 @@ function buildLegacyStorageMappings(
   });
 
   return mappings;
-}
-
-type CollapsibleSectionProps = {
-  title: string;
-  description?: string;
-  isOpen: boolean;
-  onToggle: () => void;
-  actions?: ReactNode;
-  children: ReactNode;
-  /** When true, the section is skipped entirely (returns null). Used
-   *  by the Settings smart-search filter — a non-matching section is
-   *  hidden rather than rendered in a collapsed state. */
-  hidden?: boolean;
-  /** DOM id so other panels can scroll to this section. */
-  id?: string;
-};
-
-function CollapsibleSection({
-  title,
-  description,
-  isOpen,
-  onToggle,
-  actions,
-  children,
-  hidden,
-  id,
-}: CollapsibleSectionProps) {
-  if (hidden) return null;
-  return (
-    <section className="panel-card w-full min-w-0 max-w-full overflow-x-clip p-4" id={id}>
-      <div
-        className={`-mx-4 -mt-4 flex min-w-0 cursor-pointer flex-wrap items-start justify-between gap-3 px-4 pt-4 ${
-          isOpen ? "" : "-mb-4 pb-4"
-        }`}
-        onClick={onToggle}
-      >
-        <button
-          aria-expanded={isOpen}
-          className="group flex min-w-0 flex-1 items-start justify-between gap-3 text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
-          onClick={(event) => {
-            // The header row around this button also toggles; don't toggle twice.
-            event.stopPropagation();
-            onToggle();
-          }}
-          type="button"
-        >
-          <div>
-            <h3 className="text-xl font-semibold">{title}</h3>
-            {description && <p className="text-sm text-[var(--text-muted)]">{description}</p>}
-          </div>
-          <span
-            aria-hidden
-            className={`mt-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--line-soft)] text-sm transition-transform ${
-              isOpen ? "rotate-180" : ""
-            }`}
-          >
-            ⌄
-          </span>
-        </button>
-        {actions ? (
-          <div
-            className="min-w-0 max-w-full cursor-auto [&_.btn]:max-w-full [&_.btn]:whitespace-normal"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {actions}
-          </div>
-        ) : null}
-      </div>
-      {isOpen ? <div className="mt-3 w-full min-w-0 max-w-full">{children}</div> : null}
-    </section>
-  );
 }
 
 function ChangePasswordSection() {
@@ -2860,59 +2784,12 @@ export default function SettingsPage() {
       return next;
     }
     const section = new URLSearchParams(window.location.search).get("section");
-    // Legacy "reports" deep link now expands the merged Document
-    // Templates section (which contains the narrative-report panel as
-    // a sub-section). Keeps onboarding + setup-checklist + patient-
-    // file deep links working without every caller having to change.
-    const resolvedSection = section === "reports" ? "documents" : section;
-    if (resolvedSection && isSettingsSectionKey(resolvedSection)) {
-      next[resolvedSection] = true;
-      // Admin children — Office moved out of here and into the new
-      // Office Settings wrapper below, so it's no longer in this list.
-      if (
-        resolvedSection === "diagnostics" ||
-        resolvedSection === "backup" ||
-        resolvedSection === "recovery" ||
-        resolvedSection === "security" ||
-        resolvedSection === "subscription"
-      ) {
-        next.admin = true;
-      }
-      // New Office Settings wrapper hosts Office Information,
-      // Schedule, Reminders, Case Status Categories, Patient Page
-      // Sections. Deep links to any child also expand the wrapper.
-      if (
-        resolvedSection === "office" ||
-        resolvedSection === "schedule" ||
-        resolvedSection === "dashboard" ||
-        resolvedSection === "caseStatuses" ||
-        resolvedSection === "patientPage"
-      ) {
-        next.officeSettings = true;
-      }
-      // Same idea for the Templates wrapper. Contact Categories was
-      // just moved inside Templates too.
-      if (
-        resolvedSection === "contactCategories" ||
-        resolvedSection === "documents" ||
-        resolvedSection === "smsTemplates" ||
-        resolvedSection === "forms" ||
-        resolvedSection === "textReminders" ||
-        resolvedSection === "emailSettings" ||
-        resolvedSection === "attorneyUpdate"
-      ) {
-        next.templates = true;
-      }
-      // And the Macros wrapper (SOAP Macros, Billing Macros, Package
-      // Builder). Onboarding + setup-checklist deep-link into the
-      // children, so the parent has to expand to surface them.
-      if (
-        resolvedSection === "soapMacros" ||
-        resolvedSection === "billingMacros" ||
-        resolvedSection === "packageBuilder"
-      ) {
-        next.macros = true;
-      }
+    // Every section keeps its key when its title changes, so old ?section=
+    // links still open the right section (and the card around it).
+    if (section && isSettingsSectionKey(section)) {
+      settingsOpenPath(section).forEach((key) => {
+        next[key] = true;
+      });
     }
     return next;
   });
@@ -2950,9 +2827,9 @@ export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<SettingsTabId>(() => {
     if (typeof window === "undefined") return "office";
     const params = new URLSearchParams(window.location.search);
-    const fromTab = params.get("tab");
-    if (isSettingsTabId(fromTab)) return fromTab;
-    return tabForSection(params.get("section")) ?? "office";
+    const fromTab = settingsTabFromParam(params.get("tab"));
+    if (fromTab) return fromTab;
+    return settingsTabForSection(params.get("section")) ?? "office";
   });
   const selectTab = (tab: SettingsTabId) => {
     // Switching tabs starts that tab's wrapper groups open again.
@@ -3489,38 +3366,12 @@ export default function SettingsPage() {
         </nav>
       )}
 
-      {/* Contact Categories moved into the Templates wrapper below. */}
-
-      <CollapsibleSection
-        hidden={!showSection("themes")}
-        id="themes"
-        isOpen={sectionIsOpen("themes")}
-        onToggle={() => toggleSection("themes")}
-        title="Themes"
-      >
-        <ThemesSection canEditOffice={canEditSettings} />
-      </CollapsibleSection>
-
-      <CollapsibleSection
-        hidden={!showSection("sidebar")}
-        id="sidebar"
-        isOpen={sectionIsOpen("sidebar")}
-        onToggle={() => toggleSection("sidebar")}
-        title="Sidebar"
-      >
-        <SidebarOrderSection />
-      </CollapsibleSection>
-
-      {/* ── Office Settings group ───────────────────────────────────
-          Office Information, Schedule, Reminders, Case Status
-          Categories, and Patient Page Sections all configure the
-          office itself / how the app behaves day-to-day. Nesting them
-          under one "Office Settings" wrapper trims the top-level
-          Settings scroll. Office Information was previously inside
-          Admin — it now lives here at the top of the wrapper since
-          it's not really an admin-y tool. */}
-      <CollapsibleSection
-        description="Office information, schedule, reminders, case statuses, and patient page defaults."
+      {/* ── Office ───────────────────────────────────────────────────
+          Office Settings (Office Information, Case Statuses, Case
+          Page), Schedule (Office Hours, Appointment Types, Appointment
+          Statuses, Rooms), Reminders, Team Members, Roles & Permissions,
+          Marketing. */}
+      <SettingsSection
         hidden={!showSection("officeSettings")}
         isOpen={sectionIsOpen("officeSettings")}
         onToggle={() => toggleSection("officeSettings")}
@@ -3533,7 +3384,7 @@ export default function SettingsPage() {
           share a single 3-column row per user request. Change Account
           Password is collapsed by default; click its card to expand
           the verify form inline. */}
-      <CollapsibleSection
+      <SettingsSection
         actions={
           <button
             className="btn btn-secondary"
@@ -3715,497 +3566,7 @@ export default function SettingsPage() {
         {officeSettingsMessage && (
           <p className="mt-2 text-sm font-semibold text-[var(--text-muted)]">{officeSettingsMessage}</p>
         )}
-      </CollapsibleSection>
-
-      <CollapsibleSection
-        actions={
-          <button
-            className="btn btn-secondary"
-            onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetScheduleSettingsToDefaults(); }}
-            type="button"
-          >
-            Reset Schedule Defaults
-          </button>
-        }
-        description="Configure appointment statuses and office hours used by the Schedule page."
-        hidden={!showSection("schedule")}
-        isOpen={sectionIsOpen("schedule")}
-        onToggle={() => toggleSection("schedule")}
-        title="Schedule"
-      >
-        <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
-          <article className="rounded-xl border border-[var(--line-soft)] bg-white p-4">
-            <h4 className="text-lg font-semibold">Appointment Statuses</h4>
-            <p className="mt-1 text-sm text-[var(--text-muted)]">
-              These statuses are available when clicking a patient in Schedule.
-            </p>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {appointmentStatusOptions.map((status) => (
-                <span
-                  key={`appointment-status-${status}`}
-                  className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-1 text-sm font-semibold"
-                >
-                  {formatAppointmentStatusLabel(status)}
-                </span>
-              ))}
-            </div>
-
-            <div className="mt-4 space-y-3">
-              <label className="flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2">
-                <input
-                  checked={scheduleSettings.enforceOfficeHours}
-                  className="mt-1"
-                  onChange={(event) => setEnforceOfficeHours(event.target.checked)}
-                  type="checkbox"
-                />
-                <span>
-                  <span className="block text-sm font-semibold">Block appointments outside office hours</span>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    Prevent booking beyond configured open hours.
-                  </span>
-                </span>
-              </label>
-              <label className="flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2">
-                <input
-                  checked={scheduleSettings.allowOverride}
-                  className="mt-1"
-                  onChange={(event) => setAllowOverride(event.target.checked)}
-                  type="checkbox"
-                />
-                <span>
-                  <span className="block text-sm font-semibold">
-                    Allow override for outside-hours booking
-                  </span>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    Users can still schedule outside office hours when needed.
-                  </span>
-                </span>
-              </label>
-
-              <div className="grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-3 md:grid-cols-2">
-                <label className="grid gap-1">
-                  <span className="text-sm font-semibold">Allowed appointment interval</span>
-                  <select
-                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
-                    onChange={(event) => setAppointmentIntervalMin(Number(event.target.value))}
-                    value={scheduleSettings.appointmentIntervalMin}
-                  >
-                    {appointmentIntervalOptions.map((minutes) => (
-                      <option key={`appointment-interval-${minutes}`} value={minutes}>
-                        {minutes} minutes
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    Example: with 15 minutes selected, appointments can start at 8:00, 8:15, 8:30, and so on.
-                  </span>
-                </label>
-
-                <label className="grid gap-1">
-                  <span className="text-sm font-semibold">Max appointments per time slot</span>
-                  <NumberInput
-                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
-                    max={20}
-                    min={1}
-                    onChange={(n) =>
-                      setMaxAppointmentsPerSlot(Math.max(1, n))
-                    }
-                    fallback={1}
-                    value={scheduleSettings.maxAppointmentsPerSlot}
-                  />
-                  <span className="text-xs text-[var(--text-muted)]">
-                    Example: if set to 4, up to four appointments can share the same start time.
-                  </span>
-                </label>
-              </div>
-            </div>
-          </article>
-
-          <ScheduleOfficeHoursCard />
-        </div>
-
-        <article className="mt-4 rounded-xl border border-[var(--line-soft)] bg-white p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-lg font-semibold">Appointment Types</h4>
-              <p className="text-sm text-[var(--text-muted)]">
-                Create types used in Schedule when booking appointments.
-              </p>
-            </div>
-            <button
-              className="btn btn-secondary"
-              onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetAppointmentTypesToDefaults(); }}
-              type="button"
-            >
-              Reset Type Defaults
-            </button>
-          </div>
-
-          <div className="mb-3 grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3 sm:grid-cols-[1.6fr_90px_130px_130px_auto]">
-            <label className="grid gap-1">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                Add Appointment Type
-              </span>
-              <input
-                className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
-                onChange={(event) => setAppointmentTypeNameDraft(event.target.value)}
-                placeholder="Example: Personal Injury Office Visit"
-                value={appointmentTypeNameDraft}
-              />
-            </label>
-            <label className="grid gap-1">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                Color
-              </span>
-              <input
-                className="h-10 rounded-lg border border-[var(--line-soft)] bg-white p-1"
-                onChange={(event) => setAppointmentTypeColorDraft(event.target.value)}
-                type="color"
-                value={appointmentTypeColorDraft}
-              />
-            </label>
-            <label className="grid gap-1">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                Duration (Min)
-              </span>
-              <NumberInput
-                className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
-                min={5}
-                onChange={(n) => setAppointmentTypeDurationDraft(n)}
-                fallback={5}
-                value={appointmentTypeDurationDraft}
-              />
-            </label>
-            <label className="inline-flex items-center gap-2 self-end pb-2 text-sm font-semibold">
-              <input
-                checked={appointmentTypeDefaultDraft}
-                onChange={(event) => setAppointmentTypeDefaultDraft(event.target.checked)}
-                type="checkbox"
-              />
-              Default
-            </label>
-            <button
-              className="btn btn-primary self-end"
-              onClick={handleAddAppointmentType}
-              type="button"
-            >
-              Add Type
-            </button>
-          </div>
-
-          {appointmentTypeSuccess && (
-            <p className="mb-3 text-sm font-semibold text-emerald-700">{appointmentTypeSuccess}</p>
-          )}
-          {appointmentTypeError && (
-            <p className="mb-3 text-sm font-semibold text-[#b43b34]">{appointmentTypeError}</p>
-          )}
-
-          <label className="mb-3 grid gap-1 sm:max-w-[420px]">
-            <span className="text-sm font-semibold text-[var(--text-muted)]">Default Appointment Type</span>
-            <select
-              className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
-              onChange={(event) => setDefaultAppointmentType(event.target.value)}
-              value={defaultAppointmentTypeId}
-            >
-              {appointmentTypes.map((entry) => (
-                <option key={`default-type-${entry.id}`} value={entry.id}>
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="grid gap-2 sm:grid-cols-2">
-            {appointmentTypes.map((entry) => (
-              <div
-                key={`appointment-type-row-${entry.id}`}
-                className="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-2.5"
-              >
-                <div className="flex items-center gap-2">
-                  <input
-                    aria-label="Color"
-                    className="h-8 w-8 shrink-0 rounded-md border border-[var(--line-soft)] bg-white p-0.5"
-                    onChange={(event) => updateAppointmentType(entry.id, { color: event.target.value })}
-                    type="color"
-                    value={entry.color}
-                  />
-                  <input
-                    className="min-w-0 flex-1 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm font-semibold"
-                    onChange={(event) => updateAppointmentType(entry.id, { name: event.target.value })}
-                    value={entry.name}
-                  />
-                  <button
-                    className="shrink-0 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 disabled:opacity-40"
-                    disabled={appointmentTypes.length <= 1}
-                    onClick={async () => { if ((await appConfirm(`Remove appointment type "${entry.name}"?`))) removeAppointmentType(entry.id); }}
-                    type="button"
-                  >
-                    Remove
-                  </button>
-                </div>
-
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-                  <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-muted)]">
-                    Duration
-                    <NumberInput
-                      className="w-16 rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-1 text-center"
-                      min={5}
-                      onChange={(n) => updateAppointmentType(entry.id, { durationMin: n })}
-                      fallback={5}
-                      value={entry.durationMin}
-                    />
-                    min
-                  </label>
-                  <label className="inline-flex items-center gap-1.5 font-semibold">
-                    <input
-                      checked={entry.isDefault}
-                      onChange={() => setDefaultAppointmentType(entry.id)}
-                      type="radio"
-                    />
-                    Default
-                  </label>
-                  {(() => {
-                    const pi = entry.patientTypes.pi;
-                    const cash = entry.patientTypes.cash;
-                    const both = pi && cash;
-                    return (
-                      <span className="inline-flex items-center gap-2">
-                        <span className="font-semibold text-[var(--text-muted)]">Shows for:</span>
-                        <label className="inline-flex items-center gap-1">
-                          <input
-                            checked={pi}
-                            onChange={(event) => updateAppointmentType(entry.id, { patientTypes: { pi: event.target.checked, cash: event.target.checked ? cash : true } })}
-                            type="checkbox"
-                          />
-                          PI
-                        </label>
-                        <label className="inline-flex items-center gap-1">
-                          <input
-                            checked={cash}
-                            onChange={(event) => updateAppointmentType(entry.id, { patientTypes: { cash: event.target.checked, pi: event.target.checked ? pi : true } })}
-                            type="checkbox"
-                          />
-                          {NON_PI_LABEL}
-                        </label>
-                        <label className="inline-flex items-center gap-1">
-                          <input
-                            checked={both}
-                            onChange={(event) => updateAppointmentType(entry.id, { patientTypes: event.target.checked ? { pi: true, cash: true } : { pi: true, cash: false } })}
-                            type="checkbox"
-                          />
-                          Both
-                        </label>
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
-            ))}
-          </div>
-        </article>
-
-        <article className="mt-4 rounded-xl border border-[var(--line-soft)] bg-white p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-lg font-semibold">Room Settings</h4>
-              <p className="text-sm text-[var(--text-muted)]">
-                Create rooms for optional assignment during patient check-in.
-              </p>
-            </div>
-            <button
-              className="btn btn-secondary"
-              onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetRoomSettingsToDefaults(); }}
-              type="button"
-            >
-              Reset Rooms
-            </button>
-          </div>
-
-          <label className="mb-3 flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2">
-            <input
-              checked={scheduleRooms.enableRoomSelectionOnCheckIn}
-              className="mt-1"
-              onChange={(event) => setEnableRoomSelectionOnCheckIn(event.target.checked)}
-              type="checkbox"
-            />
-            <span>
-              <span className="block text-sm font-semibold">Prompt for room at check-in</span>
-              <span className="text-xs text-[var(--text-muted)]">
-                When enabled, checking in from Schedule can assign a room. If skipped, check-in still proceeds.
-              </span>
-            </span>
-          </label>
-
-          <div className="mb-3 grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3 sm:grid-cols-[1.6fr_110px_100px_auto]">
-            <label className="grid gap-1">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                Add Room
-              </span>
-              <input
-                className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
-                onChange={(event) => setRoomNameDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    handleAddRoom();
-                  }
-                }}
-                placeholder="Example: Room 1"
-                value={roomNameDraft}
-              />
-            </label>
-
-            <label className="grid gap-1">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                Color
-              </span>
-              <input
-                className="h-10 rounded-lg border border-[var(--line-soft)] bg-white p-1"
-                onChange={(event) => setRoomColorDraft(event.target.value)}
-                type="color"
-                value={roomColorDraft}
-              />
-            </label>
-
-            <div className="self-end pb-2">
-              <span
-                aria-hidden
-                className="inline-block h-5 w-5 rounded-full border border-[var(--line-soft)]"
-                style={{ backgroundColor: roomColorDraft }}
-              />
-            </div>
-
-            <button
-              className="btn btn-primary self-end"
-              onClick={handleAddRoom}
-              type="button"
-            >
-              Add Room
-            </button>
-          </div>
-
-          {roomError && <p className="mb-3 text-sm font-semibold text-[#b43b34]">{roomError}</p>}
-
-          <div className="overflow-x-auto">
-            <div className="min-w-[700px] space-y-2">
-              <div className="grid grid-cols-[40px_1.9fr_140px_110px_90px] items-center gap-2 border-b border-[var(--line-soft)] pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                <span />
-                <span>Room Name</span>
-                <span>Color</span>
-                <span>Active</span>
-                <span />
-              </div>
-
-              {rooms.map((room) => (
-                <div
-                  key={`room-row-${room.id}`}
-                  className="grid grid-cols-[40px_1.9fr_140px_110px_90px] items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] p-2"
-                >
-                  <span className="text-xl font-semibold text-[var(--brand-primary)]">≡</span>
-                  <input
-                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
-                    onChange={(event) => updateRoom(room.id, { name: event.target.value })}
-                    value={room.name}
-                  />
-                  <div className="flex items-center gap-2">
-                    <input
-                      className="h-10 w-14 rounded-lg border border-[var(--line-soft)] bg-white p-1"
-                      onChange={(event) => updateRoom(room.id, { color: event.target.value })}
-                      type="color"
-                      value={room.color}
-                    />
-                    <span
-                      aria-hidden
-                      className="inline-block h-4 w-4 rounded-full border border-[var(--line-soft)]"
-                      style={{ backgroundColor: room.color }}
-                    />
-                  </div>
-                  <label className="inline-flex items-center gap-2 text-sm font-semibold">
-                    <input
-                      checked={room.active}
-                      onChange={(event) => updateRoom(room.id, { active: event.target.checked })}
-                      type="checkbox"
-                    />
-                    Active
-                  </label>
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    onClick={async () => { if ((await appConfirm(`Remove room "${room.name}"?`))) removeRoom(room.id); }}
-                    type="button"
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-
-              {rooms.length === 0 && (
-                <p className="text-sm text-[var(--text-muted)]">No rooms configured yet.</p>
-              )}
-            </div>
-          </div>
-        </article>
-      </CollapsibleSection>
-
-      <CollapsibleSection
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              className="btn btn-secondary"
-              onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetPriorityRulesToDefaults(); }}
-              type="button"
-            >
-              Reset Priority Rules
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetDashboardWorkspaceSettingsToDefaults(); }}
-              type="button"
-            >
-              Reset Task / Follow Up Defaults
-            </button>
-          </div>
-        }
-        hidden={!showSection("dashboard")}
-        isOpen={sectionIsOpen("dashboard")}
-        onToggle={() => toggleSection("dashboard")}
-        title="Reminders"
-      >
-        <ReminderSettingsPanel
-          caseFlowEnabled={dashboardWorkspaceSettings.patientFollowUp.showOnDashboard}
-          caseStatusNames={caseStatuses.map((status) => status.name)}
-          followUp={dashboardWorkspaceSettings.patientFollowUp}
-          lienClearOptions={followUpLienClearStatusOptions}
-          lienLabel={lienLabel}
-          onCaseFlowEnabledChange={setFollowUpShowOnDashboard}
-          onIncludeLien={setFollowUpIncludeLienLop}
-          onIncludeMri={setFollowUpIncludeMriCt}
-          onIncludeNoUpdate={setIncludeNoUpdate}
-          onIncludePaymentStatus={setIncludeRbStatusCheck}
-          onIncludeSpecialist={setFollowUpIncludeSpecialist}
-          onIncludeXray={setFollowUpIncludeXray}
-          onLienClearStatuses={setFollowUpLienLopClearStatuses}
-          onMaxAlertItems={setMaxItems}
-          onMaxCaseFlowRows={setFollowUpMaxItems}
-          onMriAppearDays={setMriAppearDays}
-          onMriAppearMode={setMriAppearMode}
-          onMriClearStatuses={setFollowUpMriCtClearStatuses}
-          onMriNoScheduleWarningDays={setMriNoScheduleWarningDays}
-          onNoUpdateDays={setNoUpdateDaysThreshold}
-          onOpenOnlyChange={setTasksOpenOnly}
-          onPaymentStatusDays={setRbStatusCheckDaysThreshold}
-          onSpecialistAppearWhen={setSpecialistAppearWhen}
-          onSpecialistClearStatuses={setFollowUpSpecialistClearStatuses}
-          onSpecialistNoScheduleWarningDays={setSpecialistNoScheduleWarningDays}
-          onStaleDays={setFollowUpStaleDaysThreshold}
-          onToggleMriClearedBy={toggleMriCtClearedBy}
-          onToggleSpecialistClearedBy={toggleSpecialistClearedBy}
-          onToggleXrayClearedBy={toggleXrayClearedBy}
-          onXrayAppearAuto={setXrayAppearAuto}
-          onXrayClearStatuses={setFollowUpXrayClearStatuses}
-          openOnly={dashboardWorkspaceSettings.myTasks.openOnly}
-          priorityRules={priorityRules}
-        />
-      </CollapsibleSection>
+      </SettingsSection>
 
       {/* Quick Stats settings panel removed — the patient-page Quick
           Stats box was retired previously, so this UI had nothing left
@@ -4213,7 +3574,7 @@ export default function SettingsPage() {
           stay in place so existing user data isn't dropped if we ever
           want to re-introduce a similar feature. */}
 
-      <CollapsibleSection
+      <SettingsSection
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -4232,11 +3593,10 @@ export default function SettingsPage() {
             </button>
           </div>
         }
-        description="Create and maintain case status names and colors."
         hidden={!showSection("caseStatuses")}
         isOpen={sectionIsOpen("caseStatuses")}
         onToggle={() => toggleSection("caseStatuses")}
-        title="Case Status Categories"
+        title="Case Statuses"
       >
         <label className="mb-4 flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-white p-3">
           <input
@@ -4527,7 +3887,7 @@ export default function SettingsPage() {
         {/* Review options used to be editable here. They are now built in
             (Request / Requested / Received / Refrain, src/lib/review-status.ts)
             because custom labels let stored values drift. */}
-      </CollapsibleSection>
+      </SettingsSection>
 
       {/* ── Patient Page UI prefs ────────────────────────────────────
           Currently holds the "Default Open Sections" checkboxes. Each
@@ -4537,7 +3897,7 @@ export default function SettingsPage() {
           note). Sits at the top level intentionally so it's easy to
           find; the Quick Stats section that used to live nearby was
           retired previously, so net section count is unchanged. */}
-      <CollapsibleSection
+      <SettingsSection
         actions={
           <button
             className="btn btn-secondary"
@@ -4548,14 +3908,13 @@ export default function SettingsPage() {
             }}
             type="button"
           >
-            Reset Patient Page Defaults
+            Reset Case Page Defaults
           </button>
         }
-        description="Choose how each section appears on every patient page."
         hidden={!showSection("patientPage")}
         isOpen={sectionIsOpen("patientPage")}
         onToggle={() => toggleSection("patientPage")}
-        title="Patient Page Sections"
+        title="Case Page"
       >
         <div className="space-y-3">
           <p className="text-sm text-[var(--text-muted)]">
@@ -4591,11 +3950,554 @@ export default function SettingsPage() {
             ))}
           </div>
         </div>
-      </CollapsibleSection>
-
+      </SettingsSection>
         </div>
-      </CollapsibleSection>
+      </SettingsSection>
 
+      <SettingsSection
+        actions={
+          <button
+            className="btn btn-secondary"
+            onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetScheduleSettingsToDefaults(); }}
+            type="button"
+          >
+            Reset Schedule Defaults
+          </button>
+        }
+        hidden={!showSection("schedule")}
+        isOpen={sectionIsOpen("schedule")}
+        onToggle={() => toggleSection("schedule")}
+        title="Schedule"
+      >
+        <div className="space-y-3">
+      <SettingsSection
+        hidden={!showSection("scheduleHours")}
+        isOpen={sectionIsOpen("scheduleHours")}
+        onToggle={() => toggleSection("scheduleHours")}
+        title="Office Hours"
+      >
+          <ScheduleOfficeHoursCard />
+          <div className="mt-4">
+            <div className="mt-4 space-y-3">
+              <label className="flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2">
+                <input
+                  checked={scheduleSettings.enforceOfficeHours}
+                  className="mt-1"
+                  onChange={(event) => setEnforceOfficeHours(event.target.checked)}
+                  type="checkbox"
+                />
+                <span>
+                  <span className="block text-sm font-semibold">Block appointments outside office hours</span>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Prevent booking beyond configured open hours.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2">
+                <input
+                  checked={scheduleSettings.allowOverride}
+                  className="mt-1"
+                  onChange={(event) => setAllowOverride(event.target.checked)}
+                  type="checkbox"
+                />
+                <span>
+                  <span className="block text-sm font-semibold">
+                    Allow override for outside-hours booking
+                  </span>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Users can still schedule outside office hours when needed.
+                  </span>
+                </span>
+              </label>
+
+              <div className="grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-3 md:grid-cols-2">
+                <label className="grid gap-1">
+                  <span className="text-sm font-semibold">Allowed appointment interval</span>
+                  <select
+                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
+                    onChange={(event) => setAppointmentIntervalMin(Number(event.target.value))}
+                    value={scheduleSettings.appointmentIntervalMin}
+                  >
+                    {appointmentIntervalOptions.map((minutes) => (
+                      <option key={`appointment-interval-${minutes}`} value={minutes}>
+                        {minutes} minutes
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Example: with 15 minutes selected, appointments can start at 8:00, 8:15, 8:30, and so on.
+                  </span>
+                </label>
+
+                <label className="grid gap-1">
+                  <span className="text-sm font-semibold">Max appointments per time slot</span>
+                  <NumberInput
+                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
+                    max={20}
+                    min={1}
+                    onChange={(n) =>
+                      setMaxAppointmentsPerSlot(Math.max(1, n))
+                    }
+                    fallback={1}
+                    value={scheduleSettings.maxAppointmentsPerSlot}
+                  />
+                  <span className="text-xs text-[var(--text-muted)]">
+                    Example: if set to 4, up to four appointments can share the same start time.
+                  </span>
+                </label>
+              </div>
+            </div>
+          </div>
+      </SettingsSection>
+
+      <SettingsSection
+        actions={
+          <button
+            className="btn btn-secondary"
+            onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetAppointmentTypesToDefaults(); }}
+            type="button"
+          >
+            Reset Type Defaults
+          </button>
+        }
+        hidden={!showSection("scheduleTypes")}
+        isOpen={sectionIsOpen("scheduleTypes")}
+        onToggle={() => toggleSection("scheduleTypes")}
+        title="Appointment Types"
+      >
+
+          <div className="mb-3 grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3 sm:grid-cols-[1.6fr_90px_130px_130px_auto]">
+            <label className="grid gap-1">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Add Appointment Type
+              </span>
+              <input
+                className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
+                onChange={(event) => setAppointmentTypeNameDraft(event.target.value)}
+                placeholder="Example: Personal Injury Office Visit"
+                value={appointmentTypeNameDraft}
+              />
+            </label>
+            <label className="grid gap-1">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Color
+              </span>
+              <input
+                className="h-10 rounded-lg border border-[var(--line-soft)] bg-white p-1"
+                onChange={(event) => setAppointmentTypeColorDraft(event.target.value)}
+                type="color"
+                value={appointmentTypeColorDraft}
+              />
+            </label>
+            <label className="grid gap-1">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Duration (Min)
+              </span>
+              <NumberInput
+                className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
+                min={5}
+                onChange={(n) => setAppointmentTypeDurationDraft(n)}
+                fallback={5}
+                value={appointmentTypeDurationDraft}
+              />
+            </label>
+            <label className="inline-flex items-center gap-2 self-end pb-2 text-sm font-semibold">
+              <input
+                checked={appointmentTypeDefaultDraft}
+                onChange={(event) => setAppointmentTypeDefaultDraft(event.target.checked)}
+                type="checkbox"
+              />
+              Default
+            </label>
+            <button
+              className="btn btn-primary self-end"
+              onClick={handleAddAppointmentType}
+              type="button"
+            >
+              Add Type
+            </button>
+          </div>
+
+          {appointmentTypeSuccess && (
+            <p className="mb-3 text-sm font-semibold text-emerald-700">{appointmentTypeSuccess}</p>
+          )}
+          {appointmentTypeError && (
+            <p className="mb-3 text-sm font-semibold text-[#b43b34]">{appointmentTypeError}</p>
+          )}
+
+          <label className="mb-3 grid gap-1 sm:max-w-[420px]">
+            <span className="text-sm font-semibold text-[var(--text-muted)]">Default Appointment Type</span>
+            <select
+              className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+              onChange={(event) => setDefaultAppointmentType(event.target.value)}
+              value={defaultAppointmentTypeId}
+            >
+              {appointmentTypes.map((entry) => (
+                <option key={`default-type-${entry.id}`} value={entry.id}>
+                  {entry.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            {appointmentTypes.map((entry) => (
+              <div
+                key={`appointment-type-row-${entry.id}`}
+                className="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    aria-label="Color"
+                    className="h-8 w-8 shrink-0 rounded-md border border-[var(--line-soft)] bg-white p-0.5"
+                    onChange={(event) => updateAppointmentType(entry.id, { color: event.target.value })}
+                    type="color"
+                    value={entry.color}
+                  />
+                  <input
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm font-semibold"
+                    onChange={(event) => updateAppointmentType(entry.id, { name: event.target.value })}
+                    value={entry.name}
+                  />
+                  <button
+                    className="shrink-0 rounded-md border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700 disabled:opacity-40"
+                    disabled={appointmentTypes.length <= 1}
+                    onClick={async () => { if ((await appConfirm(`Remove appointment type "${entry.name}"?`))) removeAppointmentType(entry.id); }}
+                    type="button"
+                  >
+                    Remove
+                  </button>
+                </div>
+
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                  <label className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-muted)]">
+                    Duration
+                    <NumberInput
+                      className="w-16 rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-1 text-center"
+                      min={5}
+                      onChange={(n) => updateAppointmentType(entry.id, { durationMin: n })}
+                      fallback={5}
+                      value={entry.durationMin}
+                    />
+                    min
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 font-semibold">
+                    <input
+                      checked={entry.isDefault}
+                      onChange={() => setDefaultAppointmentType(entry.id)}
+                      type="radio"
+                    />
+                    Default
+                  </label>
+                  {(() => {
+                    const pi = entry.patientTypes.pi;
+                    const cash = entry.patientTypes.cash;
+                    const both = pi && cash;
+                    return (
+                      <span className="inline-flex items-center gap-2">
+                        <span className="font-semibold text-[var(--text-muted)]">Shows for:</span>
+                        <label className="inline-flex items-center gap-1">
+                          <input
+                            checked={pi}
+                            onChange={(event) => updateAppointmentType(entry.id, { patientTypes: { pi: event.target.checked, cash: event.target.checked ? cash : true } })}
+                            type="checkbox"
+                          />
+                          PI
+                        </label>
+                        <label className="inline-flex items-center gap-1">
+                          <input
+                            checked={cash}
+                            onChange={(event) => updateAppointmentType(entry.id, { patientTypes: { cash: event.target.checked, pi: event.target.checked ? pi : true } })}
+                            type="checkbox"
+                          />
+                          {NON_PI_LABEL}
+                        </label>
+                        <label className="inline-flex items-center gap-1">
+                          <input
+                            checked={both}
+                            onChange={(event) => updateAppointmentType(entry.id, { patientTypes: event.target.checked ? { pi: true, cash: true } : { pi: true, cash: false } })}
+                            type="checkbox"
+                          />
+                          Both
+                        </label>
+                      </span>
+                    );
+                  })()}
+                </div>
+              </div>
+            ))}
+          </div>
+      </SettingsSection>
+
+      <SettingsSection
+        hidden={!showSection("scheduleStatuses")}
+        isOpen={sectionIsOpen("scheduleStatuses")}
+        onToggle={() => toggleSection("scheduleStatuses")}
+        title="Appointment Statuses"
+      >
+            <div className="mt-3 flex flex-wrap gap-2">
+              {appointmentStatusOptions.map((status) => (
+                <span
+                  key={`appointment-status-${status}`}
+                  className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-1 text-sm font-semibold"
+                >
+                  {formatAppointmentStatusLabel(status)}
+                </span>
+              ))}
+            </div>
+      </SettingsSection>
+
+      <SettingsSection
+        actions={
+          <button
+            className="btn btn-secondary"
+            onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetRoomSettingsToDefaults(); }}
+            type="button"
+          >
+            Reset Rooms
+          </button>
+        }
+        hidden={!showSection("scheduleRooms")}
+        isOpen={sectionIsOpen("scheduleRooms")}
+        onToggle={() => toggleSection("scheduleRooms")}
+        title="Rooms"
+      >
+
+          <label className="mb-3 flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2">
+            <input
+              checked={scheduleRooms.enableRoomSelectionOnCheckIn}
+              className="mt-1"
+              onChange={(event) => setEnableRoomSelectionOnCheckIn(event.target.checked)}
+              type="checkbox"
+            />
+            <span>
+              <span className="block text-sm font-semibold">Prompt for room at check-in</span>
+              <span className="text-xs text-[var(--text-muted)]">
+                When enabled, checking in from Schedule can assign a room. If skipped, check-in still proceeds.
+              </span>
+            </span>
+          </label>
+
+          <div className="mb-3 grid gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3 sm:grid-cols-[1.6fr_110px_100px_auto]">
+            <label className="grid gap-1">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Add Room
+              </span>
+              <input
+                className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
+                onChange={(event) => setRoomNameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    handleAddRoom();
+                  }
+                }}
+                placeholder="Example: Room 1"
+                value={roomNameDraft}
+              />
+            </label>
+
+            <label className="grid gap-1">
+              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                Color
+              </span>
+              <input
+                className="h-10 rounded-lg border border-[var(--line-soft)] bg-white p-1"
+                onChange={(event) => setRoomColorDraft(event.target.value)}
+                type="color"
+                value={roomColorDraft}
+              />
+            </label>
+
+            <div className="self-end pb-2">
+              <span
+                aria-hidden
+                className="inline-block h-5 w-5 rounded-full border border-[var(--line-soft)]"
+                style={{ backgroundColor: roomColorDraft }}
+              />
+            </div>
+
+            <button
+              className="btn btn-primary self-end"
+              onClick={handleAddRoom}
+              type="button"
+            >
+              Add Room
+            </button>
+          </div>
+
+          {roomError && <p className="mb-3 text-sm font-semibold text-[#b43b34]">{roomError}</p>}
+
+          <div className="overflow-x-auto">
+            <div className="min-w-[700px] space-y-2">
+              <div className="grid grid-cols-[40px_1.9fr_140px_110px_90px] items-center gap-2 border-b border-[var(--line-soft)] pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                <span />
+                <span>Room Name</span>
+                <span>Color</span>
+                <span>Active</span>
+                <span />
+              </div>
+
+              {rooms.map((room) => (
+                <div
+                  key={`room-row-${room.id}`}
+                  className="grid grid-cols-[40px_1.9fr_140px_110px_90px] items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] p-2"
+                >
+                  <span className="text-xl font-semibold text-[var(--brand-primary)]">≡</span>
+                  <input
+                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2"
+                    onChange={(event) => updateRoom(room.id, { name: event.target.value })}
+                    value={room.name}
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      className="h-10 w-14 rounded-lg border border-[var(--line-soft)] bg-white p-1"
+                      onChange={(event) => updateRoom(room.id, { color: event.target.value })}
+                      type="color"
+                      value={room.color}
+                    />
+                    <span
+                      aria-hidden
+                      className="inline-block h-4 w-4 rounded-full border border-[var(--line-soft)]"
+                      style={{ backgroundColor: room.color }}
+                    />
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                    <input
+                      checked={room.active}
+                      onChange={(event) => updateRoom(room.id, { active: event.target.checked })}
+                      type="checkbox"
+                    />
+                    Active
+                  </label>
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    onClick={async () => { if ((await appConfirm(`Remove room "${room.name}"?`))) removeRoom(room.id); }}
+                    type="button"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+
+              {rooms.length === 0 && (
+                <p className="text-sm text-[var(--text-muted)]">No rooms configured yet.</p>
+              )}
+            </div>
+          </div>
+      </SettingsSection>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              className="btn btn-secondary"
+              onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetPriorityRulesToDefaults(); }}
+              type="button"
+            >
+              Reset Priority Rules
+            </button>
+            <button
+              className="btn btn-secondary"
+              onClick={async () => { if ((await appConfirm("Are you sure you want to reset to defaults? This will overwrite your current settings."))) resetDashboardWorkspaceSettingsToDefaults(); }}
+              type="button"
+            >
+              Reset Task / Follow Up Defaults
+            </button>
+          </div>
+        }
+        hidden={!showSection("dashboard")}
+        isOpen={sectionIsOpen("dashboard")}
+        onToggle={() => toggleSection("dashboard")}
+        title="Reminders"
+      >
+        <div className="space-y-3">
+        <ReminderSettingsPanel
+          caseFlowEnabled={dashboardWorkspaceSettings.patientFollowUp.showOnDashboard}
+          caseStatusNames={caseStatuses.map((status) => status.name)}
+          followUp={dashboardWorkspaceSettings.patientFollowUp}
+          lienClearOptions={followUpLienClearStatusOptions}
+          lienLabel={lienLabel}
+          onCaseFlowEnabledChange={setFollowUpShowOnDashboard}
+          onIncludeLien={setFollowUpIncludeLienLop}
+          onIncludeMri={setFollowUpIncludeMriCt}
+          onIncludeNoUpdate={setIncludeNoUpdate}
+          onIncludePaymentStatus={setIncludeRbStatusCheck}
+          onIncludeSpecialist={setFollowUpIncludeSpecialist}
+          onIncludeXray={setFollowUpIncludeXray}
+          onLienClearStatuses={setFollowUpLienLopClearStatuses}
+          onMaxAlertItems={setMaxItems}
+          onMaxCaseFlowRows={setFollowUpMaxItems}
+          onMriAppearDays={setMriAppearDays}
+          onMriAppearMode={setMriAppearMode}
+          onMriClearStatuses={setFollowUpMriCtClearStatuses}
+          onMriNoScheduleWarningDays={setMriNoScheduleWarningDays}
+          onNoUpdateDays={setNoUpdateDaysThreshold}
+          onOpenOnlyChange={setTasksOpenOnly}
+          onPaymentStatusDays={setRbStatusCheckDaysThreshold}
+          onSpecialistAppearWhen={setSpecialistAppearWhen}
+          onSpecialistClearStatuses={setFollowUpSpecialistClearStatuses}
+          onSpecialistNoScheduleWarningDays={setSpecialistNoScheduleWarningDays}
+          onStaleDays={setFollowUpStaleDaysThreshold}
+          onToggleMriClearedBy={toggleMriCtClearedBy}
+          onToggleSpecialistClearedBy={toggleSpecialistClearedBy}
+          onToggleXrayClearedBy={toggleXrayClearedBy}
+          onXrayAppearAuto={setXrayAppearAuto}
+          onXrayClearStatuses={setFollowUpXrayClearStatuses}
+          openOnly={dashboardWorkspaceSettings.myTasks.openOnly}
+          priorityRules={priorityRules}
+        />
+
+      <SettingsSection
+        hidden={!showSection("textReminders")}
+        isOpen={sectionIsOpen("textReminders")}
+        onToggle={() => toggleSection("textReminders")}
+        title="Text Reminders"
+      >
+        <TextRemindersSettingsPanel />
+      </SettingsSection>
+        </div>
+      </SettingsSection>
+
+      {showExtra("team") && <TeamSettingsSection isOpen={sectionIsOpen("team")} onToggle={() => toggleSection("team")} />}
+
+      <SettingsSection
+        hidden={!showSection("adminAccess")}
+        isOpen={sectionIsOpen("adminAccess")}
+        onToggle={() => toggleSection("adminAccess")}
+        title="Roles & Permissions"
+      >
+        <AdminAccessSection />
+      </SettingsSection>
+
+      {showExtra("marketing") && <MarketingVisitTypesSection isOpen={sectionIsOpen("marketing")} onToggle={() => toggleSection("marketing")} />}
+
+      <SettingsSection
+        hidden={!showSection("themes")}
+        id="themes"
+        isOpen={sectionIsOpen("themes")}
+        onToggle={() => toggleSection("themes")}
+        title="Themes"
+      >
+        <ThemesSection canEditOffice={canEditSettings} />
+      </SettingsSection>
+
+      <SettingsSection
+        hidden={!showSection("sidebar")}
+        id="sidebar"
+        isOpen={sectionIsOpen("sidebar")}
+        onToggle={() => toggleSection("sidebar")}
+        title="Sidebar"
+      >
+        <SidebarOrderSection />
+      </SettingsSection>
+
+      {/* ── Macros ───────────────────────────────────────────────────
+          SOAP, Treatment Plan, then Billing Macro Settings and Package
+          Builder (those two are not in the outline yet; kept here so
+          nothing disappears). Old ?section= links still land here. */}
       {/* ── Macros group ─────────────────────────────────────────────
           SOAP Macros, Billing Macros, and Package Builder are all
           configuration for the "things the doctor builds once and
@@ -4604,70 +4506,49 @@ export default function SettingsPage() {
           Templates did. Each child keeps its own state + deep link;
           existing onboarding bookmarks (?section=soapMacros etc.)
           still work. */}
-      <CollapsibleSection
-        description="SOAP macros, billing macros (treatments, diagnoses, bundles), and cash package builder."
+      <SettingsSection
         hidden={!showSection("macros")}
         isOpen={sectionIsOpen("macros")}
         onToggle={() => toggleSection("macros")}
         title="Macros"
       >
         <div className="space-y-3">
-      <CollapsibleSection
-        description="Configure Subjective, Objective, Assessment, and Plan macro templates."
+      <SettingsSection
         hidden={!showSection("soapMacros")}
         isOpen={sectionIsOpen("soapMacros")}
         onToggle={() => toggleSection("soapMacros")}
-        title="SOAP Macro Settings"
+        title="SOAP"
       >
         <MacroSettingsPanel />
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
-        description="Manage treatment macros, diagnosis codes, and one-click diagnosis bundles."
+      {showExtra("treatmentPlan") && <TreatmentPlanSettingsSection isOpen={sectionIsOpen("treatmentPlan")} onToggle={() => toggleSection("treatmentPlan")} />}
+
+      <SettingsSection
         hidden={!showSection("billingMacros")}
         isOpen={sectionIsOpen("billingMacros")}
         onToggle={() => toggleSection("billingMacros")}
         title="Billing Macro Settings"
       >
         <BillingMacroSettingsPanel />
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
-        description="Create office cash packages (visits, included CPTs, discounted price, and auto discount %)."
+      <SettingsSection
         hidden={!showSection("packageBuilder")}
         isOpen={sectionIsOpen("packageBuilder")}
         onToggle={() => toggleSection("packageBuilder")}
         title="Package Builder"
       >
         <PackageBuilderSettingsPanel />
-      </CollapsibleSection>
-
-      {showExtra("treatmentPlan") && <TreatmentPlanSettingsSection />}
+      </SettingsSection>
         </div>
-      </CollapsibleSection>
+      </SettingsSection>
 
-      {/* One G.O.A.T. page: board, chat, and G.O.A.T. Mail. Old ?section= links redirect there. */}
-      <CollapsibleSection
-        description="G.O.A.T. Page, G.O.A.T. chat, and G.O.A.T. Mail."
-        hidden={!showSection("goat") && !showSection("goatPage")}
-        isOpen={sectionIsOpen("goat") || sectionIsOpen("goatPage")}
-        onToggle={() => toggleGoatSection()}
-        title="G.O.A.T."
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--bg-soft)] p-3 text-sm">
-          <p className="min-w-0 flex-1">
-            One page for the G.O.A.T. Page board, the chat (answers, library, words, and note signatures), and G.O.A.T. Mail.
-          </p>
-          <Link
-            className="rounded-xl bg-[var(--brand-primary)] px-4 py-2 font-semibold hover:opacity-90"
-            href="/settings/goat"
-            style={{ color: "#fff" }}
-          >
-            Open G.O.A.T. settings →
-          </Link>
-        </div>
-      </CollapsibleSection>
-
+      {/* ── Templates ────────────────────────────────────────────────
+          Contacts, Document Templates, Narrative Templates, SMS/Text
+          Templates, Email Templates, Attorney Update Template, then
+          Forms (not in the outline yet; kept so nothing disappears).
+          Old ?section= links still land on the right section. */}
       {/* ── Templates group ──────────────────────────────────────────
           Document Templates, SMS / Text Templates, and Email Settings
           all share the same job: configure the merged output the app
@@ -4676,15 +4557,14 @@ export default function SettingsPage() {
           scroll. Each child keeps its own expanded state + deep
           link, so existing bookmarks (?section=documents, etc.) still
           work. */}
-      <CollapsibleSection
-        description="Contact categories, letters, referrals, imaging requests, narrative reports, SMS, and email."
+      <SettingsSection
         hidden={!showSection("templates")}
         isOpen={sectionIsOpen("templates")}
         onToggle={() => toggleSection("templates")}
         title="Templates"
       >
         <div className="space-y-3">
-      <CollapsibleSection
+      <SettingsSection
         actions={
           <button
             className="btn btn-secondary"
@@ -4694,11 +4574,10 @@ export default function SettingsPage() {
             Reset Category Defaults
           </button>
         }
-        description="Top-level categories are fixed (Attorney, Imaging Center, Specialist). Manage sub-categories under each one."
         hidden={!showSection("contactCategories")}
         isOpen={sectionIsOpen("contactCategories")}
         onToggle={() => toggleSection("contactCategories")}
-        title="Contact Categories"
+        title="Contacts"
       >
         <div className="space-y-3">
           {contactCategoryError && (
@@ -4797,44 +4676,30 @@ export default function SettingsPage() {
               backward compat but not rendered directly here. */}
           <div className="hidden">{contactCategories.length}</div>
         </div>
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
-        description="Letters, specialist referrals, imaging requests, and narrative reports — all the printable documents Note Goat can produce for a patient."
+      <SettingsSection
         hidden={!showSection("documents")}
         isOpen={sectionIsOpen("documents")}
         onToggle={() => toggleSection("documents")}
         title="Document Templates"
       >
-        <div className="space-y-6">
-          <section>
-            <div className="mb-2">
-              <h4 className="text-base font-semibold">Letters · Referrals · Imaging Requests</h4>
-              <p className="text-xs text-[var(--text-muted)]">
-                Short-form documents that merge patient and case data into printable PDFs.
-              </p>
-            </div>
-            <DocumentTemplateSettingsPanel
-              officeSettings={officeSettings}
-              preferredScope={preferredDocumentScope}
-            />
-          </section>
+        <DocumentTemplateSettingsPanel
+                      officeSettings={officeSettings}
+                      preferredScope={preferredDocumentScope}
+                    />
+      </SettingsSection>
 
-          <section className="border-t border-[var(--line-soft)] pt-5">
-            <div className="mb-2">
-              <h4 className="text-base font-semibold">Narrative Reports</h4>
-              <p className="text-xs text-[var(--text-muted)]">
-                Long-form custom reports that pull from patient demographics, encounters, imaging,
-                specialists, diagnoses, and optional runtime prompts.
-              </p>
-            </div>
-            <ReportTemplateSettingsPanel />
-          </section>
-        </div>
-      </CollapsibleSection>
+      <SettingsSection
+        hidden={!showSection("reports")}
+        isOpen={sectionIsOpen("reports")}
+        onToggle={() => toggleSection("reports")}
+        title="Narrative Templates"
+      >
+        <ReportTemplateSettingsPanel />
+      </SettingsSection>
 
-      <CollapsibleSection
-        description="Your saved text messages, the one place to add, edit or delete them. Pick one when you text a patient, or attach it to an Auto Text."
+      <SettingsSection
         hidden={!showSection("smsTemplates")}
         id="settings-sms-templates"
         isOpen={sectionIsOpen("smsTemplates")}
@@ -4842,29 +4707,9 @@ export default function SettingsPage() {
         title="SMS / Text Templates"
       >
         <SmsTemplateSettingsPanel />
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
-        description="Questionnaires you send a patient from their file (Send form). Built from your Objective macros, so answers drop straight into the note."
-        hidden={!showSection("forms")}
-        isOpen={sectionIsOpen("forms")}
-        onToggle={() => toggleSection("forms")}
-        title="Forms"
-      >
-        <PatientFormsSettingsPanel />
-      </CollapsibleSection>
-
-      <CollapsibleSection
-        description="Automatic day-before appointment texts, sent from your office Mac's Messages app."
-        hidden={!showSection("textReminders")}
-        isOpen={sectionIsOpen("textReminders")}
-        onToggle={() => toggleSection("textReminders")}
-        title="Text Reminders"
-      >
-        <TextRemindersSettingsPanel />
-      </CollapsibleSection>
-
-      <CollapsibleSection
+      <SettingsSection
         actions={
           <button
             className="btn btn-secondary"
@@ -4876,13 +4721,13 @@ export default function SettingsPage() {
             Reset Defaults
           </button>
         }
-        description="Customize the subject line and body message used when emailing files from My Files."
         hidden={!showSection("emailSettings")}
         isOpen={sectionIsOpen("emailSettings")}
         onToggle={() => toggleSection("emailSettings")}
-        title="Email Settings"
+        title="Email Templates"
       >
         <div className="grid gap-4">
+          <h4 className="text-base font-semibold">Patient File Email</h4>
           <div>
             <p className="text-xs font-semibold text-[var(--text-muted)]">Available Fields (click to copy)</p>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -4936,35 +4781,50 @@ export default function SettingsPage() {
             })}</p>
           </div>
         </div>
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
+      <SettingsSection
         hidden={!showSection("attorneyUpdate")}
         isOpen={sectionIsOpen("attorneyUpdate")}
         onToggle={() => toggleSection("attorneyUpdate")}
-        title="Attorney Update Email"
+        title="Attorney Update Template"
       >
         <AttorneyUpdateSettingsPanel />
-      </CollapsibleSection>
+      </SettingsSection>
 
-        </div>
-      </CollapsibleSection>
-
-      {showExtra("modules") && <ModuleVisibilitySection />}
-
-      {showExtra("team") && <TeamSettingsSection />}
-
-      <CollapsibleSection
-        description="What each role (Staff, Manager, Admin) can open, add, edit and delete — plus the delete password."
-        hidden={!showSection("adminAccess")}
-        isOpen={sectionIsOpen("adminAccess")}
-        onToggle={() => toggleSection("adminAccess")}
-        title="Roles & Permissions"
+      <SettingsSection
+        hidden={!showSection("forms")}
+        isOpen={sectionIsOpen("forms")}
+        onToggle={() => toggleSection("forms")}
+        title="Forms"
       >
-        <AdminAccessSection />
-      </CollapsibleSection>
+        <PatientFormsSettingsPanel />
+      </SettingsSection>
+        </div>
+      </SettingsSection>
 
-      {showExtra("marketing") && <MarketingVisitTypesSection />}
+      {/* One G.O.A.T. page: board, chat, and G.O.A.T. Mail. Old ?section= links redirect there. */}
+      <SettingsSection
+        hidden={!showSection("goat") && !showSection("goatPage")}
+        isOpen={sectionIsOpen("goat") || sectionIsOpen("goatPage")}
+        onToggle={() => toggleGoatSection()}
+        title="G.O.A.T."
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--bg-soft)] p-3 text-sm">
+          <p className="min-w-0 flex-1">
+            One page for the G.O.A.T. Page board, the chat (answers, library, words, and note signatures), and G.O.A.T. Mail.
+          </p>
+          <Link
+            className="rounded-xl bg-[var(--brand-primary)] px-4 py-2 font-semibold hover:opacity-90"
+            href="/settings/goat"
+            style={{ color: "#fff" }}
+          >
+            Open G.O.A.T. settings →
+          </Link>
+        </div>
+      </SettingsSection>
+
+      {showExtra("modules") && <ModuleVisibilitySection isOpen={sectionIsOpen("modules")} onToggle={() => toggleSection("modules")} />}
 
       {/* ── Admin group ──────────────────────────────────────────────
           Diagnostics, Backup & Restore, Data Recovery, Security
@@ -4976,8 +4836,7 @@ export default function SettingsPage() {
           expanded. Each child keeps its own expanded state + deep
           link so existing bookmarks and onboarding links still
           land in the right place. */}
-      <CollapsibleSection
-        description="Diagnostics, backups, data recovery, security, and subscription."
+      <SettingsSection
         hidden={!showSection("admin")}
         isOpen={sectionIsOpen("admin")}
         onToggle={() => toggleSection("admin")}
@@ -4987,18 +4846,16 @@ export default function SettingsPage() {
       {/* Office Information moved out of Admin and into the new
           Office Settings wrapper above. */}
 
-      <CollapsibleSection
+      <SettingsSection
         hidden={!showSection("diagnostics")}
         isOpen={sectionIsOpen("diagnostics")}
         onToggle={() => toggleSection("diagnostics")}
         title="Diagnostics"
-        description="Live view of your account, workspace, cloud row counts, and local storage — useful when data looks wrong."
       >
         <DiagnosticsSection />
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
-        description="Export selected settings/data into a backup file, then import into another office setup."
+      <SettingsSection
         hidden={!showSection("backup")}
         isOpen={sectionIsOpen("backup")}
         onToggle={() => toggleSection("backup")}
@@ -5120,14 +4977,13 @@ export default function SettingsPage() {
             )}
           </article>
         </div>
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
+      <SettingsSection
         hidden={!showSection("recovery")}
         isOpen={sectionIsOpen("recovery")}
         onToggle={() => toggleSection("recovery")}
         title="Data Recovery"
-        description="Recover lost data from cloud backup or local safety snapshot."
       >
         <div className="space-y-4">
           <article className="rounded-xl border border-amber-200 bg-amber-50 p-4">
@@ -5244,9 +5100,9 @@ export default function SettingsPage() {
             </div>
           )}
         </div>
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
+      <SettingsSection
         hidden={!showSection("security")}
         isOpen={sectionIsOpen("security")}
         onToggle={() => toggleSection("security")}
@@ -5259,19 +5115,19 @@ export default function SettingsPage() {
           <li>Run backup and restore tests before go-live.</li>
           <li>Switch to HIPAA cloud with BAA before storing real PHI.</li>
         </ul>
-      </CollapsibleSection>
+      </SettingsSection>
 
-      <CollapsibleSection
+      <SettingsSection
         hidden={!showSection("subscription")}
         isOpen={sectionIsOpen("subscription")}
         onToggle={() => toggleSection("subscription")}
         title="Subscription"
-        description="Manage your plan and billing details through Stripe."
       >
         <SubscriptionSection />
-      </CollapsibleSection>
+      </SettingsSection>
         </div>
-      </CollapsibleSection>
+      </SettingsSection>
+
 
       {/* (Change Password UI has been merged into Office / Account
           Settings above. The standalone section was removed 2026-04-17.) */}

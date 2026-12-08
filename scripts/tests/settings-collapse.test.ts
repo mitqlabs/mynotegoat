@@ -26,14 +26,15 @@ test("Office Settings on the Office tab starts open and closes on tap", () => {
   assert.equal(open(), true, "opens again on the next tap");
 });
 
-test("Templates on the Office tab closes on tap", () => {
+test("Templates on the Templates tab closes on tap", () => {
   const touched = new Set<SettingsSectionKey>(["templates"]);
-  assert.equal(settingsSectionIsOpen({ key: "templates", expanded: expanded({ templates: false }), touched, activeTab: "office", searchActive: false }), false);
+  assert.equal(settingsSectionIsOpen({ key: "templates", expanded: expanded({ templates: false }), touched, activeTab: "templates", searchActive: false }), false);
 });
 
-test("Schedule (nested) closes on tap on the Schedule tab", () => {
-  assert.equal(settingsSectionIsOpen({ key: "schedule", expanded: expanded({ schedule: true }), touched: new Set(), activeTab: "schedule", searchActive: false }), true);
-  assert.equal(settingsSectionIsOpen({ key: "schedule", expanded: expanded({ schedule: false }), touched: new Set(["schedule"]), activeTab: "schedule", searchActive: false }), false);
+test("Schedule and its Office Hours close on tap on the Office tab", () => {
+  assert.equal(settingsSectionIsOpen({ key: "schedule", expanded: expanded({ schedule: true }), touched: new Set(), activeTab: "office", searchActive: false }), true);
+  assert.equal(settingsSectionIsOpen({ key: "schedule", expanded: expanded({ schedule: false }), touched: new Set(["schedule"]), activeTab: "office", searchActive: false }), false);
+  assert.equal(settingsSectionIsOpen({ key: "scheduleHours", expanded: expanded({ scheduleHours: false }), touched: new Set(["scheduleHours"]), activeTab: "office", searchActive: false }), false);
 });
 
 test("Everything tab: wrappers start closed", () => {
@@ -45,9 +46,11 @@ test("Search opens matches until the user closes one", () => {
   assert.equal(settingsSectionIsOpen({ key: "schedule", expanded: expanded({ schedule: false }), touched: new Set(["schedule"]), activeTab: "all", searchActive: true }), false);
 });
 
-test("Switching to the Schedule tab reopens its Office Settings wrapper", () => {
-  assert.deepEqual(settingsTabWrappers("schedule"), ["officeSettings"]);
-  assert.deepEqual(settingsTabWrappers("office").sort(), ["officeSettings", "templates"]);
+test("Each tab reopens its own wrapper group when you switch to it", () => {
+  assert.deepEqual(settingsTabWrappers("office"), ["officeSettings"]);
+  assert.deepEqual(settingsTabWrappers("macros"), ["macros"]);
+  assert.deepEqual(settingsTabWrappers("templates"), ["templates"]);
+  assert.deepEqual(settingsTabWrappers("account"), ["admin"]);
   assert.deepEqual(settingsTabWrappers("all"), []);
 });
 

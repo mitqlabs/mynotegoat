@@ -185,7 +185,7 @@ export function SmsSendMenu({
               </p>
               {smsTemplates.length === 0 ? (
                 <p className="px-2 py-2 text-xs text-[var(--text-muted)]">
-                  No templates yet. Add some in Settings → SMS / Text Templates.
+                  No templates yet. Add some in Settings → Templates → SMS / Text Templates.
                 </p>
               ) : (
                 <ul className="max-h-72 overflow-y-auto">

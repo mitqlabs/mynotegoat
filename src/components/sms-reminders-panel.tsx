@@ -149,7 +149,7 @@ export function SmsRemindersPanel({
 
       {!template && (
         <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          No text templates yet. Add one in Settings → Templates → SMS Templates and it will be used
+          No text templates yet. Add one in Settings → Templates → SMS / Text Templates and it will be used
           here.
         </p>
       )}

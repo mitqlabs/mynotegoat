@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Office Settings → Schedule → Office Hours.
+ * Schedule → Office Hours (the section header is the title; this is its body).
  *
  * Office hours are kept per office location (locations[i].officeHours), which is
  * what the Schedule reads when a location is in view (or for the sole office).
@@ -41,10 +41,9 @@ export function ScheduleOfficeHoursCard() {
     }));
 
   return (
-    <article className="rounded-xl border border-[var(--line-soft)] bg-white p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-lg font-semibold">Office Hours</h4>
-        {locations.length > 1 && picked && (
+    <div>
+      {locations.length > 1 && picked && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <label className="inline-flex items-center gap-2 text-sm font-semibold">
             Location
             <select
@@ -59,9 +58,9 @@ export function ScheduleOfficeHoursCard() {
               ))}
             </select>
           </label>
-        )}
-      </div>
-      <div className="mt-3">
+        </div>
+      )}
+      <div className={locations.length > 1 && picked ? "mt-3" : undefined}>
         {picked ? (
           <OfficeHoursEditor
             hours={picked.officeHours ?? globalHours}
@@ -74,6 +73,6 @@ export function ScheduleOfficeHoursCard() {
           />
         )}
       </div>
-    </article>
+    </div>
   );
 }
