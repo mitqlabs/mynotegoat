@@ -57,7 +57,7 @@ const people = [{ name: "Dr. Jane Mockerton", specialty: "Pain Management", refe
 {
   const s = specialistRecsSuggestion({ files: [f("pm", "Specialist Report - DR. JANE MOCKERTON.pdf", null, "needsOcr")], specialist: "Dr. Jane Mockerton", people });
   assert.equal(s.status, "no-report");
-  assert.match(s.message, /1 file isn't read yet\./);
+  assert.match(s.message, /Specialist Report - DR\. JANE MOCKERTON\.pdf looks like Dr\. Jane Mockerton's report but isn't read yet/);
 }
 
 // Report read but no recommendations.

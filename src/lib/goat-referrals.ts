@@ -12,7 +12,7 @@
 import type { GoatContext, GoatSpecialist } from "@/lib/goat";
 import type { GoatFile, GoatPerson } from "@/lib/goat-docs";
 import { groupsInQuestion } from "@/lib/goat-terms";
-import { isOrganizationName } from "@/lib/goat-docs";
+import { isOrganizationName, providerNameCore } from "@/lib/goat-docs";
 
 const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec";
 const DATE_SRC = `(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4}|(?:${MONTHS})[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4})`;
@@ -222,7 +222,10 @@ export interface ReferralFacts {
 /** Doctor named in a file name like "Specialist Report - DR. JANE DOE.pdf". */
 export const doctorFromFileName = (name: string) => {
   const m = /\bdr\.?\s+([a-z' -]+?)(?:\.\w+)?$/i.exec(name.replace(/\.(pdf|docx?|txt|png|jpe?g)$/i, ""));
-  return m ? `Dr. ${m[1].trim()}` : "";
+  if (!m) return "";
+  // "Dr. Haroutunian Report" → "Dr. Haroutunian" (shared name clean-up).
+  const core = providerNameCore(m[1]);
+  return core ? `Dr. ${core}` : "";
 };
 
 const isoMdy = (d: string) => {
