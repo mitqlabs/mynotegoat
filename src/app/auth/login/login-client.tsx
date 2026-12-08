@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { resolveAuthAccessState } from "@/lib/auth-access";
-import { startDemoSession } from "@/lib/demo-client";
+import { DemoPasscodeDialog } from "@/components/demo-passcode-box";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 type LoginClientProps = {
@@ -24,6 +24,7 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
   const [error, setError] = useState<string>("");
   const [loading, setLoading] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
+  const [showDemoPasscode, setShowDemoPasscode] = useState(false);
 
   const supabaseMissing = useMemo(() => !getSupabaseBrowserClient(), []);
 
@@ -241,18 +242,9 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
           type="button"
           disabled={loading || supabaseMissing}
           onClick={() => {
-            void (async () => {
-              setError("");
-              setMessage("");
-              setLoading(true);
-              const result = await startDemoSession();
-              setLoading(false);
-              if (!result.ok) {
-                setError(result.error);
-                return;
-              }
-              router.replace("/");
-            })();
+            setError("");
+            setMessage("");
+            setShowDemoPasscode(true);
           }}
           className="w-full rounded-[14px] border border-[var(--line-strong)] bg-white px-5 py-3 text-base font-semibold text-[var(--text-main)] disabled:opacity-50"
         >
@@ -303,6 +295,7 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
           </div>
         </div>
       )}
+      {showDemoPasscode ? <DemoPasscodeDialog onCancel={() => setShowDemoPasscode(false)} /> : null}
     </div>
   );
 }
