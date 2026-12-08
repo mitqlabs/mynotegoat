@@ -1,5 +1,5 @@
 import type { SettingsSectionKey } from "./settings-catalog";
-import { SETTINGS_TAB_WRAPPERS, SETTINGS_TABS, type SettingsTabId } from "./settings-search";
+import { SETTINGS_TAB_WRAPPERS, SETTINGS_TABS, settingsParentOf, type SettingsTabId } from "./settings-search";
 
 /**
  * Settings sections that fold open and closed from their header.
@@ -36,4 +36,15 @@ export function settingsTabWrappers(tab: SettingsTabId): SettingsSectionKey[] {
   const def = SETTINGS_TABS.find((t) => t.id === tab);
   if (!def) return [];
   return def.keys.filter((key) => SETTINGS_TAB_WRAPPERS.has(key));
+}
+
+/** A section plus every section it sits inside (Rooms -> Schedule), so a deep link opens the whole path. */
+export function settingsOpenPath(key: SettingsSectionKey): SettingsSectionKey[] {
+  const path: SettingsSectionKey[] = [key];
+  let parent = settingsParentOf(key);
+  while (parent && !path.includes(parent)) {
+    path.push(parent);
+    parent = settingsParentOf(parent);
+  }
+  return path;
 }

@@ -18,7 +18,7 @@ const DEFAULT_SUBCATEGORIES: ContactSubCategoryMap = {
   Specialist: ["Pain Management", "Orthopedic", "Neurologist", "Mental Health"],
   "Acute Care": ["Hospital", "Emergency Room", "Urgent Care"],
   // The carrier an agent works for. Seeded with the common ones; the
-  // office adds their own in Settings → Templates → Contact Categories.
+  // office adds their own in Settings → Templates → Contacts.
   "Insurance Agent": [
     "State Farm",
     "Allstate",

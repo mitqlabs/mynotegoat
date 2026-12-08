@@ -538,7 +538,7 @@ function TemplatesStep({ onContinue }: { onContinue: () => void }) {
             href: "/settings?section=documents",
           },
           {
-            title: "SMS / Text templates",
+            title: "SMS / Text Templates",
             desc: "Birthday, reminder, follow-up texts sent via Messages.app.",
             href: "/settings?section=smsTemplates",
           },

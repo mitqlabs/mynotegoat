@@ -1,5 +1,6 @@
 "use client";
 
+import { SettingsSection } from "@/components/settings-section";
 import { persistMemberMainLocation, persistMemberPermissions } from "@/lib/member-permissions-save";
 import { logActivity } from "@/lib/activity-log";
 
@@ -60,7 +61,7 @@ function applyMemberOrder(list: Member[], order: string[]): Member[] {
   });
 }
 
-export function TeamSettingsSection() {
+export function TeamSettingsSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
   // Owner's module visibility — a feature the office has turned off can't be
   // granted to anyone, so those rows show "Off" instead of an access picker.
   const { officeSettings, updateOfficeSettings } = useOfficeSettings();
@@ -68,7 +69,6 @@ export function TeamSettingsSection() {
   // the "Admin (You)" card. An office-admin member can still manage the
   // roster, but must not be shown as the account holder.
   const { isOwner } = useWorkspaceAccess();
-  const [open, setOpen] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -156,8 +156,8 @@ export function TeamSettingsSection() {
   }, []);
 
   useEffect(() => {
-    if (open) void loadMembers();
-  }, [open, loadMembers]);
+    if (isOpen) void loadMembers();
+  }, [isOpen, loadMembers]);
 
   const authHeader = async (): Promise<Record<string, string> | null> => {
     const supabase = getSupabaseBrowserClient();
@@ -413,465 +413,446 @@ export function TeamSettingsSection() {
   };
 
   return (
-    <section className="panel-card p-4">
-      <button
-        aria-expanded={open}
-        className="group flex w-full items-start justify-between gap-3 text-left"
-        onClick={() => setOpen((v) => !v)}
-        type="button"
-      >
-        <div>
-          <h3 className="text-xl font-semibold">Team Members</h3>
-          <p className="text-sm text-[var(--text-muted)]">
-            Add staff logins (front desk, office manager…) and choose what each can access.
-          </p>
-        </div>
-        <span
-          aria-hidden
-          className={`mt-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--line-soft)] text-sm transition-transform ${
-            open ? "rotate-180" : ""
-          }`}
-        >
-          ⌄
-        </span>
-      </button>
+    <SettingsSection
+      isOpen={isOpen}
+      onToggle={onToggle}
+      title="Team Members"
+    >
+      <div className="space-y-3">
+        {notReady && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            Team features need a one-time database setup. Run{" "}
+            <code>supabase/team_members_and_audit.sql</code> in your Supabase SQL editor, then
+            reload.
+          </div>
+        )}
+        {error && !notReady && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </div>
+        )}
 
-      {open && (
-        <div className="mt-3 space-y-3">
-          {notReady && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              Team features need a one-time database setup. Run{" "}
-              <code>supabase/team_members_and_audit.sql</code> in your Supabase SQL editor, then
-              reload.
-            </div>
-          )}
-          {error && !notReady && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
-            </div>
-          )}
-
-          {loading ? (
-            <p className="text-sm text-[var(--text-muted)]">Loading…</p>
-          ) : (
-            <div className="gap-3 sm:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid">
-              {/* The office owner is always the first card. No Remove, and only the owner can change it. */}
-              <div className="rounded-xl border border-[color-mix(in_srgb,var(--brand-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--brand-primary)_6%,transparent)] p-2.5" data-team-owner>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-sm font-semibold">
-                      {doctorName || "Owner"}
-                      <span className="rounded-full bg-[var(--brand-primary)] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        Owner
-                      </span>
-                      {isOwner ? <span className="text-[10px] font-semibold text-[var(--text-muted)]">You</span> : null}
-                    </p>
-                    {isOwner && currentUser.email ? <p className="text-xs text-[var(--text-muted)]">{currentUser.email}</p> : null}
-                  </div>
-                  {isOwner ? (
-                    <label className="flex shrink-0 items-center gap-1.5" title="Schedule patients under yourself">
-                      <span className="text-[10px] font-semibold text-[var(--text-muted)]">Doctor</span>
-                      <ToggleSwitch
-                        checked={isDoctor(currentUser.id)}
-                        onChange={(on) => setDoctor(currentUser.id, doctorName || currentUser.email || "Owner", on)}
-                        ariaLabel="Owner is a doctor"
-                      />
-                    </label>
-                  ) : null}
+        {loading ? (
+          <p className="text-sm text-[var(--text-muted)]">Loading…</p>
+        ) : (
+          <div className="gap-3 sm:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid">
+            {/* The office owner is always the first card. No Remove, and only the owner can change it. */}
+            <div className="rounded-xl border border-[color-mix(in_srgb,var(--brand-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--brand-primary)_6%,transparent)] p-2.5" data-team-owner>
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-sm font-semibold">
+                    {doctorName || "Owner"}
+                    <span className="rounded-full bg-[var(--brand-primary)] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      Owner
+                    </span>
+                    {isOwner ? <span className="text-[10px] font-semibold text-[var(--text-muted)]">You</span> : null}
+                  </p>
+                  {isOwner && currentUser.email ? <p className="text-xs text-[var(--text-muted)]">{currentUser.email}</p> : null}
                 </div>
+                {isOwner ? (
+                  <label className="flex shrink-0 items-center gap-1.5" title="Schedule patients under yourself">
+                    <span className="text-[10px] font-semibold text-[var(--text-muted)]">Doctor</span>
+                    <ToggleSwitch
+                      checked={isDoctor(currentUser.id)}
+                      onChange={(on) => setDoctor(currentUser.id, doctorName || currentUser.email || "Owner", on)}
+                      ariaLabel="Owner is a doctor"
+                    />
+                  </label>
+                ) : null}
               </div>
-              {members.map((member) => (
-                <div
-                  key={member.member_user_id}
-                  className={`rounded-xl border p-2.5 transition-colors ${
-                    draggingId === member.member_user_id
-                      ? "border-[var(--brand-primary)] opacity-60"
-                      : member.permissions.disabled
-                        ? "border-[var(--line-soft)] bg-[var(--bg-soft)] opacity-75"
-                        : "border-[var(--line-soft)] bg-white"
-                  }`}
-                  draggable={editingId !== member.member_user_id}
-                  onDragStart={(e) => {
-                    setDraggingId(member.member_user_id);
-                    e.dataTransfer.effectAllowed = "move";
-                  }}
-                  onDragOver={(e) => {
-                    if (draggingId && draggingId !== member.member_user_id) e.preventDefault();
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (draggingId) reorderMembers(draggingId, member.member_user_id);
-                    setDraggingId(null);
-                  }}
-                  onDragEnd={() => setDraggingId(null)}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        className="cursor-grab select-none text-[var(--text-muted)] active:cursor-grabbing"
-                        title="Drag to reorder"
-                        aria-hidden
-                      >
-                        ⠿
-                      </span>
-                      <div className="min-w-0">
-                      {editingId === member.member_user_id ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <input
-                            autoFocus
-                            className="w-24 rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-sm"
-                            onChange={(e) => setEditFirst(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") void saveMemberIdentity(member);
-                              else if (e.key === "Escape") setEditingId(null);
-                            }}
-                            placeholder="First"
-                            value={editFirst}
-                          />
-                          <input
-                            className="w-24 rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-sm"
-                            onChange={(e) => setEditLast(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") void saveMemberIdentity(member);
-                              else if (e.key === "Escape") setEditingId(null);
-                            }}
-                            placeholder="Last"
-                            value={editLast}
-                          />
-                          <input
-                            className="w-28 rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-sm"
-                            onChange={(e) => setEditRole(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") void saveMemberIdentity(member);
-                              else if (e.key === "Escape") setEditingId(null);
-                            }}
-                            placeholder="Role"
-                            value={editRole}
-                          />
-                          <button
-                            className="rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-xs font-semibold text-[var(--brand-primary)]"
-                            onClick={() => void saveMemberIdentity(member)}
-                            type="button"
-                          >
-                            Save
-                          </button>
-                          <button
-                            className="rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-xs font-semibold text-[var(--text-muted)]"
-                            onClick={() => setEditingId(null)}
-                            type="button"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <p className="flex items-center gap-1.5 text-sm font-semibold">
-                          {isDoctor(member.member_user_id) && !/^dr\.?\s/i.test(member.label)
-                            ? `Dr. ${member.label}`
-                            : member.label}
-                          {member.permissions.disabled && (
-                            <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
-                              OFF · no login
-                            </span>
-                          )}
-                          {memberRole(member) !== "admin" && memberOverrideSummary(member.permissions).length > 0 && (
-                            <span
-                              className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
-                              title={`Differs from the ${memberRole(member)} role: ${memberOverrideSummary(member.permissions).join(", ")}`}
-                            >
-                              Custom access
-                            </span>
-                          )}
-                          <button
-                            className="rounded-md border border-[var(--line-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-                            onClick={() => beginEditMember(member)}
-                            title="Edit name & role"
-                            type="button"
-                          >
-                            Edit
-                          </button>
-                        </p>
-                      )}
-                      <p className="text-xs text-[var(--text-muted)]">
-                        {member.permissions.role ? `${member.permissions.role} · ` : ""}
-                        {member.email}
-                      </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="flex items-center gap-1.5"
-                        title={
-                          member.permissions.disabled
-                            ? "Login blocked — flip on to let this person sign in"
-                            : "Active — flip off to block this person's login"
-                        }
-                      >
-                        <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-                          {member.permissions.disabled ? "Off" : "Active"}
-                        </span>
-                        <ToggleSwitch
-                          checked={!member.permissions.disabled}
-                          onChange={(on) => setMemberActive(member, on)}
-                          ariaLabel="Member active"
+            </div>
+            {members.map((member) => (
+              <div
+                key={member.member_user_id}
+                className={`rounded-xl border p-2.5 transition-colors ${
+                  draggingId === member.member_user_id
+                    ? "border-[var(--brand-primary)] opacity-60"
+                    : member.permissions.disabled
+                      ? "border-[var(--line-soft)] bg-[var(--bg-soft)] opacity-75"
+                      : "border-[var(--line-soft)] bg-white"
+                }`}
+                draggable={editingId !== member.member_user_id}
+                onDragStart={(e) => {
+                  setDraggingId(member.member_user_id);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onDragOver={(e) => {
+                  if (draggingId && draggingId !== member.member_user_id) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (draggingId) reorderMembers(draggingId, member.member_user_id);
+                  setDraggingId(null);
+                }}
+                onDragEnd={() => setDraggingId(null)}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="cursor-grab select-none text-[var(--text-muted)] active:cursor-grabbing"
+                      title="Drag to reorder"
+                      aria-hidden
+                    >
+                      ⠿
+                    </span>
+                    <div className="min-w-0">
+                    {editingId === member.member_user_id ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          autoFocus
+                          className="w-24 rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-sm"
+                          onChange={(e) => setEditFirst(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveMemberIdentity(member);
+                            else if (e.key === "Escape") setEditingId(null);
+                          }}
+                          placeholder="First"
+                          value={editFirst}
                         />
-                      </span>
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          setExpandedMembers((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(member.member_user_id)) next.delete(member.member_user_id);
-                            else next.add(member.member_user_id);
-                            return next;
-                          })
-                        }
-                        type="button"
-                      >
-                        {expandedMembers.has(member.member_user_id) ? "▾ Access" : "▸ Access"}
-                      </button>
-                      <button
-                        className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700"
-                        disabled={busy}
-                        onClick={() => removeMember(member)}
-                        type="button"
-                      >
-                        Remove
-                      </button>
+                        <input
+                          className="w-24 rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-sm"
+                          onChange={(e) => setEditLast(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveMemberIdentity(member);
+                            else if (e.key === "Escape") setEditingId(null);
+                          }}
+                          placeholder="Last"
+                          value={editLast}
+                        />
+                        <input
+                          className="w-28 rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-sm"
+                          onChange={(e) => setEditRole(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") void saveMemberIdentity(member);
+                            else if (e.key === "Escape") setEditingId(null);
+                          }}
+                          placeholder="Role"
+                          value={editRole}
+                        />
+                        <button
+                          className="rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-xs font-semibold text-[var(--brand-primary)]"
+                          onClick={() => void saveMemberIdentity(member)}
+                          type="button"
+                        >
+                          Save
+                        </button>
+                        <button
+                          className="rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-xs font-semibold text-[var(--text-muted)]"
+                          onClick={() => setEditingId(null)}
+                          type="button"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="flex items-center gap-1.5 text-sm font-semibold">
+                        {isDoctor(member.member_user_id) && !/^dr\.?\s/i.test(member.label)
+                          ? `Dr. ${member.label}`
+                          : member.label}
+                        {member.permissions.disabled && (
+                          <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">
+                            OFF · no login
+                          </span>
+                        )}
+                        {memberRole(member) !== "admin" && memberOverrideSummary(member.permissions).length > 0 && (
+                          <span
+                            className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800"
+                            title={`Differs from the ${memberRole(member)} role: ${memberOverrideSummary(member.permissions).join(", ")}`}
+                          >
+                            Custom access
+                          </span>
+                        )}
+                        <button
+                          className="rounded-md border border-[var(--line-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
+                          onClick={() => beginEditMember(member)}
+                          title="Edit name & role"
+                          type="button"
+                        >
+                          Edit
+                        </button>
+                      </p>
+                    )}
+                    <p className="text-xs text-[var(--text-muted)]">
+                      {member.permissions.role ? `${member.permissions.role} · ` : ""}
+                      {member.email}
+                    </p>
                     </div>
                   </div>
-                  {expandedMembers.has(member.member_user_id) && (
-                  <div className="mt-2 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="flex items-center gap-1.5"
+                      title={
+                        member.permissions.disabled
+                          ? "Login blocked — flip on to let this person sign in"
+                          : "Active — flip off to block this person's login"
+                      }
+                    >
+                      <span className="text-[10px] font-semibold text-[var(--text-muted)]">
+                        {member.permissions.disabled ? "Off" : "Active"}
+                      </span>
+                      <ToggleSwitch
+                        checked={!member.permissions.disabled}
+                        onChange={(on) => setMemberActive(member, on)}
+                        ariaLabel="Member active"
+                      />
+                    </span>
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() =>
+                        setExpandedMembers((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(member.member_user_id)) next.delete(member.member_user_id);
+                          else next.add(member.member_user_id);
+                          return next;
+                        })
+                      }
+                      type="button"
+                    >
+                      {expandedMembers.has(member.member_user_id) ? "▾ Access" : "▸ Access"}
+                    </button>
+                    <button
+                      className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700"
+                      disabled={busy}
+                      onClick={() => removeMember(member)}
+                      type="button"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                {expandedMembers.has(member.member_user_id) && (
+                <div className="mt-2 space-y-2">
+                  <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5">
+                    <span className="text-xs font-semibold">
+                      Doctor{" "}
+                      <span className="font-normal text-[var(--text-muted)]">
+                        — schedule patients under this person
+                      </span>
+                    </span>
+                    <ToggleSwitch
+                      checked={isDoctor(member.member_user_id)}
+                      onChange={(on) => setDoctor(member.member_user_id, member.label, on)}
+                      ariaLabel="Doctor"
+                    />
+                  </label>
+
+                  {officeSettings.multiLocation && (
                     <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5">
                       <span className="text-xs font-semibold">
-                        Doctor{" "}
+                        Main location{" "}
                         <span className="font-normal text-[var(--text-muted)]">
-                          — schedule patients under this person
-                        </span>
-                      </span>
-                      <ToggleSwitch
-                        checked={isDoctor(member.member_user_id)}
-                        onChange={(on) => setDoctor(member.member_user_id, member.label, on)}
-                        ariaLabel="Doctor"
-                      />
-                    </label>
-
-                    {officeSettings.multiLocation && (
-                      <label className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5">
-                        <span className="text-xs font-semibold">
-                          Main location{" "}
-                          <span className="font-normal text-[var(--text-muted)]">
-                            — their default view at login
-                          </span>
-                        </span>
-                        <select
-                          className="rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
-                          onChange={(e) => setMemberMainLocation(member, e.target.value)}
-                          value={member.permissions.mainLocationId ?? ""}
-                        >
-                          <option value="">All locations</option>
-                          {locations.map((loc) => (
-                            <option key={loc.id} value={loc.id}>
-                              {loc.nickname?.trim() || loc.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    )}
-
-                    <label className="flex items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--brand-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--brand-primary)_6%,transparent)] px-2 py-1.5">
-                      <span className="text-xs font-semibold">
-                        Role{" "}
-                        <span className="font-normal text-[var(--text-muted)]">
-                          — Admin is everything; Manager and Staff follow Roles & Permissions
+                          — their default view at login
                         </span>
                       </span>
                       <select
-                        aria-label="Role"
-                        className="rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs disabled:opacity-60"
-                        disabled={!isOwner && (memberRole(member) === "admin")}
-                        onChange={(e) => setMemberRole(member, e.target.value as Exclude<RoleTier, "owner">)}
-                        value={memberRole(member)}
+                        className="rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
+                        onChange={(e) => setMemberMainLocation(member, e.target.value)}
+                        value={member.permissions.mainLocationId ?? ""}
                       >
-                        {(isOwner || memberRole(member) === "admin") && <option value="admin">Admin</option>}
-                        <option value="manager">Manager</option>
-                        <option value="staff">Staff</option>
+                        <option value="">All locations</option>
+                        {locations.map((loc) => (
+                          <option key={loc.id} value={loc.id}>
+                            {loc.nickname?.trim() || loc.name}
+                          </option>
+                        ))}
                       </select>
                     </label>
-                    {!isOwner && memberRole(member) === "admin" && (
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        Only the owner account can add or remove Admins.
+                  )}
+
+                  <label className="flex items-center justify-between gap-2 rounded-lg border border-[color-mix(in_srgb,var(--brand-primary)_35%,transparent)] bg-[color-mix(in_srgb,var(--brand-primary)_6%,transparent)] px-2 py-1.5">
+                    <span className="text-xs font-semibold">
+                      Role{" "}
+                      <span className="font-normal text-[var(--text-muted)]">
+                        — Admin is everything; Manager and Staff follow Roles & Permissions
+                      </span>
+                    </span>
+                    <select
+                      aria-label="Role"
+                      className="rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs disabled:opacity-60"
+                      disabled={!isOwner && (memberRole(member) === "admin")}
+                      onChange={(e) => setMemberRole(member, e.target.value as Exclude<RoleTier, "owner">)}
+                      value={memberRole(member)}
+                    >
+                      {(isOwner || memberRole(member) === "admin") && <option value="admin">Admin</option>}
+                      <option value="manager">Manager</option>
+                      <option value="staff">Staff</option>
+                    </select>
+                  </label>
+                  {!isOwner && memberRole(member) === "admin" && (
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Only the owner account can add or remove Admins.
+                    </p>
+                  )}
+                  {memberRole(member) === "admin" ? (
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Full owner-level access. Change the role to set specific permissions.
+                    </p>
+                  ) : (
+                    <>
+                      <p className="rounded-lg bg-[var(--bg-soft)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
+                        {memberRole(member) === "manager" ? "Managers" : "Staff"} get what the role allows — which
+                        pages they can open, what they can add, edit and delete — set once for everyone in{" "}
+                        <span className="font-semibold">Settings → Roles &amp; Permissions</span>. Anything changed
+                        for just this person is listed below.
                       </p>
-                    )}
-                    {memberRole(member) === "admin" ? (
-                      <p className="text-[11px] text-[var(--text-muted)]">
-                        Full owner-level access. Change the role to set specific permissions.
-                      </p>
-                    ) : (
-                      <>
-                        <p className="rounded-lg bg-[var(--bg-soft)] px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
-                          {memberRole(member) === "manager" ? "Managers" : "Staff"} get what the role allows — which
-                          pages they can open, what they can add, edit and delete — set once for everyone in{" "}
-                          <span className="font-semibold">Settings → Roles &amp; Permissions</span>. Anything changed
-                          for just this person is listed below.
-                        </p>
-                        {memberOverrideSummary(member.permissions).length > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5">
-                            <span className="text-[11px] text-amber-900">
-                              <span className="font-semibold">Differs from the {memberRole(member)} role:</span>{" "}
-                              {memberOverrideSummary(member.permissions).join(", ")}.
-                            </span>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => void resetMemberToRoleDefaults(member)}
-                              type="button"
-                            >
-                              Reset to role defaults
-                            </button>
-                          </div>
-                        )}
-                        <div>
-                          <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                            Patient-page sections — flip OFF to hide from this member
-                          </p>
-                          <div className="mt-1 grid gap-1">
-                            {MEMBER_LOCKABLE_SECTIONS.map(({ key, label }) => {
-                              const officeHidden =
-                                officeSectionModes[key as keyof typeof officeSectionModes] === "hide";
-                              const memberVisible = !(member.permissions.hiddenSections ?? []).includes(key);
-                              return (
-                                <div
-                                  key={key}
-                                  className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1"
-                                >
-                                  <span className={`text-xs ${officeHidden ? "text-[var(--text-muted)]" : ""}`}>
-                                    {label}
-                                  </span>
-                                  {officeHidden ? (
-                                    <span
-                                      className="rounded-md border border-[var(--line-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]"
-                                      title="Hidden for the whole office (Settings → Patient Page Sections)."
-                                    >
-                                      Off · office-wide
-                                    </span>
-                                  ) : (
-                                    <ToggleSwitch
-                                      checked={memberVisible}
-                                      onChange={(on) => setMemberSectionHidden(member, key, !on)}
-                                      title={memberVisible ? "Visible — flip off to hide" : "Hidden from this member"}
-                                      ariaLabel={`${label} visible`}
-                                    />
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
+                      {memberOverrideSummary(member.permissions).length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5">
+                          <span className="text-[11px] text-amber-900">
+                            <span className="font-semibold">Differs from the {memberRole(member)} role:</span>{" "}
+                            {memberOverrideSummary(member.permissions).join(", ")}.
+                          </span>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => void resetMemberToRoleDefaults(member)}
+                            type="button"
+                          >
+                            Reset to role defaults
+                          </button>
                         </div>
-                      </>
-                    )}
-                  </div>
+                      )}
+                      <div>
+                        <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                          Patient-page sections — flip OFF to hide from this member
+                        </p>
+                        <div className="mt-1 grid gap-1">
+                          {MEMBER_LOCKABLE_SECTIONS.map(({ key, label }) => {
+                            const officeHidden =
+                              officeSectionModes[key as keyof typeof officeSectionModes] === "hide";
+                            const memberVisible = !(member.permissions.hiddenSections ?? []).includes(key);
+                            return (
+                              <div
+                                key={key}
+                                className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1"
+                              >
+                                <span className={`text-xs ${officeHidden ? "text-[var(--text-muted)]" : ""}`}>
+                                  {label}
+                                </span>
+                                {officeHidden ? (
+                                  <span
+                                    className="rounded-md border border-[var(--line-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]"
+                                    title="Hidden for the whole office (Settings → Case Page)."
+                                  >
+                                    Off · office-wide
+                                  </span>
+                                ) : (
+                                  <ToggleSwitch
+                                    checked={memberVisible}
+                                    onChange={(on) => setMemberSectionHidden(member, key, !on)}
+                                    title={memberVisible ? "Visible — flip off to hide" : "Hidden from this member"}
+                                    ariaLabel={`${label} visible`}
+                                  />
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </>
                   )}
                 </div>
-              ))}
-            </div>
-          )}
+                )}
+              </div>
+            ))}
+          </div>
+        )}
 
-          {showAdd ? (
-            <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-[var(--text-muted)]">Staff email</span>
-                  <input
-                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="frontdesk@clinic.com"
-                    type="email"
-                    value={email}
-                  />
-                </label>
-                <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-[var(--text-muted)]">Temporary password</span>
-                  <input
-                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="min. 6 characters"
-                    value={password}
-                  />
-                </label>
-                <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3">
-                  <label className="grid gap-1">
-                    <span className="text-xs font-semibold text-[var(--text-muted)]">First name</span>
-                    <input
-                      className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
-                      onChange={(e) => setFirstName(e.target.value)}
-                      placeholder="Jane"
-                      value={firstName}
-                    />
-                  </label>
-                  <label className="grid gap-1">
-                    <span className="text-xs font-semibold text-[var(--text-muted)]">Last name</span>
-                    <input
-                      className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
-                      onChange={(e) => setLastName(e.target.value)}
-                      placeholder="Smith"
-                      value={lastName}
-                    />
-                  </label>
-                  <label className="grid gap-1">
-                    <span className="text-xs font-semibold text-[var(--text-muted)]">Role</span>
-                    <input
-                      className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
-                      onChange={(e) => setRole(e.target.value)}
-                      placeholder="e.g. Front Desk"
-                      value={role}
-                    />
-                  </label>
-                </div>
-              </div>
-              <label className="mt-3 grid gap-1">
-                <span className="text-xs font-semibold text-[var(--text-muted)]">Access role</span>
-                <select
+        {showAdd ? (
+          <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="grid gap-1">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">Staff email</span>
+                <input
                   className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
-                  onChange={(e) => setDraftRole(e.target.value as Exclude<RoleTier, "owner">)}
-                  value={draftRole}
-                >
-                  {isOwner && <option value="admin">Admin — everything</option>}
-                  <option value="manager">Manager — runs the office</option>
-                  <option value="staff">Staff — day-to-day</option>
-                </select>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  What each role can open, add, edit and delete is set in Settings → Roles & Permissions.
-                </span>
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="frontdesk@clinic.com"
+                  type="email"
+                  value={email}
+                />
               </label>
-              <div className="mt-3 flex items-center gap-2">
-                <button
-                  className="btn btn-primary disabled:opacity-40"
-                  disabled={busy || !firstName.trim() || !email.trim() || password.length < 6}
-                  onClick={addMember}
-                  type="button"
-                >
-                  {busy ? "Creating…" : "Create Member"}
-                </button>
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => setShowAdd(false)}
-                  type="button"
-                >
-                  Cancel
-                </button>
+              <label className="grid gap-1">
+                <span className="text-xs font-semibold text-[var(--text-muted)]">Temporary password</span>
+                <input
+                  className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="min. 6 characters"
+                  value={password}
+                />
+              </label>
+              <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3">
+                <label className="grid gap-1">
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">First name</span>
+                  <input
+                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
+                    onChange={(e) => setFirstName(e.target.value)}
+                    placeholder="Jane"
+                    value={firstName}
+                  />
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">Last name</span>
+                  <input
+                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
+                    onChange={(e) => setLastName(e.target.value)}
+                    placeholder="Smith"
+                    value={lastName}
+                  />
+                </label>
+                <label className="grid gap-1">
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">Role</span>
+                  <input
+                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
+                    onChange={(e) => setRole(e.target.value)}
+                    placeholder="e.g. Front Desk"
+                    value={role}
+                  />
+                </label>
               </div>
             </div>
-          ) : (
-            <button
-              className="btn btn-primary disabled:opacity-40"
-              disabled={notReady}
-              onClick={() => setShowAdd(true)}
-              type="button"
-            >
-              + Team Member
-            </button>
-          )}
-        </div>
-      )}
-    </section>
+            <label className="mt-3 grid gap-1">
+              <span className="text-xs font-semibold text-[var(--text-muted)]">Access role</span>
+              <select
+                className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
+                onChange={(e) => setDraftRole(e.target.value as Exclude<RoleTier, "owner">)}
+                value={draftRole}
+              >
+                {isOwner && <option value="admin">Admin — everything</option>}
+                <option value="manager">Manager — runs the office</option>
+                <option value="staff">Staff — day-to-day</option>
+              </select>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                What each role can open, add, edit and delete is set in Settings → Roles & Permissions.
+              </span>
+            </label>
+            <div className="mt-3 flex items-center gap-2">
+              <button
+                className="btn btn-primary disabled:opacity-40"
+                disabled={busy || !firstName.trim() || !email.trim() || password.length < 6}
+                onClick={addMember}
+                type="button"
+              >
+                {busy ? "Creating…" : "Create Member"}
+              </button>
+              <button
+                className="btn btn-secondary"
+                onClick={() => setShowAdd(false)}
+                type="button"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            className="btn btn-primary disabled:opacity-40"
+            disabled={notReady}
+            onClick={() => setShowAdd(true)}
+            type="button"
+          >
+            + Team Member
+          </button>
+        )}
+      </div>
+
+    </SettingsSection>
   );
 }

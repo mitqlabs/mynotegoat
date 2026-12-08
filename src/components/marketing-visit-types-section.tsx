@@ -1,5 +1,6 @@
 "use client";
 
+import { SettingsSection } from "@/components/settings-section";
 import { useEffect, useState } from "react";
 import { useMarketingSettings } from "@/hooks/use-marketing-settings";
 import { useMarketingReps } from "@/hooks/use-marketing-reps";
@@ -21,12 +22,11 @@ const BUCKET_OPTIONS: { value: MarketingCaseBucket; label: string }[] = [
   { value: "none", label: "Don’t count" },
 ];
 
-export function MarketingVisitTypesSection() {
+export function MarketingVisitTypesSection({ isOpen, onToggle }: { isOpen: boolean; onToggle: () => void }) {
   const { settings, setVisitTypes, setCaseBucket } = useMarketingSettings();
   const { caseStatuses } = useCaseStatuses();
   const { reps, addRep, renameRep, removeRep, moveRep } = useMarketingReps();
   const [repDraft, setRepDraft] = useState("");
-  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
@@ -68,176 +68,157 @@ export function MarketingVisitTypesSection() {
   };
 
   return (
-    <section className="panel-card p-4">
-      <button
-        aria-expanded={open}
-        className="group flex w-full items-start justify-between gap-3 text-left rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-primary)]"
-        onClick={() => setOpen((v) => !v)}
-        type="button"
-      >
-        <div>
-          <h3 className="text-xl font-semibold">Marketing</h3>
-          <p className="text-sm text-[var(--text-muted)]">
-            Customize the “Type of Contact” and “Our Rep” options used when logging marketing activity.
-          </p>
-        </div>
-        <span
-          aria-hidden
-          className={`mt-1 inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--line-soft)] text-sm transition-transform ${
-            open ? "rotate-180" : ""
-          }`}
-        >
-          ⌄
-        </span>
-      </button>
-
-      {open && (
-        <div className="mt-3 grid gap-6 lg:grid-cols-2">
-          <div className="lg:col-span-2">
-            <h4 className="text-sm font-semibold text-[var(--text-muted)]">Our Reps</h4>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-              The people who do marketing visits. These are the choices in the “Our Rep” dropdown;
-              the first one, Dr. Mike, is picked for you on a new entry. Edit a name to rename it
-              (Tab or Enter to save). Renaming or deleting a rep never changes entries already logged.
-            </p>
-            <div className="mt-2 flex flex-col gap-2">
-              {reps.map((rep, index) => (
-                <RepRow
-                  key={rep.id}
-                  value={rep.name}
-                  canUp={index > 0}
-                  canDown={index < reps.length - 1}
-                  onMove={(dir) => moveRep(rep.id, dir)}
-                  onRename={(next) => renameRep(rep.id, next)}
-                  onRemove={() => removeRep(rep.id)}
-                />
-              ))}
-              {reps.length === 0 && (
-                <span className="text-sm text-[var(--text-muted)]">No reps yet — add one below.</span>
-              )}
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <input
-                className="min-w-[200px] flex-1 rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
-                onChange={(e) => setRepDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addRep(repDraft);
-                    setRepDraft("");
-                  }
-                }}
-                placeholder="e.g. Dr. Rivera"
-                value={repDraft}
-              />
-              <button
-                className="btn btn-primary disabled:opacity-40"
-                disabled={!repDraft.trim()}
-                onClick={() => {
-                  addRep(repDraft);
-                  setRepDraft("");
-                }}
-                type="button"
-              >
-                Add Rep
-              </button>
-            </div>
-          </div>
-
-          <div>
-          <h4 className="text-sm font-semibold text-[var(--text-muted)]">Types of Contact</h4>
+    <SettingsSection
+      isOpen={isOpen}
+      onToggle={onToggle}
+      title="Marketing"
+    >
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="lg:col-span-2">
+          <h4 className="text-sm font-semibold text-[var(--text-muted)]">Our Reps</h4>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            Drag the handle to reorder; edit a name to rename it (Tab or Enter to save). These
-            are the options in the Marketing “Type of Contact” picker.
+            The people who do marketing visits. These are the choices in the “Our Rep” dropdown;
+            the first one, Dr. Mike, is picked for you on a new entry. Edit a name to rename it
+            (Tab or Enter to save). Renaming or deleting a rep never changes entries already logged.
           </p>
           <div className="mt-2 flex flex-col gap-2">
-            {types.map((type, index) => (
-              <VisitTypeRow
-                key={index}
-                value={type}
-                dragging={dragIndex === index}
-                onDragStart={() => setDragIndex(index)}
-                onDragEnd={() => setDragIndex(null)}
-                onDropRow={() => dropOnto(index)}
-                onRename={(next) => renameType(index, next)}
-                onRemove={() => removeType(index)}
+            {reps.map((rep, index) => (
+              <RepRow
+                key={rep.id}
+                value={rep.name}
+                canUp={index > 0}
+                canDown={index < reps.length - 1}
+                onMove={(dir) => moveRep(rep.id, dir)}
+                onRename={(next) => renameRep(rep.id, next)}
+                onRemove={() => removeRep(rep.id)}
               />
             ))}
-            {types.length === 0 && (
-              <span className="text-sm text-[var(--text-muted)]">No types yet — add one below.</span>
+            {reps.length === 0 && (
+              <span className="text-sm text-[var(--text-muted)]">No reps yet — add one below.</span>
             )}
           </div>
-
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <input
               className="min-w-[200px] flex-1 rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => setRepDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  addType();
+                  addRep(repDraft);
+                  setRepDraft("");
                 }
               }}
-              placeholder="e.g. Holiday Card, Sponsorship…"
-              value={draft}
+              placeholder="e.g. Dr. Rivera"
+              value={repDraft}
             />
             <button
               className="btn btn-primary disabled:opacity-40"
-              disabled={!draft.trim()}
-              onClick={addType}
+              disabled={!repDraft.trim()}
+              onClick={() => {
+                addRep(repDraft);
+                setRepDraft("");
+              }}
               type="button"
             >
-              Add Type
+              Add Rep
             </button>
-            <button
-              className="rounded-xl border border-[var(--line-soft)] bg-white px-4 py-2 text-sm font-semibold text-[var(--text-main)]"
-              onClick={() => setVisitTypes([...DEFAULT_MARKETING_VISIT_TYPES])}
-              type="button"
-            >
-              Reset to defaults
-            </button>
-          </div>
-          </div>
-
-          <div>
-          <h4 className="text-sm font-semibold text-[var(--text-muted)]">
-            Case Count
-          </h4>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">
-            For each case status, choose whether it counts toward a firm&apos;s{" "}
-            <strong>Active</strong> and <strong>Total</strong> case figures on the Marketing page.
-          </p>
-          <div className="mt-2 divide-y divide-[var(--line-soft)] rounded-xl border border-[var(--line-soft)]">
-            {caseStatuses.map((status) => {
-              const bucket = resolveCaseBucket(status.name, settings, caseStatuses);
-              return (
-                <div key={status.name} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <span className="flex items-center gap-2 text-sm">
-                    <span
-                      className="inline-block h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: status.color }}
-                    />
-                    {statusDisplayLabel(status)}
-                  </span>
-                  <select
-                    className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
-                    onChange={(e) => setCaseBucket(status.name, e.target.value as MarketingCaseBucket)}
-                    value={bucket}
-                  >
-                    {BUCKET_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              );
-            })}
-          </div>
           </div>
         </div>
-      )}
-    </section>
+
+        <div>
+        <h4 className="text-sm font-semibold text-[var(--text-muted)]">Types of Contact</h4>
+        <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+          Drag the handle to reorder; edit a name to rename it (Tab or Enter to save). These
+          are the options in the Marketing “Type of Contact” picker.
+        </p>
+        <div className="mt-2 flex flex-col gap-2">
+          {types.map((type, index) => (
+            <VisitTypeRow
+              key={index}
+              value={type}
+              dragging={dragIndex === index}
+              onDragStart={() => setDragIndex(index)}
+              onDragEnd={() => setDragIndex(null)}
+              onDropRow={() => dropOnto(index)}
+              onRename={(next) => renameType(index, next)}
+              onRemove={() => removeType(index)}
+            />
+          ))}
+          {types.length === 0 && (
+            <span className="text-sm text-[var(--text-muted)]">No types yet — add one below.</span>
+          )}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <input
+            className="min-w-[200px] flex-1 rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                addType();
+              }
+            }}
+            placeholder="e.g. Holiday Card, Sponsorship…"
+            value={draft}
+          />
+          <button
+            className="btn btn-primary disabled:opacity-40"
+            disabled={!draft.trim()}
+            onClick={addType}
+            type="button"
+          >
+            Add Type
+          </button>
+          <button
+            className="rounded-xl border border-[var(--line-soft)] bg-white px-4 py-2 text-sm font-semibold text-[var(--text-main)]"
+            onClick={() => setVisitTypes([...DEFAULT_MARKETING_VISIT_TYPES])}
+            type="button"
+          >
+            Reset to defaults
+          </button>
+        </div>
+        </div>
+
+        <div>
+        <h4 className="text-sm font-semibold text-[var(--text-muted)]">
+          Case Count
+        </h4>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
+          For each case status, choose whether it counts toward a firm&apos;s{" "}
+          <strong>Active</strong> and <strong>Total</strong> case figures on the Marketing page.
+        </p>
+        <div className="mt-2 divide-y divide-[var(--line-soft)] rounded-xl border border-[var(--line-soft)]">
+          {caseStatuses.map((status) => {
+            const bucket = resolveCaseBucket(status.name, settings, caseStatuses);
+            return (
+              <div key={status.name} className="flex items-center justify-between gap-3 px-3 py-2">
+                <span className="flex items-center gap-2 text-sm">
+                  <span
+                    className="inline-block h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: status.color }}
+                  />
+                  {statusDisplayLabel(status)}
+                </span>
+                <select
+                  className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
+                  onChange={(e) => setCaseBucket(status.name, e.target.value as MarketingCaseBucket)}
+                  value={bucket}
+                >
+                  {BUCKET_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+        </div>
+      </div>
+
+    </SettingsSection>
   );
 }
 

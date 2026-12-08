@@ -135,7 +135,7 @@ export const handbookChapters: HandbookChapter[] = [
       {
         heading: "Compliance column — turn it on and use it",
         steps: [
-          "Settings → Office tab → Case Status Categories → tick Compliance column. It is off by default.",
+          "Settings → Office tab → Case Statuses → tick Compliance column. It is off by default.",
           "Patient List now has a Compliance column right after Status, and a Compliance filter next to the Case Status filter.",
           "Click a patient's Compliance pill to pick a value from the menu — it works like the Case Status pill and saves right away. The choices start as New Patient, Yes, No, DNS ATM and Non-Compliant.",
           "Inside a patient's page, Compliance is a field next to Case Status, and shows as a Compliance pill in the top card once it is set.",
@@ -143,7 +143,7 @@ export const handbookChapters: HandbookChapter[] = [
         ],
         why: "Compliance tracks how well a patient is following the care plan, separate from Case Status. Turning the column off only hides it — nothing already entered is lost. Who can change a value follows the same rule as editing patients.",
         watchOut:
-          "No Compliance column? It has not been switched on yet. An admin turns it on in Settings → Office → Case Status Categories. To rename the choices, change their colors or add your own, see Compliance Categories in Where things live in Settings.",
+          "No Compliance column? It has not been switched on yet. An admin turns it on in Settings → Office → Case Statuses. To rename the choices, change their colors or add your own, see Compliance Categories in Where things live in Settings.",
       },
       {
         heading: "The office pill (offices with more than one location)",
@@ -548,7 +548,7 @@ export const handbookChaptersOffice: HandbookChapter[] = [
           "Type into the Min box to add a new preset; hover a preset and press × to remove it.",
         ],
         why: "Timers live in the cloud, so one started at the front desk shows on the back-room iPad within a couple of seconds.",
-        watchOut: "Rooms themselves aren't created here — an admin adds them in Settings → Office Settings → Schedule.",
+        watchOut: "Rooms themselves aren't created here — an admin adds them in Settings → Office tab → Schedule → Rooms.",
       },
       {
         heading: "Log a marketing visit",
@@ -716,9 +716,11 @@ export const handbookChaptersOffice: HandbookChapter[] = [
       {
         heading: "The map",
         steps: [
-          "Office Settings (Office tab) — office details and logo, the Case number format, the Patient-Delete Password, office hours, rooms, appointment statuses, case statuses and Lien/LOP wording, the Compliance column and Compliance Categories, Case Flow rules, which patient-page sections start open.",
-          "Macros — SOAP macros, billing macros (treatments, diagnosis codes, bundles), package builder.",
-          "Templates — Contact Categories, document/letter templates, report templates, SMS and email wording, and Forms (patient questionnaires).",
+          "Office Settings (Office tab) — office details and logo, the Case number format, the Patient-Delete Password, case statuses and Lien/LOP wording, the Compliance column and Compliance Categories, and Case Page (which sections start open on a case).",
+          "Schedule (Office tab) — Office Hours for each location, Appointment Types, Appointment Statuses and Rooms.",
+          "Reminders (Office tab) — Case Flow rules and Text Reminders.",
+          "Macros — SOAP, Treatment Plan, billing macros (treatments, diagnosis codes, bundles), package builder.",
+          "Templates — Contacts, Document Templates, Narrative Templates, SMS / Text Templates, Email Templates, the Attorney Update Template, and Forms (patient questionnaires).",
           "Features — switch off anything the office doesn't use; it disappears from the menu everywhere.",
           "Team Members (Office tab) — logins, roles, doctor flag, Main location, per-person patient-page sections.",
           "Roles & Permissions (Office tab, right after Team Members) — what Staff, Managers and Admins can open, add, edit and delete, which Statistics sections Managers see, the delete password.",
@@ -726,7 +728,7 @@ export const handbookChaptersOffice: HandbookChapter[] = [
           "Admin — Diagnostics, Backup & Restore, Data Recovery, Security Baseline, Subscription.",
         ],
         watchOut:
-          "Two that catch everyone: Contact Categories is under Templates (not Contacts), and the section for switching features off is called Features on screen. \u201cRoles & Permissions\u201d and the \u201cAdmin\u201d group are different things.",
+          "Two that catch everyone: Contacts (the attorney, imaging and specialist categories) is under Templates, not the Contacts page, and the section for switching features off is called Features on screen. \u201cRoles & Permissions\u201d and the \u201cAdmin\u201d group are different things.",
       },
       {
         heading: "Marketing: Our Reps list — add, rename, remove",
@@ -741,14 +743,14 @@ export const handbookChaptersOffice: HandbookChapter[] = [
       {
         heading: "Compliance Categories — rename, recolor, add",
         steps: [
-          "Settings → Office tab → Case Status Categories → Compliance Categories (below the Case Status list). The Compliance column switch is just above, in the same section.",
+          "Settings → Office tab → Case Statuses → Compliance Categories (below the Case Status list). The Compliance column switch is just above, in the same section.",
           "Add: type the name in New Compliance Option, pick a Color, press Add Option.",
           "Rename: click the name, type, press Enter (Esc backs out). Color: use the color box on its row.",
           "Show: untick it to stop offering that option in the pill menu and the filter. Remove: asks first, and says how many patients have it.",
           "Reset Compliance Defaults puts back New Patient, Yes, No, DNS ATM and Non-Compliant and removes the ones you added.",
         ],
         why: "Each option keeps a hidden id, so renaming never orphans what is already saved on patients. A hidden option still displays on patients that already have it. Removing an option makes those patients show Not set — which is why it asks first.",
-        watchOut: "These are the choices on the Compliance pill. They have nothing to do with Case Status Categories above them, which are a separate list.",
+        watchOut: "These are the choices on the Compliance pill. They have nothing to do with Case Statuses above them, which are a separate list.",
       },
       {
         heading: "Save to Cloud",
@@ -851,7 +853,7 @@ export const handbookChaptersClinical: HandbookChapter[] = [
           "Open the patient's page. In the top card, next to Case Status, pick a value in Compliance.",
           "Once a value is set it also shows as a Compliance pill in the header.",
         ],
-        why: "Only there while the office has switched on the Compliance column (Settings → Office → Case Status Categories). It is the same value as the pill in Patient List.",
+        why: "Only there while the office has switched on the Compliance column (Settings → Office → Case Statuses). It is the same value as the pill in Patient List.",
       },
       {
         heading: "Add an imaging or specialist referral",
