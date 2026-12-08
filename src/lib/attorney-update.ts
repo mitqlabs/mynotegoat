@@ -379,6 +379,14 @@ const UNCLOSED_TOKEN_RE = /\{\{\s*([A-Za-z_]+)(?![^{}]*\}\})/g;
  * that field's value is used; otherwise it is left out.
  */
 export function renderAttorneyUpdateTemplate(template: string, values: Partial<Record<AttorneyUpdateField, string>>): string {
+  return renderTokenTemplate(template, values);
+}
+
+/**
+ * The ONE {{TOKEN}} filler, shared by the Attorney Update Email and Auto-Notes
+ * (and anything else with chips). Works with any set of field names.
+ */
+export function renderTokenTemplate(template: string, values: Partial<Record<string, string>>): string {
   const known = values as Record<string, string | undefined>;
   const lookup = (rawKey: string): string => {
     const key = rawKey.trim().toUpperCase();
@@ -418,7 +426,12 @@ function editDistance(a: string, b: string): number {
 
 /** Broken fields in a template, for a plain warning under the editor. Never changes the template. */
 export function findBrokenAttorneyUpdateTokens(template: string): string[] {
-  const known = new Set<string>(attorneyUpdateFields);
+  return findBrokenTokens(template, attorneyUpdateFields);
+}
+
+/** Broken {{TOKENS}} for any chip set (shared by Auto-Notes). */
+export function findBrokenTokens(template: string, fields: readonly string[]): string[] {
+  const known = new Set<string>(fields);
   const out: string[] = [];
   const text = template ?? "";
   for (const m of text.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)) {
@@ -451,7 +464,6 @@ export function buildAttorneyUpdateEmail(input: AttorneyUpdateInput): AttorneyUp
   const mri = imagingBullets("mri", asList<ImagingEntry>(patient.mriReferrals), inc, input.overrides?.mriCt, matrix);
   const specialist = specialistBullets(asList<SpecialistEntry>(patient.specialistReferrals), inc, input.overrides?.specialist, matrix);
 
-  const name = displayName(patient.fullName);
   // Discharge Date: the same date the case page's Discharge box shows (a saved
   // date, otherwise the latest attended Discharge visit). Nothing is written.
   const discharge = patientDischargeInfo(patient, buildDischargeIndex(appts.map((a) => ({ patientId: a.patientId ?? "", patientName: a.patientName ?? "", appointmentType: a.appointmentType ?? "", status: a.status ?? "", date: a.date ?? "" }))), today).date;
@@ -463,14 +475,7 @@ export function buildAttorneyUpdateEmail(input: AttorneyUpdateInput): AttorneyUp
   const caseUpdate = [lastAppointment, nextAppointment, xray, mri, specialist, dischargeDate, rbSent].filter(Boolean).join("\n");
   const values: Record<AttorneyUpdateField, string> = {
     CASE_UPDATE: caseUpdate,
-    FULL_NAME: name.full,
-    FIRST_NAME: name.first,
-    LAST_NAME: name.last,
-    DOB: usDateOf(patient.dob),
-    INJURY_DATE: usDateOf(patient.dateOfLoss),
-    ATTORNEY: (patient.attorney ?? "").trim(),
-    OFFICE_NAME: (input.officeName ?? "").trim(),
-    TODAY: usDateOf(today),
+    ...patientTokenValues(patient, input.officeName, today),
     LAST_APPOINTMENT: lastAppointment,
     NEXT_APPOINTMENT: nextAppointment,
     XRAY_UPDATE: xray,
@@ -483,6 +488,25 @@ export function buildAttorneyUpdateEmail(input: AttorneyUpdateInput): AttorneyUp
     subject: renderAttorneyUpdateTemplate(settings.subjectTemplate, values).replace(/\s*\(DOI \)/, "").replace(/\s+/g, " ").trim(),
     body: renderAttorneyUpdateTemplate(settings.bodyTemplate, values),
     sentences: { lastAppointment, nextAppointment, xray, mri, specialist, dischargeDate, rbSent },
+  };
+}
+
+/** The patient / office fields every chip set shares (names, DOB, DOI, attorney, office, today). */
+export function patientTokenValues(
+  patient: Pick<AttorneyUpdatePatient, "fullName" | "dob" | "dateOfLoss" | "attorney">,
+  officeName: string | undefined,
+  today: string,
+): Record<"FULL_NAME" | "FIRST_NAME" | "LAST_NAME" | "DOB" | "INJURY_DATE" | "ATTORNEY" | "OFFICE_NAME" | "TODAY", string> {
+  const name = displayName(patient.fullName);
+  return {
+    FULL_NAME: name.full,
+    FIRST_NAME: name.first,
+    LAST_NAME: name.last,
+    DOB: usDateOf(patient.dob),
+    INJURY_DATE: usDateOf(patient.dateOfLoss),
+    ATTORNEY: (patient.attorney ?? "").trim(),
+    OFFICE_NAME: (officeName ?? "").trim(),
+    TODAY: usDateOf(today),
   };
 }
 

@@ -1153,6 +1153,8 @@ async function bootstrapTableBackedEntities() {
           // Settings → Attorney Update Email, and each case's last update sent.
           "casemate.attorney-update-settings.v1",
           "casemate.attorney-update-log.v1",
+          // Settings → Templates → Auto-Notes rules.
+          "casemate.auto-notes.v1",
           "casemate.case-statuses.v1",
           "casemate.compliance-options.v1",
           "casemate.key-dates.v1",

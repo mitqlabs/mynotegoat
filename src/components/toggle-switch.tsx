@@ -24,7 +24,7 @@ export function ToggleSwitch({
       disabled={disabled}
       onClick={() => onChange(!checked)}
       className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-40 ${
-        checked ? "bg-emerald-500" : "bg-[var(--line-strong)]"
+        checked ? "bg-emerald-500" : "bg-[color-mix(in_srgb,var(--text-muted)_45%,transparent)]"
       }`}
     >
       <span

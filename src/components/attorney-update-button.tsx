@@ -10,6 +10,7 @@ import {
   type AttorneyUpdatePatient,
 } from "@/lib/attorney-update";
 import { recordAttorneyUpdateSent } from "@/lib/attorney-update-store";
+import { fireAutoNote } from "@/lib/auto-notes-store";
 import { useAttorneyUpdateLog, useAttorneyUpdateSettings } from "@/hooks/use-attorney-update";
 import { loadOfficeSettings } from "@/lib/office-settings";
 
@@ -71,6 +72,8 @@ export function AttorneyUpdateButton({
           setJustSent(true);
           window.setTimeout(() => setJustSent(false), 2000);
           void recordAttorneyUpdateSent(patient.id);
+          // Auto-Notes: "Send Update Clicked" row (one note per case per day).
+          void fireAutoNote({ event: "attorneyUpdateSent", patient, date: localTodayIso() });
         }}
         title={to ? `Email a case update to ${to}` : "No attorney email on file. The email opens without an address."}
       >

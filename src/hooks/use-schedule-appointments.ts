@@ -9,9 +9,38 @@ import {
 } from "@/lib/schedule-appointments";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 import { activityDate, activityTime, logActivity } from "@/lib/activity-log";
+import { isDischargeCheckOut } from "@/lib/auto-notes";
 
 /** Log what a user-initiated change did to one appointment. */
+/**
+ * Auto-Notes "Patient Discharged": a person just checked out a Discharge
+ * visit. The note is dated with the visit's own date (a late check-out of a
+ * 12/01 visit on 12/13 is a 12/01 note). Only from a person's change here,
+ * never from a cloud refresh.
+ */
+function autoNoteOnDischargeCheckOut(before: ScheduleAppointmentRecord, after: ScheduleAppointmentRecord) {
+  if (!after.patientId || !isDischargeCheckOut(before, after)) return;
+  void Promise.all([import("@/lib/auto-notes-store"), import("@/lib/mock-data")])
+    .then(([{ fireAutoNote }, { patients }]) => {
+      const p = patients.find((row) => row.id === after.patientId);
+      return fireAutoNote({
+        event: "discharged",
+        patient: {
+          id: after.patientId as string,
+          fullName: p?.fullName ?? after.patientName ?? "",
+          dob: p?.dob,
+          dateOfLoss: p?.dateOfLoss,
+          attorney: p?.attorney,
+        },
+        // No per-visit key: typing the same date into the Discharge box is the same discharge.
+        date: after.date,
+      });
+    })
+    .catch(() => undefined);
+}
+
 function logAppointmentChange(before: ScheduleAppointmentRecord, after: ScheduleAppointmentRecord) {
+  autoNoteOnDischargeCheckOut(before, after);
   const when = (a: ScheduleAppointmentRecord) => `${activityDate(a.date)} ${activityTime(a.startTime)}`.trim();
   const base = { category: "appointments" as const, patientId: after.patientId, patientName: after.patientName };
   if (before.status !== after.status) {
