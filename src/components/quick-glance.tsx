@@ -1,25 +1,10 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isoToShortUs } from "@/lib/additional-dois";
 import type { DischargeInfo } from "@/lib/discharge-date";
 import { toUsDateCanonical } from "@/lib/follow-up-queue";
-
-const QUICK_GLANCE_OPEN_KEY = "casemate.quick-glance.open.v1";
-
-function subscribeToStorage(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  return () => window.removeEventListener("storage", onChange);
-}
-
-function readQuickGlanceOpen(): boolean {
-  try {
-    return window.localStorage.getItem(QUICK_GLANCE_OPEN_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
 
 type ImagingSummaryEntry = Record<string, unknown>;
 
@@ -115,7 +100,6 @@ function asEntries(entries: unknown[] | undefined | null): ImagingSummaryEntry[]
  */
 export function QuickGlance({
   doi,
-  additionalDois,
   ie,
   discharge,
   billed,
@@ -156,18 +140,6 @@ export function QuickGlance({
   // Per visit type: scheduled / checked in / checked out / canceled — the same
   // black / blue / green / red the patient page's appointment chips use.
   const apptCounts = countAppointmentStatuses(appointments);
-  const savedOpen = useSyncExternalStore(subscribeToStorage, readQuickGlanceOpen, () => true);
-  const [openOverride, setOpenOverride] = useState<boolean | null>(null);
-  const open = openOverride ?? savedOpen;
-  const toggleOpen = () => {
-    const next = !open;
-    setOpenOverride(next);
-    try {
-      window.localStorage.setItem(QUICK_GLANCE_OPEN_KEY, next ? "1" : "0");
-    } catch {
-      // Per-browser convenience only.
-    }
-  };
   const doiLabel = toUsDateCanonical(doi ?? "");
   const ieLabel = toUsDateCanonical(ie ?? "");
   type Row = {
@@ -256,124 +228,13 @@ export function QuickGlance({
   }
 
   return (
-    <article className="panel-card p-3">
-      <button
-        className="flex w-full items-center justify-between rounded-xl section-bar px-3 py-2 text-lg font-semibold text-white"
-        onClick={toggleOpen}
-        type="button"
-      >
-        <span>Quick Glance</span>
-        <span className="text-xl">{open ? "−" : "+"}</span>
-      </button>
-      {open && (
-      // Container query: appointments sit to the RIGHT when the card is wide
-      // enough (patient page) and stack underneath in a narrow column
-      // (Encounters side-rail), where side by side would be cramped.
-      <div className="@container mt-3">
-      <div className="grid gap-5 @xl:grid-cols-[minmax(0,1fr)_minmax(17rem,24rem)] @xl:gap-6">
-      <div className="min-w-0">
-      <div className={`grid ${discharge ? "grid-cols-5" : "grid-cols-4"} gap-2 rounded-lg bg-[var(--bg-soft)] px-2 py-1.5 text-xs`}>
-        <div>
-          <div className="font-semibold text-[var(--text-muted)]">DOI</div>
-          <div className="font-semibold tabular-nums">{doiLabel || dash}</div>
-          {(additionalDois ?? []).map((iso) => (
-            <div className="font-semibold tabular-nums" data-quick-glance="additional-doi" key={iso} title="Additional date of injury">
-              + {isoToShortUs(iso)}
-            </div>
-          ))}
-        </div>
-        <div>
-          <div className="font-semibold text-[var(--text-muted)]">IE</div>
-          <div className="font-semibold tabular-nums">{ieLabel || dash}</div>
-        </div>
-        {discharge && (
-          <div data-quick-glance="discharge">
-            <div className="font-semibold text-[var(--text-muted)]">DC</div>
-            {discharge.date ? (
-              <div
-                className="font-semibold tabular-nums"
-                title={
-                  discharge.source === "visit" && discharge.visit
-                    ? `Date of the Discharge visit (${discharge.visit.status})`
-                    : "From the Discharge box (Additional Details)"
-                }
-              >
-                {discharge.date}
-              </div>
-            ) : discharge.scheduled ? (
-              <div
-                className="tabular-nums text-[var(--text-muted)]"
-                title={
-                  discharge.scheduled.past
-                    ? "Discharge visit still marked Scheduled (not checked in or out)"
-                    : "Discharge visit scheduled"
-                }
-              >
-                Sched. {discharge.scheduled.date}
-              </div>
-            ) : (
-              <div className="font-semibold">{dash}</div>
-            )}
-          </div>
-        )}
-        <div data-quick-glance="rb">
-          <div className="font-semibold text-[var(--text-muted)]">R&amp;B</div>
-          <div className="font-semibold tabular-nums">{rbLabel || dash}</div>
-        </div>
-        <div>
-          <div className="font-semibold text-[var(--text-muted)]">Billed</div>
-          <div className="font-semibold tabular-nums">
-            {billed > 0 ? billed.toLocaleString("en-US", { style: "currency", currency: "USD" }) : dash}
-          </div>
-        </div>
-      </div>
-      <div className="mt-2 grid gap-2 text-xs">
-        {groups.map(([label, rows]) => (
-          <div key={label} className="grid grid-cols-[1.75rem_1fr] gap-2">
-            <span className="pt-0.5 font-semibold text-[var(--text-muted)]">{label}</span>
-            <div className="grid gap-1.5">
-              {rows.length === 0 ? (
-                dash
-              ) : (
-                rows.map((row) => row.statusOnly ? (
-                  <div key={row.key}><StatusLabel text={row.statusOnly ?? ""} /></div>
-                ) : (
-                  <div key={row.key}>
-                    <div className="font-semibold">{row.what || <span className="text-[var(--text-muted)]">Referral</span>}</div>
-                    <div className="flex flex-wrap gap-x-3 tabular-nums">
-                      <span className="whitespace-nowrap">
-                        <span className="text-[var(--text-muted)]">Sent </span>
-                        {row.sent || dash}
-                      </span>
-                      <span className="whitespace-nowrap">
-                        <span className="text-[var(--text-muted)]">Completed </span>
-                        {row.refused ? (
-                          <span className="font-semibold text-[#b43b34]">Patient Refused</span>
-                        ) : row.completed ? (
-                          <span className="font-semibold text-[#047857] qg-done">✓ {row.completed}</span>
-                        ) : (
-                          dash
-                        )}
-                      </span>
-                      <span className="whitespace-nowrap">
-                        <span className="text-[var(--text-muted)]">Reviewed </span>
-                        {row.reviewed ? (
-                          <span className="font-semibold text-[var(--brand-ink)]">✓ {row.reviewed}</span>
-                        ) : (
-                          dash
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-      </div>
+    <article className="panel-card p-3" data-quick-glance="appointments">
+      {/* Appointments only: the compact Quick Glance in the encounter header
+          already shows the case dates and the XR / MR / PM referrals (with
+          regions), so this side-rail card keeps just the appointment counts,
+          with no "Quick Glance" header bar. */}
       {appointments && (
-        <div className="border-t border-[var(--line-soft)] pt-3 text-sm @xl:border-t-0 @xl:border-l @xl:pt-0 @xl:pl-6">
+        <div className="text-sm">
           <div className="mb-2 font-semibold text-[var(--text-muted)]">Appointments</div>
           {apptCounts.types.length === 0 ? (
             dash
@@ -395,9 +256,6 @@ export function QuickGlance({
             </div>
           )}
         </div>
-      )}
-      </div>
-      </div>
       )}
     </article>
   );
@@ -533,13 +391,14 @@ function QuickGlanceCompactRow({
         <span data-quick-glance="rb">{plain("R&B", rbLabel ? shortDate(rbLabel) : dash)}</span>
         {plain("Billed", billed > 0 ? billed.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }) : dash)}
       </div>
-      <div className="grid max-w-full grid-cols-[1.75rem_minmax(0,auto)_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5">
+      <div className="grid max-w-full grid-cols-[1.75rem_minmax(0,auto)_minmax(0,auto)_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5">
         {groups.flatMap(([label, rows]) =>
           rows.length === 0
             ? [
-                <span className="col-span-5 grid grid-cols-subgrid items-baseline" key={label}>
+                <span className="col-span-6 grid grid-cols-subgrid items-baseline" key={label}>
                   <span className="font-semibold text-[var(--text-muted)]">{label}</span>
                   <span>{dash}</span>
+                  <span />
                   <span />
                   <span />
                   <span />
@@ -552,7 +411,7 @@ function QuickGlanceCompactRow({
                 const cell = "whitespace-nowrap";
                 return (
                   <span
-                    className="col-span-5 grid grid-cols-subgrid items-baseline"
+                    className="col-span-6 grid grid-cols-subgrid items-baseline"
                     data-qg-item
                     key={itemKey}
                     onMouseEnter={(event) => {
@@ -571,16 +430,17 @@ function QuickGlanceCompactRow({
                   >
                     <span className="font-semibold text-[var(--text-muted)]">{index === 0 ? label : ""}</span>
                     {row.statusOnly ? (
-                      <span className="col-span-4"><StatusLabel text={row.statusOnly ?? ""} /></span>
+                      <span className="col-span-5"><StatusLabel text={row.statusOnly ?? ""} /></span>
                     ) : (
                     <>
                     <button
                       aria-expanded={showing}
-                      className="max-w-[16rem] cursor-default truncate text-left font-semibold"
+                      className="min-w-0 cursor-default text-left font-semibold"
                       type="button"
                     >
                       {row.name || <span className="font-normal text-[var(--text-muted)]">Referral</span>}
                     </button>
+                    <span className="min-w-0 text-[var(--text-muted)]" data-qg-regions>{row.regions}</span>
                     <span className={cell}>
                       <span className="text-[var(--text-muted)]">Sent </span>
                       <span className="tabular-nums">{row.sent ? shortDate(row.sent) : dash}</span>
