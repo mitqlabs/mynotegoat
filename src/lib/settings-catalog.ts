@@ -4,18 +4,23 @@
  * Each section opens with /settings?section=<key>.
  */
 export type SettingsSectionKey =
-  // "officeSettings" is the new top-level wrapper that nests Office
-  // Information, Schedule, Reminders, Case Status Categories, and
-  // Patient Page Sections. Same wrapper pattern as Admin / Templates
-  // / Macros. Children keep their own state + ?section= keys.
+  // Office tab: "officeSettings" wraps Office Information, Case Statuses
+  // ("caseStatuses") and Case Page ("patientPage"). Schedule ("schedule")
+  // holds Office Hours, Appointment Types, Appointment Statuses and Rooms.
+  // Reminders ("dashboard") holds Text Reminders ("textReminders").
+  // Keys never change when a title does, so old ?section= links still land.
   | "officeSettings"
   | "office"
   | "contactCategories"
   | "schedule"
+  | "scheduleHours"
+  | "scheduleTypes"
+  | "scheduleStatuses"
+  | "scheduleRooms"
   | "dashboard"
   | "caseStatuses"
-  // "patientPage" hosts patient-page UI prefs — currently just the
-  // "Default Open Sections" checkboxes.
+  // "patientPage" is the Case Page section: which panels start open on a
+  // case page (it was called Patient Page Sections).
   | "patientPage"
   // "macros" is the outer wrapper for SOAP Macros, Billing Macros,
   // and Package Builder. Each child keeps its own state + deep link.
@@ -23,9 +28,10 @@ export type SettingsSectionKey =
   | "soapMacros"
   | "billingMacros"
   | "packageBuilder"
-  // "templates" is the outer wrapper for the three template-y subsections
-  // (Document Templates, SMS Templates, Email Settings). Same pattern
-  // as "admin" — child keys keep their own state + deep links.
+  // "templates" is the outer wrapper for Contacts, Document Templates,
+  // Narrative Templates ("reports"), SMS / Text Templates, Email Templates
+  // ("emailSettings") and the Attorney Update Template. Child keys keep
+  // their own state + deep links.
   | "templates"
   | "documents"
   | "reports"
@@ -56,7 +62,13 @@ export type SettingsSectionKey =
   // Office theme. Light or Dark is each person's own, on the same screen.
   | "themes"
   // This person's sidebar page order. Settings stays last.
-  | "sidebar";
+  | "sidebar"
+  // Sections that are not in the search catalog (see EXTRA_SECTIONS in
+  // settings-search.ts) but still open and close like every other section.
+  | "team"
+  | "modules"
+  | "marketing"
+  | "treatmentPlan";
 
 export const settingsSearchCatalog: Array<{
   key: SettingsSectionKey;
@@ -69,15 +81,39 @@ export const settingsSearchCatalog: Array<{
   {
     key: "officeSettings",
     title: "Office Settings",
-    description: "Office info, schedule, reminders, case status, patient page",
+    description: "Office information, case statuses, case page",
   },
-  // Top-level groups
+  // Schedule: Office Hours, Appointment Types, Appointment Statuses, Rooms
   {
     key: "schedule",
     title: "Schedule",
-    description: "appointment statuses, office hours, intervals",
+    description: "office hours, appointment types, appointment statuses, rooms",
     aliases: ["appointment", "appointments", "office hours", "interval", "weekday", "slot", "room", "schedule settings"],
-    parent: "officeSettings",
+  },
+  {
+    key: "scheduleHours",
+    title: "Office Hours",
+    description: "open days and hours for each location, booking limits",
+    aliases: ["hours", "open", "closed", "weekday", "interval", "slot", "block appointments", "override", "location hours"],
+    parent: "schedule",
+  },
+  {
+    key: "scheduleTypes",
+    title: "Appointment Types",
+    aliases: ["appointment type", "types", "duration", "new patient", "re-exam", "visit type", "color"],
+    parent: "schedule",
+  },
+  {
+    key: "scheduleStatuses",
+    title: "Appointment Statuses",
+    aliases: ["appointment status", "scheduled", "checked in", "checked out", "no show", "cancelled", "canceled"],
+    parent: "schedule",
+  },
+  {
+    key: "scheduleRooms",
+    title: "Rooms",
+    aliases: ["room", "rooms", "treatment room", "check in room", "check-in room"],
+    parent: "schedule",
   },
   {
     key: "dashboard",
@@ -101,12 +137,12 @@ export const settingsSearchCatalog: Array<{
       "grace period",
       "cleared from case flow",
     ],
-    parent: "officeSettings",
   },
   {
     key: "caseStatuses",
-    title: "Case Status Categories",
+    title: "Case Statuses",
     aliases: [
+      "case status categories",
       "compliance",
       "compliance column",
       "compliance categories",
@@ -130,9 +166,10 @@ export const settingsSearchCatalog: Array<{
   },
   {
     key: "patientPage",
-    title: "Patient Page Sections",
-    description: "Which sections start open when you visit a patient file",
+    title: "Case Page",
+    description: "Which sections start open when you visit a case",
     aliases: [
+      "patient page sections",
       "default open",
       "start open",
       "auto open",
@@ -187,8 +224,9 @@ export const settingsSearchCatalog: Array<{
   { key: "macros", title: "Macros" },
   {
     key: "soapMacros",
-    title: "SOAP Macro Settings",
-    aliases: ["subjective", "objective", "assessment", "plan", "macro", "soap", "prompt", "salt"],
+    title: "SOAP",
+    aliases: [
+      "soap macro settings","subjective", "objective", "assessment", "plan", "macro", "soap", "prompt", "salt"],
     parent: "macros",
   },
   {
@@ -219,8 +257,9 @@ export const settingsSearchCatalog: Array<{
   { key: "templates", title: "Templates" },
   {
     key: "contactCategories",
-    title: "Contact Categories",
+    title: "Contacts",
     aliases: [
+      "contact categories",
       "attorney",
       "attorneys",
       "imaging center",
@@ -240,20 +279,23 @@ export const settingsSearchCatalog: Array<{
   {
     key: "documents",
     title: "Document Templates",
-    description: "letters, referrals, imaging requests, narrative reports",
+    description: "letters, referrals, imaging requests",
     aliases: [
       "letter",
       "letters",
       "referral",
       "referrals",
       "imaging request",
-      "narrative",
-      "narrative report",
-      "report template",
-      "report templates",
       "pdf",
       "print",
     ],
+    parent: "templates",
+  },
+  {
+    key: "reports",
+    title: "Narrative Templates",
+    description: "long-form narrative reports",
+    aliases: ["narrative", "narrative report", "narrative reports", "report template", "report templates", "report", "reports", "pdf", "print"],
     parent: "templates",
   },
   {
@@ -273,18 +315,18 @@ export const settingsSearchCatalog: Array<{
     key: "textReminders",
     title: "Text Reminders",
     aliases: ["reminder", "appointment reminder", "automatic text", "imac", "mac", "sms", "24 hour", "8 am", "automation", "shortcut", "send reminders", "iphone reminders", "set up automatic reminders and messaging", "redo setup"],
-    parent: "templates",
+    parent: "dashboard",
   },
   {
     key: "emailSettings",
-    title: "Email Settings",
-    aliases: ["email", "send", "subject", "token", "outlook", "gmail"],
+    title: "Email Templates",
+    aliases: ["email settings", "email", "send", "subject", "token", "outlook", "gmail", "patient file email", "email file", "email button"],
     parent: "templates",
   },
   {
     key: "attorneyUpdate",
-    title: "Attorney Update Email",
-    aliases: ["attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
+    title: "Attorney Update Template",
+    aliases: ["attorney update email", "attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
     parent: "templates",
   },
   // Admin wrapper + children

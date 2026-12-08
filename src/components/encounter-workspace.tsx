@@ -4276,7 +4276,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                     })}
                     {sectionMacros.length === 0 && (
                       <p className="text-sm text-[var(--text-muted)]">
-                        No active macros in this section yet. Configure them in Settings &gt; SOAP Macro Settings.
+                        No active macros in this section yet. Configure them in Settings &gt; Macros &gt; SOAP.
                       </p>
                     )}
                   </div>

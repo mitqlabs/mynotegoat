@@ -8,16 +8,16 @@ export interface EmailSettings {
 }
 
 export const emailAutoFieldLabels = {
-  FILE_NAME: "File name",
-  FIRST_NAME: "Patient first name",
-  LAST_NAME: "Patient last name",
-  FULL_NAME: "Patient full name",
-  MR_MRS_MS_LAST_NAME: "Mr./Mrs./Ms. Last name",
-  MR_MRS_MS_FULL_NAME: "Mr./Mrs./Ms. Full name",
-  DOB: "Date of birth",
-  INJURY_DATE: "Date of injury",
-  OFFICE_NAME: "Office name",
-  TODAY: "Today's date",
+  FILE_NAME: "File Name",
+  FIRST_NAME: "Patient First Name",
+  LAST_NAME: "Patient Last Name",
+  FULL_NAME: "Patient Full Name",
+  MR_MRS_MS_LAST_NAME: "Mr./Mrs./Ms. Last Name",
+  MR_MRS_MS_FULL_NAME: "Mr./Mrs./Ms. Full Name",
+  DOB: "Date of Birth",
+  INJURY_DATE: "Date of Injury",
+  OFFICE_NAME: "Office Name",
+  TODAY: "Today's Date",
 } as const;
 
 export type EmailAutoField = keyof typeof emailAutoFieldLabels;

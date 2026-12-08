@@ -14,7 +14,9 @@ export interface ExtraSection {
   description: string;
   aliases: string[];
   /** The single tab this section belongs to (it also shows on "Everything"). */
-  tab: "office" | "notes" | "account";
+  tab: Exclude<SettingsTabId, "all" | "goat">;
+  /** The wrapper it sits inside, so a search match also shows the wrapper. */
+  parent?: SettingsSectionKey;
 }
 
 export const EXTRA_SECTIONS: ExtraSection[] = [
@@ -41,10 +43,11 @@ export const EXTRA_SECTIONS: ExtraSection[] = [
   },
   {
     id: "treatmentPlan",
-    title: "Treatment Plan Settings",
+    title: "Treatment Plan",
     description: "Treatment plan macros and folders used when building a patient's plan.",
-    aliases: ["treatment plan", "plan", "plan macros", "treatment"],
-    tab: "notes",
+    aliases: ["treatment plan", "treatment plan settings", "plan", "plan macros", "treatment"],
+    tab: "macros",
+    parent: "macros",
   },
 ];
 
@@ -82,7 +85,10 @@ export function computeSettingsSearch(
     const base = [section.title, section.description, ...section.aliases];
     // Member names / emails make the Team Members section findable ("hannah").
     const fields = section.id === "team" ? [...base, ...memberText] : base;
-    if (settingsMatch(query, fields)) extras.add(section.id);
+    if (settingsMatch(query, fields)) {
+      extras.add(section.id);
+      if (section.parent) keys.add(section.parent);
+    }
   }
   return { keys, extras, hasVisible: keys.size > 0 || extras.size > 0 };
 }
@@ -98,17 +104,65 @@ export function showExtraSection(
   return EXTRA_SECTIONS.find((s) => s.id === id)?.tab === activeTab;
 }
 
-/** Settings tabs: each section key lists the tab(s) it shows on; wrappers appear on several so their children are reachable. */
-export type SettingsTabId = "office" | "schedule" | "notes" | "goat" | "reminders" | "forms" | "billing" | "account" | "all";
+/**
+ * Settings tabs match the groups: Office, Macros, Templates (then G.O.A.T. and Account for the rest).
+ * Each section key lists the tab it shows on; a wrapper lives on one tab, with its children.
+ */
+export type SettingsTabId = "office" | "macros" | "templates" | "goat" | "account" | "all";
 export const SETTINGS_TABS: { id: SettingsTabId; label: string; keys: SettingsSectionKey[] }[] = [
-  { id: "office", label: "Office", keys: ["themes", "sidebar", "officeSettings", "office", "caseStatuses", "patientPage", "templates", "contactCategories", "adminAccess"] },
-  { id: "schedule", label: "Schedule", keys: ["officeSettings", "schedule"] },
-  { id: "notes", label: "Notes & Macros", keys: ["macros", "soapMacros", "templates", "documents"] },
+  {
+    id: "office",
+    label: "Office",
+    keys: [
+      "officeSettings", "office", "caseStatuses", "patientPage",
+      "schedule", "scheduleHours", "scheduleTypes", "scheduleStatuses", "scheduleRooms",
+      "dashboard", "textReminders",
+      "adminAccess",
+      // Not in Mike's outline: kept on Office so they don't disappear.
+      "themes", "sidebar",
+    ],
+  },
+  { id: "macros", label: "Macros", keys: ["macros", "soapMacros", "billingMacros", "packageBuilder"] },
+  {
+    id: "templates",
+    label: "Templates",
+    keys: ["templates", "contactCategories", "documents", "reports", "smsTemplates", "emailSettings", "attorneyUpdate", "forms"],
+  },
   { id: "goat", label: "G.O.A.T.", keys: ["goat", "goatPage"] },
-  { id: "reminders", label: "Reminders", keys: ["officeSettings", "dashboard", "templates", "smsTemplates", "textReminders", "emailSettings", "attorneyUpdate"] },
-  { id: "forms", label: "Forms", keys: ["templates", "forms"] },
-  { id: "billing", label: "Billing", keys: ["macros", "billingMacros", "packageBuilder", "admin", "subscription"] },
-  { id: "account", label: "Account", keys: ["admin", "diagnostics", "backup", "recovery", "security"] },
+  { id: "account", label: "Account", keys: ["admin", "diagnostics", "backup", "recovery", "security", "subscription"] },
   { id: "all", label: "Everything", keys: [] },
 ];
 export const SETTINGS_TAB_WRAPPERS = new Set<SettingsSectionKey>(["officeSettings", "macros", "templates", "admin"]);
+
+/** Tabs that no longer exist, and where their old ?tab= links go now. */
+export const LEGACY_SETTINGS_TABS: Record<string, SettingsTabId> = {
+  schedule: "office",
+  reminders: "office",
+  notes: "macros",
+  forms: "templates",
+  billing: "macros",
+};
+
+/** Turns a ?tab= value (current or old) into a tab, or null when it is neither. */
+export function settingsTabFromParam(value: string | null): SettingsTabId | null {
+  if (!value) return null;
+  if (SETTINGS_TABS.some((tab) => tab.id === value)) return value as SettingsTabId;
+  return LEGACY_SETTINGS_TABS[value] ?? null;
+}
+
+/** Sections that live inside another section's card; opening one opens the ones around it. */
+export function settingsParentOf(key: SettingsSectionKey): SettingsSectionKey | null {
+  const hit = settingsSearchCatalog.find((entry) => entry.key === key);
+  if (hit?.parent) return hit.parent;
+  const extra = EXTRA_SECTIONS.find((section) => section.id === key);
+  return extra?.parent ?? null;
+}
+
+/** The tab an old or new ?section= link belongs on, or null when the key is unknown. */
+export function settingsTabForSection(key: string | null): SettingsTabId | null {
+  if (!key) return null;
+  const extra = EXTRA_SECTIONS.find((section) => section.id === key);
+  if (extra) return extra.tab;
+  const hit = SETTINGS_TABS.find((tab) => tab.id !== "all" && (tab.keys as string[]).includes(key));
+  return hit?.id ?? null;
+}
