@@ -151,7 +151,7 @@ assert.match(section, /data-testid="copy-device-code-error"/);
 assert.doesNotMatch(section, /\b(the|your|this) phone\b/i);
 assert.doesNotMatch(section, /bg-blue|bg-white|#fef9e7|bg-amber/);
 
-const hook = section.slice(section.indexOf("export function useSavedDeviceCode"), section.indexOf("export function HowItWorksLine"));
+const hook = section.slice(section.indexOf("export function useSavedDeviceCode"), section.indexOf("export function AutomationOnceSteps"));
 assert.match(hook, /postShortcut/);
 assert.doesNotMatch(hook, /localStorage/);
 assert.match(hook, /setDeviceCode\(payload\.deviceCode\)/);

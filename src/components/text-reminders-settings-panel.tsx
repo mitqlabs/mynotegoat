@@ -26,6 +26,7 @@ import {
   generateDeviceToken,
   hashDeviceToken,
   localNow,
+  reminderDaysPicked,
   optOutHowLabel,
   phoneMatchKey,
   searchPatientsToOptOut,
@@ -113,7 +114,7 @@ export function TextRemindersSettingsPanel() {
     });
   };
 
-  const runDays = [0, 1, 2, 3, 4, 5, 6];
+  const runDays = reminderDaysPicked(settings);
   // One-time tidy-up for offices that set up texts before Messages existed: attach the wording they
   // already use (and save it as a message if needed). Waits a moment so the cloud copy arrives first;
   // never switches anything on or off. Same ids on every computer, so two computers do not make two copies.

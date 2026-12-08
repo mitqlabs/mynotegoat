@@ -37,6 +37,10 @@ export interface SmsReminderSettings {
   /** Weekdays (0 = Sun) the batch runs. null = automatic: the day before
    *  every open office day (from Schedule Settings office hours). */
   runDays: number[] | null;
+  /** Days (0 = Sun) the automation may send visit reminders and birthday texts. Picked in the
+   *  Text Reminders checklist. null = every day (how every office worked before). Office
+   *  messages ("Message patients") ignore it and always send. */
+  reminderDays: number[] | null;
   /** Sending device logs what it WOULD send and sends nothing. */
   dryRun: boolean;
   /** IANA time zone the office runs in (decides "today" and "tomorrow"). */
@@ -119,6 +123,7 @@ export function defaultSmsReminderSettings(): SmsReminderSettings {
     templateId: "",
     skipTypes: [],
     runDays: null,
+    reminderDays: null,
     // New setups start in dry run: the Mac logs, sends nothing, until the
     // office turns this off on purpose.
     dryRun: true,
@@ -201,6 +206,17 @@ export function normalizeSmsReminderSettings(value: unknown): SmsReminderSetting
       ),
     ).sort((a, b) => a - b);
     base.runDays = days;
+  }
+  if (Array.isArray(raw.reminderDays)) {
+    const picked = Array.from(
+      new Set(
+        raw.reminderDays
+          .map((entry) => Number(entry))
+          .filter((entry) => Number.isInteger(entry) && entry >= 0 && entry <= 6),
+      ),
+    ).sort((a, b) => a - b);
+    // Every day is the same as not choosing. An empty list is not a choice either.
+    base.reminderDays = picked.length > 0 && picked.length < 7 ? picked : null;
   }
   if (raw.dryRun === false) base.dryRun = false;
   if (typeof raw.timeZone === "string" && raw.timeZone.trim()) base.timeZone = raw.timeZone.trim();

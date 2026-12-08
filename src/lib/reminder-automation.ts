@@ -39,6 +39,16 @@ export function effectiveRunDays(_settings?: SmsReminderSettings, _officeHours?:
   return [0, 1, 2, 3, 4, 5, 6];
 }
 
+/** Weekdays (0 = Sun) the checklist lets visit reminders and birthday texts go out. Every day unless picked. */
+export function reminderDaysPicked(settings: Pick<SmsReminderSettings, "reminderDays">): number[] {
+  return settings.reminderDays && settings.reminderDays.length ? settings.reminderDays : [0, 1, 2, 3, 4, 5, 6];
+}
+
+/** Is `dow` (0 = Sun, office time zone) a day the checklist allows? Office messages never ask. */
+export function isReminderDay(settings: Pick<SmsReminderSettings, "reminderDays">, dow: number): boolean {
+  return reminderDaysPicked(settings).includes(dow);
+}
+
 export function addDaysIso(iso: string, days: number): string {
   const [y, m, d] = iso.split("-").map(Number);
   const date = new Date(Date.UTC(y, (m || 1) - 1, d || 1));

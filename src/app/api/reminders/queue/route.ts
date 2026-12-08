@@ -7,6 +7,7 @@ import {
   encodeBirthdayItemId,
   encodeReminderItemId,
   isQuietNow,
+  isReminderDay,
   localHHMM,
   localNow,
   planCatchUp,
@@ -149,6 +150,16 @@ export async function GET(request: NextRequest) {
   groups = openGroups;
   reminderRun = reminderRun && groups.length > 0;
 
+  // Days picked in the Text Reminders checklist. A day that is not picked sends no visit
+  // reminders and no birthday texts. "Send Reminders Now" (force) and office messages
+  // (broadcasts) ignore the picked days.
+  const dayNotPicked = !preview && !force && !isReminderDay(settings, localNow(now, settings.timeZone).dow);
+  if (dayNotPicked) {
+    groups = [];
+    reminderRun = false;
+    if (!reason) reason = "Not one of the days picked in Text Reminders.";
+  }
+
   // A named shortcut passes rule= and waits for that rule's hour.
   // The generic NoteGoat shortcut has no rule=. One daily run sends every
   // saved text once the earliest hour has passed, then loops until the
@@ -226,7 +237,7 @@ export async function GET(request: NextRequest) {
 
   // Birthday texts wait until their own hour. Older settings use the send hour.
   const localToday = localNow(now, settings.timeZone);
-  const birthdayDue = scope ? scope.birthday : localToday.hour >= (settings.birthdayHour || settings.sendHour);
+  const birthdayDue = dayNotPicked ? false : scope ? scope.birthday : localToday.hour >= (settings.birthdayHour || settings.sendHour);
   let birthdays: BirthdayQueueRow[] =
     !quiet && birthdayDue
       ? await loadBirthdayQueue(admin, device, todayIso, settings, {

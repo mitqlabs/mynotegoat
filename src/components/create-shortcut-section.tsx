@@ -1,19 +1,21 @@
 "use client";
 
 /**
- * Text Reminders → the one prebuilt shortcut ("Appt. & Bday").
- * One button opens the signed shortcut. The saved Device code sits beside it.
+ * Text Reminders setup: a checklist (what to send, which days, what time), then one
+ * button that adds the prebuilt signed shortcut ("Appt. & Bday"). The picks are saved
+ * in the office's text settings; the shortcut asks NoteGoat what is due. The steps box
+ * shows the picked time and days for the one automation Apple makes you create by hand.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CollapsibleSection } from "@/components/collapsible-section";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { generateDeviceToken, hashDeviceToken } from "@/lib/reminder-automation";
 import { copyTextNow } from "@/lib/copy-text-now";
 import { APPLE_SHORTCUT_DEVICE_NOTE, canImportAppleShortcut, readSetupPlatform } from "@/lib/iphone-setup";
-import { automationOnceSteps, HOME_SCREEN_TIP, howItWorksLine, legacyRules, ruleWhen } from "@/lib/text-rules";
+import { automationOnceSteps, automationSummary, clockWords, HOME_SCREEN_TIP, reminderChoices, withReminderChoices, WEEKDAY_SHORT } from "@/lib/text-rules";
 import type { SmsTemplate } from "@/lib/sms-template-core";
-import type { SmsReminderSettings, TextRule } from "@/lib/sms-reminders";
+import { isQuietHour, type SmsReminderSettings } from "@/lib/sms-reminders";
 
 /** Signed NoteGoat shortcut. Safari on iPhone, Shortcuts on a Mac. */
 export const SIGNED_SHORTCUT_HREF = "/api/shortcuts/NoteGoat.shortcut";
@@ -185,18 +187,13 @@ function BoldLine({ text }: { text: string }) {
   );
 }
 
-export function HowItWorksLine({ settings }: { settings: SmsReminderSettings }) {
-  return (
-    <p className="text-base font-semibold text-[var(--text-main)]" data-testid="how-it-works">
-      {howItWorksLine(settings)}
-    </p>
-  );
-}
-
 export function AutomationOnceSteps({ settings }: { settings: SmsReminderSettings }) {
   return (
     <div className="grid gap-2" data-testid="automation-once">
       <p className="text-lg font-bold text-[var(--text-main)]">Automation: Do These Steps Once!</p>
+      <p className="text-base font-semibold text-[var(--text-main)]" data-testid="automation-summary">
+        <BoldLine text={automationSummary(settings)} />
+      </p>
       <ol className="list-decimal space-y-2 pl-5 text-base font-semibold text-[var(--text-main)]">
         {automationOnceSteps(settings).map((step) => (
           <li key={step}>
@@ -215,7 +212,6 @@ export function AutomationOnceSteps({ settings }: { settings: SmsReminderSetting
 export const PRESET_SHORTCUT_NAME = "Appt. & Bday";
 
 export function PresetShortcutRow({
-  sends,
   code,
   ready,
   busy,
@@ -223,9 +219,10 @@ export function PresetShortcutRow({
   onNewCode,
   onCopy,
   copyStatus,
+  disabled = false,
 }: {
-  /** What the saved texts send, in plain words ("Day before the visit, 8 AM"). */
-  sends: string[];
+  /** Nothing is picked yet, so there is nothing to add. */
+  disabled?: boolean;
   code: string;
   ready: boolean;
   busy: boolean;
@@ -239,15 +236,8 @@ export function PresetShortcutRow({
       <p className="text-lg font-bold text-[var(--text-main)]" data-testid="preset-shortcut-name">
         {PRESET_SHORTCUT_NAME}
       </p>
-      {sends.length ? (
-        <ul className="grid gap-1 text-base font-semibold text-[var(--text-main)]" data-testid="preset-shortcut-sends">
-          {sends.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <button className={addButton} data-testid="add-to-device" disabled={busy} onClick={onOpen} type="button">
+        <button className={addButton} data-testid="add-to-device" disabled={busy || disabled} onClick={onOpen} type="button">
           Add to iPhone/iMac
         </button>
         {code ? (
@@ -274,6 +264,29 @@ export function PresetShortcutRow({
   );
 }
 
+function ChecklistStep({ n, title, done, children }: { n: number; title: string; done: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-2" data-testid={`checklist-step-${n}`}>
+      <p className="text-lg font-bold text-[var(--text-main)]">
+        {n}. {title}
+      </p>
+      {children}
+      <p className="text-sm font-semibold text-[var(--text-muted)]">{done}</p>
+    </div>
+  );
+}
+
+function CheckPill({ checked, label, onChange, testId }: { checked: boolean; label: string; onChange: (on: boolean) => void; testId: string }) {
+  return (
+    <label
+      className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-base font-semibold text-[var(--text-main)] ${checked ? "border-[var(--brand-primary)]" : "border-[var(--line-soft)]"} bg-[var(--bg-panel)]`}
+    >
+      <input checked={checked} className="h-4 w-4 accent-[var(--brand-primary)]" data-testid={testId} onChange={(event) => onChange(event.target.checked)} type="checkbox" />
+      {label}
+    </label>
+  );
+}
+
 /**
  * One prebuilt shortcut for every saved text. No per-text shortcuts: the
  * NoteGoat shortcut already sends visit reminders and birthday texts. Saved
@@ -281,7 +294,7 @@ export function PresetShortcutRow({
  */
 export function ShortcutsSection({
   settings,
-  messages,
+  update,
   devices = [],
   workspaceId = "",
   onChanged,
@@ -290,9 +303,10 @@ export function ShortcutsSection({
   savedCode,
 }: {
   settings: SmsReminderSettings;
-  /** Kept for callers. The preset does not change settings. */
+  /** Saves the checklist picks into the office's text settings. */
   update?: (patch: Partial<SmsReminderSettings>) => void;
-  messages: SmsTemplate[];
+  /** Kept for callers. */
+  messages?: SmsTemplate[];
   devices?: { id: string; kind: string | null; revoked_at: string | null }[];
   workspaceId?: string;
   onChanged?: () => void;
@@ -303,8 +317,6 @@ export function ShortcutsSection({
   /** Screenshot harness. Ignored: there is only the preset now. */
   forcedStep?: "list" | "template" | "when";
 }) {
-  const saved = messages.filter((message) => !message.deleted);
-  const rules = (settings.rules ?? legacyRules(settings)).filter((rule) => rule.on);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
   const copiedTimer = useRef<number | null>(null);
   const code = useSavedDeviceCode({ devices, workspaceId, savedCode, onChanged });
@@ -335,24 +347,68 @@ export function ShortcutsSection({
     finishCopy(copyTextNow(code.code));
   };
 
-  const nameOf = (id: string) => saved.find((message) => message.id === id)?.name ?? "Template";
-  const sends = rules.map((rule: TextRule) => `${nameOf(rule.templateId)}: ${ruleWhen(rule)}`);
+  const choices = reminderChoices(settings);
+  const anyPicked = choices.appointments || choices.birthdays;
+  const apply = (change: Parameters<typeof withReminderChoices>[1]) => update?.(withReminderChoices(settings, change));
+  const toggleDay = (day: number) => {
+    const next = choices.days.includes(day) ? choices.days.filter((d) => d !== day) : [...choices.days, day];
+    // At least one day stays ticked.
+    if (next.length) apply({ days: next });
+  };
 
   return (
     <CollapsibleSection onToggle={onToggle} open={open} testId="section-shortcuts" title="Shortcuts">
-      <div className="grid gap-3">
-        <HowItWorksLine settings={settings} />
-        <PresetShortcutRow
-          busy={code.busy}
-          code={code.code}
-          copyStatus={copyStatus}
-          onCopy={copyCode}
-          onNewCode={() => void code.getNewCode()}
-          onOpen={code.openShortcut}
-          ready={code.ready}
-          sends={sends}
-        />
-        <AutomationOnceSteps settings={settings} />
+      <div className="grid gap-5" data-testid="reminder-checklist">
+        <ChecklistStep done="You're done when at least one box is ticked." n={1} title="Pick what to send">
+          <div className="flex flex-wrap gap-2">
+            <CheckPill checked={choices.appointments} label="Appointment reminders" onChange={(on) => apply({ appointments: on })} testId="pick-appointments" />
+            <CheckPill checked={choices.birthdays} label="Birthday texts" onChange={(on) => apply({ birthdays: on })} testId="pick-birthdays" />
+          </div>
+        </ChecklistStep>
+        <ChecklistStep done="You're done when the days you want are ticked." n={2} title="Pick the days">
+          <div className="flex flex-wrap gap-2" data-testid="pick-days">
+            {[1, 2, 3, 4, 5, 6, 0].map((day) => (
+              <CheckPill checked={choices.days.includes(day)} key={day} label={WEEKDAY_SHORT[day]} onChange={() => toggleDay(day)} testId={`pick-day-${day}`} />
+            ))}
+          </div>
+        </ChecklistStep>
+        <ChecklistStep done="You're done when the time you want shows." n={3} title="Pick the time">
+          <select
+            aria-label="Time"
+            className="h-[42px] w-fit rounded-xl border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 text-base font-semibold text-[var(--text-main)]"
+            data-testid="pick-time"
+            onChange={(event) => apply({ hour: Number(event.target.value) })}
+            value={choices.hour}
+          >
+            {Array.from({ length: 24 }, (_, hour) => (
+              <option key={hour} value={hour}>
+                {clockWords(hour)}
+              </option>
+            ))}
+          </select>
+          {isQuietHour(choices.hour, settings) ? (
+            <p className="text-base font-semibold text-[var(--text-main)]" data-testid="quiet-time-warning">
+              {`That time is inside quiet hours (${clockWords(settings.quietStartHour)} to ${clockWords(settings.quietEndHour)}), so nothing sends then. Pick a later time.`}
+            </p>
+          ) : null}
+        </ChecklistStep>
+        <ChecklistStep done={anyPicked ? "You're done when Shortcuts opens with NoteGoat." : "Tick a reminder in step 1 first."} n={4} title="Add the shortcut to your Device">
+          <PresetShortcutRow
+            busy={code.busy}
+            code={code.code}
+            copyStatus={copyStatus}
+            disabled={!anyPicked}
+            onCopy={copyCode}
+            onNewCode={() => void code.getNewCode()}
+            onOpen={code.openShortcut}
+            ready={code.ready}
+          />
+        </ChecklistStep>
+        {anyPicked ? (
+          <div className="rounded-xl border border-[var(--line-soft)] p-3">
+            <AutomationOnceSteps settings={settings} />
+          </div>
+        ) : null}
         {code.note ? <p className="font-semibold text-[var(--text-main)]">{code.note}</p> : null}
       </div>
     </CollapsibleSection>

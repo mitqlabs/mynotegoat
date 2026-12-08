@@ -28,6 +28,19 @@ export function ruleWhen(rule: TextRule): string {
   return `Day before the visit, ${time}`;
 }
 
+export const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+/** Picked days in plain words: "Every day", "Mon–Fri", or "Mon, Wed, Fri". */
+export function daysWords(days: number[] | null | undefined): string {
+  const picked = Array.from(new Set(days ?? [])).filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
+  if (picked.length === 0 || picked.length === 7) return "Every day";
+  // A run of three or more days in a row reads as Mon–Fri. Sunday stays at the start of the week.
+  const first = picked[0];
+  const last = picked[picked.length - 1];
+  if (picked.length >= 3 && last - first === picked.length - 1) return `${WEEKDAY_SHORT[first]}–${WEEKDAY_SHORT[last]}`;
+  return picked.map((d) => WEEKDAY_SHORT[d]).join(", ");
+}
+
 function joinPlain(parts: string[]): string {
   if (parts.length <= 1) return parts[0] ?? "";
   if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
@@ -62,6 +75,12 @@ export function howItWorksLine(settings: SmsReminderSettings): string {
   return `How it works: choose a template and when it sends, add the Appt. & Bday shortcut to your Device, then set a Shortcuts automation to run it at those times. Right now that is ${chosenSendTimes(settings)}. ${quietHoursWords(settings.quietStartHour, settings.quietEndHour)}`;
 }
 
+/** One line for the top of the steps box: the time, days and mode to set once in Shortcuts. */
+export function automationSummary(settings: SmsReminderSettings): string {
+  const { hour, days } = reminderChoices(settings);
+  return `Set **Time of Day** to **${clockWords(hour)}**, Repeat: **${daysWords(days)}**, **Run Immediately**`;
+}
+
 /**
  * Short iOS steps for the one Time of Day automation.
  * Times come from the saved rules, plus the catch-up hour when there is one.
@@ -88,9 +107,13 @@ export function automationOnceSteps(settings: SmsReminderSettings): string[] {
   return [
     "Open **Shortcuts**. Tap **Automation** at the bottom. You're in the right place when you see your automations list, or a blank list if this is the first one.",
     "Tap **+** at the top right, then tap **Time of Day**. You're done with this step when the time screen opens.",
-    `Set **${first}**. Tap **Daily**, then tap **Next**. You're done when you see the actions screen.`,
+    `Set **Time of Day** to **${first}**. Repeat: **${daysWords(settings.reminderDays)}**. ${
+      settings.reminderDays && settings.reminderDays.length < 7
+        ? `Tap **Weekly**, then tick ${joinPlain(settings.reminderDays.map((d) => `**${WEEKDAY_SHORT[d]}**`))} and untick the rest.`
+        : "Tap **Daily**."
+    } Tap **Next**. You're done when you see the actions screen.`,
     "Tap **Run Shortcut**, then pick **NoteGoat** (the Appt. & Bday shortcut). If you don't see Run Shortcut, tap **Search** at the bottom, type Run Shortcut, and pick it. You're done when NoteGoat is in the list.",
-    "Tap the **Run Shortcut** menu at the top. Choose the one that runs without asking. Tap **Done**, or the back arrow at the top right, to save. You're finished when this automation is in your list.",
+    "Tap the **Run Shortcut** menu at the top. Choose **Run Immediately** (not Ask Before Running). Tap **Done**, or the back arrow at the top right, to save. You're finished when this automation is in your list.",
     ...(last ? [last] : []),
   ];
 }
@@ -239,6 +262,79 @@ export function ensureShortcutNames(settings: SmsReminderSettings): SmsReminderS
     return { ...rule, shortcutName: name };
   });
   return changed ? { ...settings, rules } : settings;
+}
+
+export interface ReminderChoices {
+  /** Visit reminders (day before, 24 hours before, open days) are on. */
+  appointments: boolean;
+  /** Birthday texts are on. */
+  birthdays: boolean;
+  /** Hour of day (0-23) the automation sends. */
+  hour: number;
+  /** Days (0 = Sun) the automation sends. All seven when none were picked. */
+  days: number[];
+}
+
+/** What the Text Reminders checklist shows, read from the saved rows. */
+export function reminderChoices(settings: SmsReminderSettings): ReminderChoices {
+  const rules = settings.rules ?? legacyRules(settings);
+  const on = rules.filter((rule) => rule.on);
+  return {
+    appointments: on.some((rule) => rule.kind !== "birthday"),
+    birthdays: on.some((rule) => rule.kind === "birthday"),
+    hour: on.length ? Math.min(...on.map((rule) => rule.hour)) : settings.sendHour,
+    days: settings.reminderDays && settings.reminderDays.length ? settings.reminderDays : [0, 1, 2, 3, 4, 5, 6],
+  };
+}
+
+/**
+ * Apply one checklist change to the saved rows. Only what was changed moves:
+ * unticking turns that kind of text off (nothing is deleted), ticking turns the
+ * first saved row on, or adds a row that uses the office's current message.
+ * Every row sends at the one time shown on the checklist, so one automation covers them all.
+ */
+export function withReminderChoices(
+  settings: SmsReminderSettings,
+  change: Partial<Pick<ReminderChoices, "appointments" | "birthdays" | "hour" | "days">>,
+): SmsReminderSettings {
+  let rules = (settings.rules ?? legacyRules(settings)).map((rule) => ({ ...rule }));
+  const current = reminderChoices(settings);
+  const hour = change.hour ?? current.hour;
+  const toggle = (isKind: (rule: TextRule) => boolean, want: boolean, make: () => TextRule, preferred: (rule: TextRule) => boolean) => {
+    const own = rules.filter(isKind);
+    if (!want) {
+      rules = rules.map((rule) => (isKind(rule) ? { ...rule, on: false } : rule));
+    } else if (!own.some((rule) => rule.on)) {
+      const pick = own.find(preferred) ?? own[0];
+      rules = pick ? rules.map((rule) => (rule === pick || rule.id === pick.id ? { ...rule, on: true } : rule)) : [...rules, make()];
+    }
+  };
+  if (change.appointments !== undefined) {
+    toggle(
+      (rule) => rule.kind !== "birthday",
+      change.appointments,
+      () => ({ id: newRuleId(), templateId: settings.templateId, on: true, kind: "day-before", hour }),
+      (rule) => rule.kind === "day-before",
+    );
+  }
+  if (change.birthdays !== undefined) {
+    toggle(
+      (rule) => rule.kind === "birthday",
+      change.birthdays,
+      () => ({ id: newRuleId(), templateId: settings.birthdayTemplateId, on: true, kind: "birthday", hour }),
+      () => true,
+    );
+  }
+  // One time on the checklist, so every row sends at it.
+  if (change.hour !== undefined || change.appointments !== undefined || change.birthdays !== undefined) {
+    rules = rules.map((rule) => ({ ...rule, hour }));
+  }
+  let next = withRules(settings, rules);
+  if (change.days) {
+    const days = Array.from(new Set(change.days)).filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
+    next = { ...next, reminderDays: days.length > 0 && days.length < 7 ? days : null };
+  }
+  return ensureShortcutNames(next);
 }
 
 export const SHORTCUT_RUNS_KEY = "casemate.shortcut-runs.v1";
