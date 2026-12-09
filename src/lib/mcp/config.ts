@@ -1,0 +1,88 @@
+/**
+ * G.O.A.T. Connector (MCP) switches. Server-only. Everything defaults OFF.
+ *
+ *   MCP_CONNECTOR_ENABLED   "1" / "true" turns the /api/mcp route on. Anything
+ *                           else (including unset) means every connector URL
+ *                           answers 404, so merging this code exposes nothing.
+ *   MCP_CONNECTOR_DEMO_ONLY Defaults ON. While on, only the Demo Office login
+ *                           (fake patients) can use the connector, even when the
+ *                           route is on. Set to "0" only with Mike's OK.
+ *
+ * A real office also needs its own owner switch (casemate.mcp-connector.v1),
+ * which no screen can set yet, so real offices stay refused in this phase.
+ */
+
+function flagOn(value: string | undefined): boolean {
+  const v = (value ?? "").trim().toLowerCase();
+  return v === "1" || v === "true" || v === "on" || v === "yes";
+}
+
+function flagOff(value: string | undefined): boolean {
+  const v = (value ?? "").trim().toLowerCase();
+  return v === "0" || v === "false" || v === "off" || v === "no";
+}
+
+type Env = Record<string, string | undefined>;
+
+/** Direct process.env reads so Next.js can inline the public values at build time. */
+function liveEnv(): Env {
+  return {
+    MCP_CONNECTOR_ENABLED: process.env.MCP_CONNECTOR_ENABLED,
+    MCP_CONNECTOR_DEMO_ONLY: process.env.MCP_CONNECTOR_DEMO_ONLY,
+    NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  };
+}
+
+export function mcpConnectorEnabled(env: Env = liveEnv()): boolean {
+  return flagOn(env.MCP_CONNECTOR_ENABLED);
+}
+
+/** Demo-only unless someone explicitly turns it off. */
+export function mcpDemoOnly(env: Env = liveEnv()): boolean {
+  return !flagOff(env.MCP_CONNECTOR_DEMO_ONLY);
+}
+
+/** Supabase Auth is the OAuth 2.1 sign-in server: https://<ref>.supabase.co/auth/v1 */
+export function mcpAuthServerUrl(env: Env = liveEnv()): string | null {
+  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/, "");
+  return url ? `${url}/auth/v1` : null;
+}
+
+export function mcpSupabaseConfig(env: Env = liveEnv()): { url: string; anonKey: string } | null {
+  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const anonKey = env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  return url && anonKey ? { url, anonKey } : null;
+}
+
+/** Office switch row (owner controls it; read-only here). */
+export const MCP_CONNECTOR_KEY = "casemate.mcp-connector.v1";
+
+export interface OfficeConnectorSwitch {
+  enabled: boolean;
+  /** IANA zone, e.g. "America/Los_Angeles". "Today" and the greeting use it. */
+  timezone: string;
+  /** Owner's SOAP text switch. Off by default; not used by any Phase 1A tool. */
+  soapText: boolean;
+}
+
+export const DEFAULT_OFFICE_TIMEZONE = "America/Los_Angeles";
+
+export function isValidTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function normalizeConnectorSwitch(value: unknown): OfficeConnectorSwitch {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const tz = typeof raw.timezone === "string" && isValidTimeZone(raw.timezone) ? raw.timezone : DEFAULT_OFFICE_TIMEZONE;
+  const enabled = raw.enabled === true;
+  return { enabled, timezone: tz, soapText: enabled && raw.soapText === true };
+}
+
+export const MCP_SERVER_NAME = "mynotegoat";
+export const MCP_SERVER_VERSION = "0.1.0";

@@ -1,0 +1,59 @@
+/**
+ * G.O.A.T. Connector (remote MCP server), Streamable HTTP, stateless.
+ * OFF by default: unless MCP_CONNECTOR_ENABLED is on, every method is 404.
+ * Phase 1 is read-only. See docs/mcp-connector-spec.md.
+ */
+import { createMcpHandler } from "mcp-handler";
+import { mcpConnectorEnabled, mcpDemoOnly, mcpSupabaseConfig, MCP_SERVER_NAME, MCP_SERVER_VERSION } from "@/lib/mcp/config";
+import { supabaseBackend } from "@/lib/mcp/reader";
+import { bearerToken, resolveSession } from "@/lib/mcp/session";
+import { MCP_INSTRUCTIONS, registerGoatServer } from "@/lib/mcp/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
+function notFound() {
+  return new Response("Not Found", { status: 404 });
+}
+
+/** RFC 9728 challenge so the AI app knows where to sign in. */
+function resourceMetadataUrl(req: Request): string {
+  const url = new URL(req.url);
+  const host = req.headers.get("x-forwarded-host") ?? url.host;
+  const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
+  return `${proto}://${host}/.well-known/oauth-protected-resource/api/mcp`;
+}
+
+function refuse(req: Request, status: 401 | 403, message: string, hadToken: boolean) {
+  const challenge = !hadToken
+    ? `Bearer resource_metadata="${resourceMetadataUrl(req)}"`
+    : status === 401
+      ? `Bearer error="invalid_token", error_description="${message.replace(/"/g, "'")}", resource_metadata="${resourceMetadataUrl(req)}"`
+      : `Bearer error="insufficient_scope", error_description="${message.replace(/"/g, "'")}", resource_metadata="${resourceMetadataUrl(req)}"`;
+  return Response.json(
+    { jsonrpc: "2.0", error: { code: -32001, message }, id: null },
+    { status, headers: { "WWW-Authenticate": challenge, "Cache-Control": "no-store" } },
+  );
+}
+
+async function handle(req: Request): Promise<Response> {
+  if (!mcpConnectorEnabled()) return notFound();
+  const cfg = mcpSupabaseConfig();
+  if (!cfg) return notFound();
+  const token = bearerToken(req.headers.get("authorization"));
+  const session = await resolveSession(token, supabaseBackend(cfg), { demoOnly: mcpDemoOnly() });
+  if (!session.ok) {
+    if (session.status === 404) return notFound();
+    return refuse(req, session.status, session.message, Boolean(token));
+  }
+  const handler = createMcpHandler(
+    (server) => registerGoatServer(server, session.caller, { writesEnabled: false }),
+    { serverInfo: { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION }, instructions: MCP_INSTRUCTIONS },
+  );
+  const res = await handler(req);
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+export { handle as GET, handle as POST, handle as DELETE };
