@@ -36,6 +36,9 @@ export type SettingsSectionKey =
   | "documents"
   | "reports"
   | "smsTemplates"
+  // Email pickers: the Email button on a case (attorney) and on the patient's email.
+  | "attorneyEmailTemplates"
+  | "patientEmailTemplates"
   // Patient questionnaires (Send form on the patient file).
   | "forms"
   | "textReminders"
@@ -304,6 +307,18 @@ export const settingsSearchCatalog: Array<{
     key: "smsTemplates",
     title: "SMS / Text Templates",
     aliases: ["sms", "text", "text message", "messages", "imessage"],
+    parent: "templates",
+  },
+  {
+    key: "attorneyEmailTemplates",
+    title: "Attorney Email Templates",
+    aliases: ["attorney email", "email template", "email templates", "lawyer email", "records request", "bill sent", "status email", "mailto", "outlook", "email button", "update / status"],
+    parent: "templates",
+  },
+  {
+    key: "patientEmailTemplates",
+    title: "Patient Email Templates",
+    aliases: ["patient email", "email template", "email templates", "welcome email", "follow up email", "mailto", "outlook", "email button"],
     parent: "templates",
   },
   {

@@ -24,6 +24,7 @@ import { TreatmentPlanSettingsSection } from "@/components/treatment-plan-settin
 import { ReportTemplateSettingsPanel } from "@/components/report-template-settings-panel";
 import { ReminderSettingsPanel } from "@/components/reminder-settings-panel";
 import { SmsTemplateSettingsPanel } from "@/components/sms-template-settings-panel";
+import { EmailTemplatesPanel } from "@/components/email-templates-panel";
 import { PatientFormsSettingsPanel } from "@/components/patient-forms-settings-panel";
 import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings-panel";
 import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
@@ -98,6 +99,8 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   documents: false,
   reports: false,
   smsTemplates: false,
+  attorneyEmailTemplates: false,
+  patientEmailTemplates: false,
   forms: false,
   textReminders: false,
   emailSettings: false,
@@ -140,6 +143,7 @@ type BackupModuleId =
   | "documentTemplates"
   | "reportTemplates"
   | "smsTemplates"
+  | "emailTemplates"
   | "patientForms"
   | "appointments"
   | "encounters"
@@ -266,6 +270,12 @@ const backupModules: BackupModuleDefinition[] = [
     label: "SMS / Text Templates",
     description: "Patient text message templates (sent manually via Messages.app)",
     keys: ["casemate.sms-templates.v1"],
+  },
+  {
+    id: "emailTemplates",
+    label: "Attorney / Patient Email Templates",
+    description: "Email templates for attorneys and patients (opened in your mail app)",
+    keys: ["casemate.email-templates.v1"],
   },
   {
     id: "patientForms",
@@ -2905,6 +2915,16 @@ export default function SettingsPage() {
     return () => window.removeEventListener("notegoat:open-sms-templates", open);
   }, []);
 
+  // Attorney Email Templates → "Edit In Attorney Update Template": open that section and scroll to it.
+  const openAttorneyUpdateRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    openAttorneyUpdateRef.current = () => {
+      if (!showSection("attorneyUpdate")) selectTab("all");
+      setExpandedSections((current) => ({ ...current, attorneyUpdate: true, templates: true }));
+      window.setTimeout(() => document.getElementById("settings-attorney-update")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    };
+  });
+
   // The G.O.A.T. section opens for either "goat" or the old "goatPage" link,
   // so one tap has to set both or an old link would keep it stuck open.
   const toggleGoatSection = () => {
@@ -4712,6 +4732,26 @@ export default function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        hidden={!showSection("attorneyEmailTemplates")}
+        id="settings-attorney-email-templates"
+        isOpen={sectionIsOpen("attorneyEmailTemplates")}
+        onToggle={() => toggleSection("attorneyEmailTemplates")}
+        title="Attorney Email Templates"
+      >
+        <EmailTemplatesPanel kind="attorney" onEditStatus={() => openAttorneyUpdateRef.current()} />
+      </SettingsSection>
+
+      <SettingsSection
+        hidden={!showSection("patientEmailTemplates")}
+        id="settings-patient-email-templates"
+        isOpen={sectionIsOpen("patientEmailTemplates")}
+        onToggle={() => toggleSection("patientEmailTemplates")}
+        title="Patient Email Templates"
+      >
+        <EmailTemplatesPanel kind="patient" />
+      </SettingsSection>
+
+      <SettingsSection
         actions={
           <button
             className="btn btn-secondary"
@@ -4787,6 +4827,7 @@ export default function SettingsPage() {
 
       <SettingsSection
         hidden={!showSection("attorneyUpdate")}
+        id="settings-attorney-update"
         isOpen={sectionIsOpen("attorneyUpdate")}
         onToggle={() => toggleSection("attorneyUpdate")}
         title="Attorney Update Template"

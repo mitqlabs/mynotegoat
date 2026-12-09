@@ -32,6 +32,8 @@ export const UNION_MERGE_KEYS = new Set([
   "casemate.patient-folders.v1",
   // Text Reminders → Messages library: merged by id (newest wins), deletes are tombstones.
   "casemate.sms-templates.v1",
+  // Settings → Attorney / Patient Email Templates: merged by id (newest wins), deletes are tombstones.
+  "casemate.email-templates.v1",
   // Attorney Update "last sent" per case: newest send per case wins.
   "casemate.attorney-update-log.v1",
 ]);
@@ -1177,6 +1179,8 @@ async function bootstrapTableBackedEntities() {
           // it. Listing the key makes SMS templates cloud-as-truth like
           // every other synced key.
           "casemate.sms-templates.v1",
+          // Attorney / Patient Email Templates (Settings → Templates). Union-merged.
+          "casemate.email-templates.v1",
           // Patient questionnaire templates (Settings → Forms). Union-merged.
           "casemate.patient-forms.v1",
           // Automatic text reminder settings (Settings → Text Reminders).

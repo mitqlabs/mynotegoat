@@ -5507,7 +5507,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           {showCaseFields && (
             <div className="grid min-w-0 gap-1 self-start @min-[21rem]:col-span-2 @md:col-span-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Email</span>
-              <AttorneyEmailCopy contact={matchedAttorneyContact} key={matchedAttorneyContact?.name ?? ""} />
+              <AttorneyEmailCopy
+                contact={matchedAttorneyContact}
+                key={matchedAttorneyContact?.name ?? ""}
+                update={{ patient: attorneyUpdatePatient, appointments: patientAppointmentRecords, overrides: followUpOverridesByPatientId[patient.id] ?? null }}
+              />
             </div>
           )}
 

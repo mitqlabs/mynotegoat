@@ -10,6 +10,7 @@ import {
   type SmsTokenContext,
 } from "@/lib/sms-templates";
 import { blockDemoSend } from "@/lib/demo-client";
+import { registerOpenMenu, type CloseFn } from "@/lib/menu-dismiss";
 
 type Props = {
   phone: string;
@@ -29,38 +30,6 @@ const useIsomorphicLayoutEffect =
 
 const MENU_WIDTH = 240;
 const MENU_MARGIN = 8;
-
-// ── Module-level outside-click / Escape / scroll dispatcher ──
-// Each SmsSendMenu instance previously installed its own three document
-// listeners. With 100+ instances on the patients page the leak guard
-// (rightly) tripped at 100 mousedown handlers. Instead we install ONE
-// set of listeners at module load and let the currently-open menu
-// register a single close callback. Only one menu can be open at a
-// time anyway (opening a new one closes the previous via this ref).
-
-type CloseFn = (event: Event) => void;
-let activeClose: CloseFn | null = null;
-let listenersInstalled = false;
-
-function handleDocumentMouseDown(event: MouseEvent) {
-  activeClose?.(event);
-}
-function handleDocumentKeyDown(event: KeyboardEvent) {
-  if (event.key === "Escape") activeClose?.(event);
-}
-function handleWindowScroll(event: Event) {
-  activeClose?.(event);
-}
-
-function ensureGlobalListeners() {
-  if (listenersInstalled || typeof document === "undefined") return;
-  listenersInstalled = true;
-  document.addEventListener("mousedown", handleDocumentMouseDown);
-  document.addEventListener("keydown", handleDocumentKeyDown);
-  // Capture phase so a scrolling ancestor closes the menu before its own
-  // scroll handler fires.
-  window.addEventListener("scroll", handleWindowScroll, true);
-}
 
 /**
  * Clickable phone → opens a small menu of SMS templates → picks one →
@@ -111,12 +80,10 @@ export function SmsSendMenu({
     setCoords({ top, left });
   }, [open, align]);
 
-  // Register THIS menu as the active close target while it's open.
-  // No addEventListener calls in this effect — the actual document
-  // listeners live at module scope and are installed exactly once.
+  // Register THIS menu as the active close target while it's open. The shared
+  // outside-click / Escape / scroll listeners live in lib/menu-dismiss.
   useEffect(() => {
     if (!open) return;
-    ensureGlobalListeners();
     const close: CloseFn = (event) => {
       const target = event.target as Node | null;
       if (target) {
@@ -125,10 +92,7 @@ export function SmsSendMenu({
       }
       setOpen(false);
     };
-    activeClose = close;
-    return () => {
-      if (activeClose === close) activeClose = null;
-    };
+    return registerOpenMenu(close);
   }, [open]);
 
   const handlePick = (body: string) => {

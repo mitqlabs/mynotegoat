@@ -45,7 +45,7 @@ test("Office tab: Office Settings, Schedule, Reminders, Team, Roles, Marketing",
 
 test("Templates tab: Contacts moved from Office, Narrative split from Documents", () => {
   const templates = SETTINGS_TABS.find((t) => t.id === "templates")!.keys;
-  assert.deepEqual(templates.slice(0, 7), ["templates", "contactCategories", "documents", "reports", "smsTemplates", "emailSettings", "attorneyUpdate"]);
+  assert.deepEqual(templates.slice(0, 9), ["templates", "contactCategories", "documents", "reports", "smsTemplates", "attorneyEmailTemplates", "patientEmailTemplates", "emailSettings", "attorneyUpdate"]);
   assert.equal(SETTINGS_TABS.find((t) => t.id === "office")!.keys.includes("contactCategories"), false);
   const documents = page.slice(page.indexOf('title="Document Templates"'), page.indexOf('title="Narrative Templates"'));
   assert.equal(documents.includes("ReportTemplateSettingsPanel"), false);
@@ -83,6 +83,8 @@ test("old ?section= links land on the right tab and open the whole path", () => 
     ["documents", "templates", ["documents", "templates"]],
     ["reports", "templates", ["reports", "templates"]],
     ["smsTemplates", "templates", ["smsTemplates", "templates"]],
+    ["attorneyEmailTemplates", "templates", ["attorneyEmailTemplates", "templates"]],
+    ["patientEmailTemplates", "templates", ["patientEmailTemplates", "templates"]],
     ["forms", "templates", ["forms", "templates"]],
     ["emailSettings", "templates", ["emailSettings", "templates"]],
     ["attorneyUpdate", "templates", ["attorneyUpdate", "templates"]],

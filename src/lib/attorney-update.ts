@@ -443,6 +443,24 @@ export function findBrokenTokens(template: string, fields: readonly string[]): s
 }
 
 export function buildAttorneyUpdateEmail(input: AttorneyUpdateInput): AttorneyUpdateEmail {
+  const { values, sentences } = buildAttorneyUpdateValues(input);
+  const { settings } = input;
+  return {
+    subject: renderAttorneyUpdateTemplate(settings.subjectTemplate, values).replace(/\s*\(DOI \)/, "").replace(/\s+/g, " ").trim(),
+    body: renderAttorneyUpdateTemplate(settings.bodyTemplate, values),
+    sentences,
+  };
+}
+
+/**
+ * Every {{FIELD}} value for one case (All Updates, names, dates, each referral
+ * line). The Attorney Update Email and the Attorney Email Templates both fill
+ * their wording from this one map.
+ */
+export function buildAttorneyUpdateValues(input: AttorneyUpdateInput): {
+  values: Record<AttorneyUpdateField, string>;
+  sentences: AttorneyUpdateEmail["sentences"];
+} {
   const { patient, settings, today } = input;
   const inc = settings.include;
   const matrix = (patient.matrix ?? {}) as Record<string, string | undefined>;
@@ -485,8 +503,7 @@ export function buildAttorneyUpdateEmail(input: AttorneyUpdateInput): AttorneyUp
     RB_SENT: rbSent,
   };
   return {
-    subject: renderAttorneyUpdateTemplate(settings.subjectTemplate, values).replace(/\s*\(DOI \)/, "").replace(/\s+/g, " ").trim(),
-    body: renderAttorneyUpdateTemplate(settings.bodyTemplate, values),
+    values,
     sentences: { lastAppointment, nextAppointment, xray, mri, specialist, dischargeDate, rbSent },
   };
 }
