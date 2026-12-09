@@ -1,5 +1,5 @@
 /**
- * Phase 1A read-only G.O.A.T. Connector tools:
+ * Phase 1A read-only G.O.A.T. Connector tools (Phase 1B tools: case-tools.ts, office-tools.ts):
  *   goat_whoami, goat_search_patients, goat_get_patient, goat_schedule_day, goat_visits.
  * Nothing here writes. Each tool checks the same page access the screens use.
  */
@@ -31,10 +31,11 @@ import {
   type ToolResult,
 } from "@/lib/mcp/tools/shared";
 import { CANT_VERIFY } from "@/lib/mcp/session";
+import { loadPatients } from "@/lib/mcp/data";
 
-const LIST_CAP = 50;
+export const LIST_CAP = 50;
 
-const locationArg = z
+export const locationArg = z
   .string()
   .max(80)
   .optional()
@@ -50,17 +51,12 @@ const STATUS_WORDS: Record<GoatApptStatus, string> = {
   Rescheduled: "rescheduled",
 };
 
-function statusWords(status: GoatApptStatus, isoDate: string, today: string): string {
+export function statusWords(status: GoatApptStatus, isoDate: string, today: string): string {
   if (status === "Scheduled" && isoDate < today) return "never checked in";
   return STATUS_WORDS[status];
 }
 
-async function loadPatients(caller: McpCaller): Promise<PatientRowLite[] | null> {
-  const res = await caller.reader.patients(caller.workspaceId);
-  return res.ok ? res.data : null;
-}
-
-function patientSummary(caller: McpCaller, p: PatientRowLite) {
+export function patientSummary(caller: McpCaller, p: PatientRowLite) {
   const a = attorneyWords(p.attorney);
   return {
     patient_id: p.id,
@@ -77,7 +73,7 @@ function patientSummary(caller: McpCaller, p: PatientRowLite) {
   };
 }
 
-function patientMatches(p: PatientRowLite, query: string): boolean {
+export function patientMatches(p: PatientRowLite, query: string): boolean {
   const q = query.trim();
   if (!q) return false;
   if (p.id === q) return true;
@@ -87,7 +83,7 @@ function patientMatches(p: PatientRowLite, query: string): boolean {
 }
 
 /** One patient from a name or id; two or more come back as a question. */
-function pickPatient(caller: McpCaller, patients: PatientRowLite[], query: string): ToolResult | { patient: PatientRowLite } {
+export function pickPatient(caller: McpCaller, patients: PatientRowLite[], query: string): ToolResult | { patient: PatientRowLite } {
   const exact = patients.find((p) => p.id === query.trim());
   if (exact) return { patient: exact };
   const hits = patients.filter((p) => patientMatches(p, query));
@@ -105,12 +101,12 @@ function pickPatient(caller: McpCaller, patients: PatientRowLite[], query: strin
   return { patient: hits[0] };
 }
 
-function visitsFor(p: PatientRowLite, appts: AppointmentRowLite[]): AppointmentRowLite[] {
+export function visitsFor(p: PatientRowLite, appts: AppointmentRowLite[]): AppointmentRowLite[] {
   const name = (p.full_name || "").trim().toLowerCase();
   return appts.filter((a) => a.patient_id === p.id || (!a.patient_id && name && (a.patient_name || "").trim().toLowerCase() === name));
 }
 
-function visitLine(caller: McpCaller, a: AppointmentRowLite, today: string, patient?: PatientRowLite) {
+export function visitLine(caller: McpCaller, a: AppointmentRowLite, today: string, patient?: PatientRowLite) {
   const s = apptStatus(a.status);
   return {
     appointment_id: a.id,
@@ -259,6 +255,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
     );
     return {
       ok: true,
+      about: { id: p.id, name: displayName(p.full_name) },
       data: {
         ...patientSummary(caller, p),
         sex: p.sex || "",

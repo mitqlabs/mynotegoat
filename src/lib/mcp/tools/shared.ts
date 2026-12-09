@@ -26,22 +26,30 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   /** Page the person must be able to open. null = everyone. */
   area: PortalFeature | null;
   input: S;
+  /** Briefing / lists / totals: counts as several calls for the rate limit. */
+  heavy?: boolean;
   run: (caller: McpCaller, args: z.infer<S>, now: Date) => Promise<ToolResult>;
 }
 
-export type ToolResult = { ok: true; data: Record<string, unknown> } | { ok: false; refusal: string };
+export type ToolResult =
+  | { ok: true; data: Record<string, unknown>; /** Activity Log only: the one patient this was about. */ about?: { id: string; name: string } }
+  | { ok: false; refusal: string; reason?: "area" | "rate" | "input" | "error" | "other" };
 
 export const AREA_LABEL: Partial<Record<PortalFeature, string>> = {
   patients: "the Patient List",
   appointments: "the Schedule",
   encounters: "Encounters",
   billing: "Billing",
+  contacts: "Contacts",
+  keyDates: "Key Dates",
+  myFiles: "My Files",
 };
 
 export function refuseArea(caller: McpCaller, area: PortalFeature): ToolResult {
   return {
     ok: false,
     refusal: `Your NoteGoat role (${roleLabel(caller.access.roleTier)}) can't open ${AREA_LABEL[area] ?? area}, so G.O.A.T. can't answer that for you.`,
+    reason: "area",
   };
 }
 

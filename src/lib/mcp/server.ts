@@ -9,6 +9,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "@/lib/mcp/session";
 import { READ_TOOLS } from "@/lib/mcp/tools/read-tools";
+import { CASE_TOOLS } from "@/lib/mcp/tools/case-tools";
+import { OFFICE_TOOLS } from "@/lib/mcp/tools/office-tools";
+import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
 export const MCP_INSTRUCTIONS =
@@ -17,7 +20,7 @@ export const MCP_INSTRUCTIONS =
   "If a tool says the person can't see that area, say so in a sentence and stop. Do not invent patients, dates, balances, or attorneys. " +
   "Today follows the office timezone from goat_whoami. When the office has more than one location, say which location scope you used. " +
   "When a tool returns needs_choice, ask which patient they mean instead of guessing. \"Self\" as an attorney means no attorney. " +
-  "This connector is read-only right now: you cannot create, change, delete, or send anything in NoteGoat, and you cannot see source code, passwords, or other offices.";
+  "This connector is read-only right now: you cannot create, change, delete, or send anything in NoteGoat, and you cannot see source code, passwords, visit note (SOAP) text, or other offices. NoteGoat keeps a log entry each time you use a tool.";
 
 export const GOAT_PERSONA =
   "Greet with the time of day in the office timezone (Good Morning before noon, Good Afternoon until 5:00 PM, Good Evening after). " +
@@ -25,23 +28,39 @@ export const GOAT_PERSONA =
   "Say visit statuses in ordinary words: checked in, checked out, canceled, a no-show, rescheduled, scheduled (on a past date: never checked in).";
 
 export function registeredTools(opts: { writesEnabled: boolean }): ToolDef[] {
-  const tools = [...READ_TOOLS];
+  const tools = [...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS];
   for (const t of tools) {
     if (t.kind !== "read" && !opts.writesEnabled) throw new Error(`Write tool ${t.name} needs MCP_CONNECTOR_WRITES_ENABLED.`);
   }
   return tools;
 }
 
-/** Run one tool for one caller: page check, input check, then the read. */
-export async function runTool(tool: ToolDef, caller: McpCaller, rawArgs: unknown, now: Date): Promise<ToolResult> {
+async function runToolInner(tool: ToolDef, caller: McpCaller, rawArgs: unknown, now: Date): Promise<ToolResult> {
+  if (!takeRateLimit(caller.userId, tool.heavy ? HEAVY_TOOL_COST : 1, now.getTime())) return { ok: false, refusal: RATE_LIMIT_REFUSAL, reason: "rate" };
   if (tool.area && !caller.access.canView(tool.area)) return refuseArea(caller, tool.area);
   const parsed = tool.input.safeParse(rawArgs ?? {});
-  if (!parsed.success) return { ok: false, refusal: `That request is missing something: ${parsed.error.issues.map((i) => i.path.join(".") || i.message).join(", ")}.` };
+  if (!parsed.success) {
+    return { ok: false, reason: "input", refusal: `That request is missing something: ${parsed.error.issues.map((i) => i.path.join(".") || i.message).join(", ")}.` };
+  }
   try {
     return await tool.run(caller, parsed.data, now);
   } catch {
-    return { ok: false, refusal: "G.O.A.T. hit a problem reading NoteGoat. Nothing was changed. Please try again." };
+    return { ok: false, reason: "error", refusal: "G.O.A.T. hit a problem reading NoteGoat. Nothing was changed. Please try again." };
   }
+}
+
+/** Run one tool for one caller: rate limit, page check, input check, the read, then one Activity Log row. */
+export async function runTool(tool: ToolDef, caller: McpCaller, rawArgs: unknown, now: Date): Promise<ToolResult> {
+  const result = await runToolInner(tool, caller, rawArgs, now);
+  await recordActivity(caller, {
+    tool: tool.name,
+    title: tool.title,
+    ok: result.ok,
+    refused: result.ok ? undefined : result.reason ?? "other",
+    patientId: result.ok ? result.about?.id : undefined,
+    patientName: result.ok ? result.about?.name : undefined,
+  });
+  return result;
 }
 
 export function toolResultContent(result: ToolResult) {

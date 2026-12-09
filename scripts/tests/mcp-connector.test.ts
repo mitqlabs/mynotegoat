@@ -1,6 +1,7 @@
 /**
- * G.O.A.T. Connector (MCP) Phase 1A: switches, sign-in checks, role scoping,
- * the first read-only tools, the real MCP handshake, and a read-only guard.
+ * G.O.A.T. Connector (MCP) Phase 1: switches, sign-in checks, role scoping,
+ * every read-only tool, the Activity Log row, the rate limit, the sign-in
+ * return path, the real MCP handshake, and a read-only guard.
  * Made-up fixtures only (no patient data, no network, no database).
  * Run: npx tsx scripts/tests/mcp-connector.test.ts
  */
@@ -10,7 +11,14 @@ import { join } from "node:path";
 import { createMcpHandler } from "mcp-handler";
 import { mcpConnectorEnabled, mcpDemoOnly, mcpAuthServerUrl, normalizeConnectorSwitch } from "../../src/lib/mcp/config";
 import { resolveSession, bearerToken, CANT_VERIFY, type McpCaller } from "../../src/lib/mcp/session";
-import type { AppointmentRowLite, McpBackend, McpReader, McpUser, PatientRowLite } from "../../src/lib/mcp/reader";
+import type { AppointmentRowLite, AuditRowInput, EncounterRowLite, FileRowLite, McpBackend, McpReader, McpUser, PatientRowLite } from "../../src/lib/mcp/reader";
+import { caseReadTool, listTodosTool, listCasesTool, billingForPatientTool, billingTotalsTool, listEncountersTool } from "../../src/lib/mcp/tools/case-tools";
+import { dailyBriefingTool, attentionTodayTool, listKeyDatesTool, listContactsTool, listFilesTool, officeClock } from "../../src/lib/mcp/tools/office-tools";
+import { resetRateLimits, takeRateLimit, RATE_LIMIT_PER_MINUTE } from "../../src/lib/mcp/activity";
+import { safeConsentPath, consentPathFor } from "../../src/lib/mcp/consent-path";
+import { safeNextPath } from "../../src/lib/goat-app";
+import { groupPatientCases } from "../../src/lib/patient-folders";
+import { ENCOUNTER_COLUMNS } from "../../src/lib/mcp/reader";
 import { registerGoatServer, registeredTools, runTool } from "../../src/lib/mcp/server";
 import { getPatientTool, scheduleDayTool, searchPatientsTool, visitsTool, whoamiTool } from "../../src/lib/mcp/tools/read-tools";
 import { isoDateInZone, parseDateInput } from "../../src/lib/mcp/tools/shared";
@@ -49,12 +57,62 @@ function pat(id: string, full: string, extra: Partial<PatientRowLite> = {}): Pat
   };
 }
 const patients: PatientRowLite[] = [
-  pat("p1", "Quill, Rosa", { matrix: { initialExam: "10/05/2026", discharge: "12/01/2026", reExam1: "11/05/2026" }, alerts: ["Latex allergy"] }),
+  pat("p1", "Quill, Rosa", {
+    matrix: { initialExam: "10/05/2026", discharge: "12/01/2026", reExam1: "11/05/2026", xrayFindings: "Mild straightening of the cervical curve.", lien: "10/06/2026", billed: "900", paidAmount: "100", additionalDois: "2026-11-15" },
+    alerts: ["Latex allergy"],
+    xray_referrals: [{ center: "Cedar Imaging", regions: ["C-Spine"], sentDate: "10/06/2026", doneDate: "10/09/2026", reportReceivedDate: "10/12/2026" }],
+    mri_referrals: [{ center: "Maple MRI", regions: ["L-Spine"], sentDate: "10/20/2026" }],
+    specialist_referrals: [{ specialist: "Dr. Oak (Pain Management)", sentDate: "11/01/2026", recommendations: "Consider injections." }],
+  }),
   pat("p2", "Quill, Ronan", { location_id: "loc-b" }),
   pat("p3", "Ember, Tobin", { attorney: "Self", is_cash_patient: false, location_id: "loc-b" }),
   pat("p4", "Fable, Nikolay", { location_id: "loc-a" }),
   pat("p5", "Gale, Ivy", { attorney: "", matrix: {} }),
+  pat("p6", "Harbor, Juno", { case_status: "Discharged", attorney: "Lantern Law", matrix: { initialExam: "08/01/2026", discharge: "11/20/2026" } }),
 ];
+const encounters: EncounterRowLite[] = [
+  { id: "e1", patient_id: "p1", patient_name: "Quill, Rosa", provider: "Dr. Wren", appointment_type: "Office Visit", encounter_date: "11/20/2026", start_time: "09:00", diagnoses: [{ code: "S13.4XXA", description: "Neck sprain" }], charges: [{ unitPrice: 120, units: 2 }, { unitPrice: 60, units: 1 }], signed: true, signed_at: "2026-11-20" },
+  { id: "e2", patient_id: "p1", patient_name: "Quill, Rosa", provider: "Dr. Wren", appointment_type: "Re-Exam", encounter_date: "12/01/2026", start_time: "09:00", diagnoses: [], charges: [{ unitPrice: 200, units: 1 }], signed: false, signed_at: null },
+  { id: "e3", patient_id: "p6", patient_name: "Harbor, Juno", provider: "Dr. Wren", appointment_type: "Office Visit", encounter_date: "11/10/2026", start_time: "10:00", diagnoses: [], charges: [], signed: true, signed_at: null },
+];
+const fileRows: FileRowLite[] = [
+  { id: "f1", folder_id: "fold-p1", name: "Intake Form.pdf", mime_type: "application/pdf", size_bytes: 20480, deleted: false, created_at_record: "2026-10-05T17:00:00Z" },
+  { id: "f2", folder_id: "fold-p1-img", name: "C-Spine Report.pdf", mime_type: "application/pdf", size_bytes: 4096, deleted: false, created_at_record: "2026-10-12T17:00:00Z" },
+  { id: "f3", folder_id: "fold-p1", name: "Old Scan.pdf", mime_type: "application/pdf", size_bytes: 100, deleted: true, created_at_record: "2026-10-01T17:00:00Z" },
+  { id: "f4", folder_id: "fold-p2", name: "Someone Else.pdf", mime_type: "application/pdf", size_bytes: 100, deleted: false, created_at_record: "2026-10-01T17:00:00Z" },
+];
+const officeKv: Record<string, unknown> = {
+  "casemate.case-note-entries.v1": [
+    { id: "n1", patientId: "p1", text: "Called Lantern Law about the lien.", date: "2026-11-02", author: "Pat" },
+    { id: "n2", patientId: "p1", text: "Deleted note", date: "2026-11-03", author: "Pat", deleted: true },
+    { id: "n3", patientId: "p2", text: "Other patient note", date: "2026-11-03", author: "Pat" },
+  ],
+  "casemate.tasks.v1": [
+    { id: "t1", title: "Request MRI report for Rosa", priority: "High", done: false, dueDate: "2026-12-01", patientId: "p1", assignee: "Pat Front Desk" },
+    { id: "t2", title: "Order supplies", priority: "Low", done: false, dueDate: "2026-12-08" },
+    { id: "t3", title: "Cleared one", priority: "Low", done: false, dueDate: "2026-12-01" },
+    { id: "t4", title: "Done one", priority: "Low", done: true, dueDate: "2026-12-01" },
+  ],
+  "casemate.cleared-tasks.v1": [{ id: "task:t3", cleared: true, by: "Pat", updatedAt: "2026-12-02" }],
+  "casemate.patient-follow-up-overrides.v1": { p1: { patientId: "p1", xray: {}, mriCt: {}, specialist: { notNeeded: true } } },
+  "casemate.patient-billing.v1": { p6: { patientId: "p6", billedAmount: 2500, paidAmount: 500, paidDate: "12/02/2026", adjustments: [] } },
+  "casemate.key-dates.v1": [
+    { id: "k1", startDate: "2026-12-24", endDate: "2026-12-25", officeStatus: "Closed", reason: "Holiday" },
+    { id: "k2", startDate: "2026-11-01", endDate: "2026-11-01", officeStatus: "Closed", reason: "Past closure" },
+  ],
+  "casemate.contact-directory.v1": [
+    { id: "c1", name: "Lantern Law", category: "Attorney", phone: "(555) 010-1111", email: "intake@lantern.example", fax: "(555) 010-1112" },
+    { id: "c2", name: "Dr. Oak", category: "Specialist", subCategory: "Pain Management", phone: "(555) 010-2222", email: "" },
+  ],
+  "casemate.files.v1": {
+    folders: [
+      { id: "fold-p1", name: "Quill, Rosa", parentId: "root", isSystemFolder: true, patientId: "p1" },
+      { id: "fold-p1-img", name: "Imaging", parentId: "fold-p1", isSystemFolder: false },
+      { id: "fold-p2", name: "Quill, Ronan", parentId: "root", isSystemFolder: true, patientId: "p2" },
+    ],
+    files: [],
+  },
+};
 function ap(id: string, pid: string, date: string, status: string, type = "Office Visit", time = "09:00", storedName = ""): AppointmentRowLite {
   return { id, patient_id: pid, patient_name: storedName, provider: "Dr. Wren", location: "", appointment_type: type, room: "", date, start_time: time, duration_min: 15, status };
 }
@@ -78,7 +136,8 @@ const members: Members = {
 };
 
 const writes: string[] = [];
-function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean; kvError?: boolean } = {}): McpBackend {
+const auditRows: AuditRowInput[] = [];
+function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean; kvError?: boolean; auditFails?: boolean } = {}): McpBackend {
   const users: Record<string, McpUser> = {
     "tok-owner": { id: OWNER, email: "owner@example.test", email_confirmed_at: "2026-01-01" },
     "tok-demo": { id: DEMO, email: "demo@example.test", app_metadata: { demo_office: true }, email_confirmed_at: "2026-01-01" },
@@ -90,6 +149,7 @@ function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean
   const kvBase: Record<string, unknown> = {
     "casemate.office-settings.v1": office,
     "casemate.mcp-connector.v1": { enabled: true, timezone: "America/Los_Angeles" },
+    ...officeKv,
     ...(opts.kv ?? {}),
   };
   const reader: McpReader = new Proxy({
@@ -121,13 +181,29 @@ function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean
           .sort((x, y) => (x.date + x.start_time).localeCompare(y.date + y.start_time)),
       };
     },
+    async encounters(_ws: string, range: { patientIds?: string[] }) {
+      return { ok: true as const, data: encounters.filter((e) => !range.patientIds || range.patientIds.includes(e.patient_id)) };
+    },
+    async files() {
+      return { ok: true as const, data: fileRows };
+    },
   }, {
     get(target, prop) {
       if (!(prop in target)) writes.push(String(prop));
       return (target as Record<string | symbol, unknown>)[prop];
     },
   }) as McpReader;
-  return { getUser: async (t) => users[t] ?? null, readerFor: () => reader };
+  return {
+    getUser: async (t) => users[t] ?? null,
+    readerFor: () => reader,
+    auditFor: () => ({
+      async append(row: AuditRowInput) {
+        if (opts.auditFails) throw new Error("audit down");
+        auditRows.push(row);
+        return true;
+      },
+    }),
+  };
 }
 
 async function callerFor(token: string, opts: Parameters<typeof fakeBackend>[0] = {}): Promise<McpCaller> {
@@ -137,6 +213,7 @@ async function callerFor(token: string, opts: Parameters<typeof fakeBackend>[0] 
 }
 
 async function run(tool: ToolDef, caller: McpCaller, args: unknown) {
+  resetRateLimits();
   return runTool(tool as unknown as ToolDef, caller, args, NOW);
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -341,10 +418,240 @@ test("bad input is a sentence, not a crash", async () => {
   assert.equal(r.ok, false);
 });
 
+// ---- Phase 1B: case details, to-dos, lists, billing, encounters, office --
+type Ok = { ok: true; data: Record<string, any>; about?: { id: string; name: string } }; // eslint-disable-line @typescript-eslint/no-explicit-any
+async function ok(tool: unknown, caller: McpCaller, args: unknown): Promise<Ok> {
+  const r = await run(tool as ToolDef, caller, args);
+  assert.ok(r.ok, `expected ok: ${!r.ok ? r.refusal : ""}`);
+  return r as Ok;
+}
+async function refused(tool: unknown, caller: McpCaller, args: unknown): Promise<string> {
+  const r = await run(tool as ToolDef, caller, args);
+  assert.equal(r.ok, false);
+  return (r as { refusal: string }).refusal;
+}
+
+test("goat_case_read: notes, Case Flow, to-dos, imaging, marks, details, extra DOIs", async () => {
+  const r = await ok(caseReadTool, await callerFor("tok-owner"), { patient: "p1" });
+  const d = r.data;
+  assert.deepEqual(r.about, { id: "p1", name: "Rosa Quill" });
+  assert.equal(d.general_notes.count, 1);
+  assert.equal(d.general_notes.newest_first[0].text, "Called Lantern Law about the lien.");
+  assert.ok(d.case_flow.some((i: { category: string }) => i.category === "Lien / LOP"));
+  assert.ok(!d.case_flow.some((i: { category: string }) => i.category === "Specialist"), "No Spcl clears the Specialist row");
+  assert.deepEqual(d.todos.open.map((t: { title: string }) => t.title), ["Request MRI report for Rosa"]);
+  assert.equal(d.imaging_and_specialists.xray[0].center, "Cedar Imaging");
+  assert.equal(d.imaging_and_specialists.xray_findings, "Mild straightening of the cervical curve.");
+  assert.equal(d.imaging_and_specialists.specialists[0].recommendations, "Consider injections.");
+  assert.deepEqual(d.imaging_and_specialists.marked.specialist, ["No Spcl"]);
+  assert.equal(d.details.discharge, "12/01/2026");
+  assert.equal(d.details.lien, "10/06/2026");
+  assert.deepEqual(d.additional_dates_of_injury, ["11/15/2026"]);
+  assert.doesNotMatch(JSON.stringify(d), /soap|billed|paid/i);
+});
+test("goat_case_read: a member's hidden panel stays hidden", async () => {
+  const d = (await ok(caseReadTool, await callerFor("tok-staff"), { patient: "p1" })).data;
+  assert.equal(d.details, null);
+  assert.deepEqual(d.hidden_for_your_role, ["Additional Details"]);
+});
+test("goat_case_read: office-wide hidden notes panel is left out", async () => {
+  const c = await callerFor("tok-owner", { kv: { "casemate.patient-page-prefs.v1": { mode: { notes: "hide" } } } });
+  const d = (await ok(caseReadTool, c, { patient: "p1" })).data;
+  assert.equal(d.general_notes, null);
+  assert.ok(d.hidden_for_your_role.includes("General Notes"));
+  assert.doesNotMatch(JSON.stringify(d), /Called Lantern Law/);
+});
+test("Demo Office: folder name edits show everywhere", async () => {
+  const folder = groupPatientCases(patients.map((p) => ({ id: p.id, fullName: p.full_name, dob: p.dob, phone: p.phone, caseStatus: p.case_status, dateOfLoss: p.date_of_loss }))).folders.find((f) => f.caseIds.includes("p4"))!;
+  const c = await callerFor("tok-demo", { kv: { "casemate.patient-folders.v1": { people: { [folder.id]: { fullName: "Fable, Nikolai", dob: "01/02/1990", phone: "(555) 010-9999" } }, notes: [{ id: "fn1", folderId: folder.id, text: "Folder note for Nikolai", date: "2026-12-01", author: "Pat" }], todos: [{ id: "ft1", folderId: folder.id, title: "Call Nikolai back", dueDate: "2026-12-09", done: false }] } } });
+  const s = (await ok(searchPatientsTool, c, { query: "Nikolai" })).data;
+  assert.equal(s.count, 1);
+  assert.equal(s.patients[0].name, "Nikolai Fable");
+  assert.equal(s.patients[0].phone, "(555) 010-9999");
+  const d = (await ok(caseReadTool, c, { patient: "p4" })).data;
+  assert.equal(d.name, "Nikolai Fable");
+  assert.ok(d.general_notes.newest_first.some((n: { text: string; folder_note?: boolean }) => n.folder_note && n.text === "Folder note for Nikolai"));
+  assert.ok(d.todos.open.some((t: { title: string }) => t.title === "Call Nikolai back"));
+  // A real office (folders off) keeps the case-row name.
+  const o = await callerFor("tok-owner", { kv: { "casemate.patient-folders.v1": { people: { [folder.id]: { fullName: "Fable, Nikolai" } } } } });
+  assert.equal((await ok(searchPatientsTool, o, { query: "Nikolai" })).data.count, 0);
+});
+test("goat_list_todos: open / overdue / today; cleared and done left out; alerts", async () => {
+  const c = await callerFor("tok-owner");
+  const open = (await ok(listTodosTool, c, { include_alerts: true })).data;
+  assert.deepEqual(open.todos.map((t: { title: string }) => t.title), ["Request MRI report for Rosa", "Order supplies"]);
+  assert.equal(open.overdue, 1);
+  assert.equal(open.todos[0].patient, "Rosa Quill");
+  assert.deepEqual(open.alerts, [{ patient_id: "p1", patient: "Rosa Quill", alerts: ["Latex allergy"] }]);
+  assert.deepEqual((await ok(listTodosTool, c, { which: "today" })).data.todos.map((t: { title: string }) => t.title), ["Order supplies"]);
+  assert.deepEqual((await ok(listTodosTool, c, { which: "overdue" })).data.todos.map((t: { title: string }) => t.title), ["Request MRI report for Rosa"]);
+  const all = (await ok(listTodosTool, c, { which: "all" })).data;
+  assert.ok(all.todos.some((t: { title: string }) => t.title === "Done one"));
+  assert.ok(!all.todos.some((t: { title: string }) => t.title === "Cleared one"));
+  assert.equal((await ok(listTodosTool, c, { assignee: "pat" })).data.count, 1);
+  const hidden = await callerFor("tok-owner", { kv: { "casemate.patient-page-prefs.v1": { mode: { reExam: "hide" } } } });
+  assert.match(await refused(listTodosTool, hidden, {}), /Case Flow & To-Do panel is hidden/);
+});
+test("goat_list_cases: owner/admin only; each list", async () => {
+  assert.match(await refused(listCasesTool, await callerFor("tok-staff"), { kind: "open_by_attorney" }), /owner and admins/);
+  const c = await callerFor("tok-owner");
+  const notSeen = (await ok(listCasesTool, c, { kind: "not_seen_in_days", days: 14 })).data;
+  assert.deepEqual(notSeen.cases.map((x: { patient_id: string }) => x.patient_id), ["p2", "p3", "p4"]);
+  assert.ok(!notSeen.cases.some((x: { patient_id: string }) => x.patient_id === "p5"), "intake is not an open case");
+  const dns = (await ok(listCasesTool, c, { kind: "discharged_not_submitted" })).data;
+  assert.deepEqual(dns.cases.map((x: { patient_id: string }) => x.patient_id).sort(), ["p1", "p6"]);
+  const byAtty = (await ok(listCasesTool, c, { kind: "open_by_attorney" })).data;
+  assert.equal(byAtty.by_attorney[0].attorney, "Lantern Law");
+  assert.ok(byAtty.by_attorney.some((g: { attorney: string }) => g.attorney === "no attorney"));
+  const owed = (await ok(listCasesTool, c, { kind: "discharged_owed_over", amount: 1000 })).data;
+  assert.deepEqual(owed.cases.map((x: { patient_id: string; owed: string }) => [x.patient_id, x.owed]), [["p6", "$2,000.00"]]);
+  const atty = (await ok(listCasesTool, c, { kind: "owed_for_attorney", attorney: "lantern" })).data;
+  assert.equal(atty.total_owed, "$2,400.00");
+  assert.match(await refused(listCasesTool, c, { kind: "owed_for_attorney" }), /Which attorney/);
+  const re = (await ok(listCasesTool, c, { kind: "reexam_this_week" })).data;
+  assert.equal(re.week, "12/07/2026 to 12/13/2026");
+});
+test("goat_list_cases: money lists need billing figures", async () => {
+  const c = await callerFor("tok-owner", { kv: { "casemate.patient-page-prefs.v1": { mode: { billingFigures: "hide" } } } });
+  assert.match(await refused(listCasesTool, c, { kind: "discharged_owed_over" }), /Billing figures are hidden/);
+  assert.equal((await ok(listCasesTool, c, { kind: "open_by_attorney" })).ok, true);
+});
+test("goat_billing_for_patient: patient-page rule (encounter charges first), and role rules", async () => {
+  const c = await callerFor("tok-owner");
+  const p1 = (await ok(billingForPatientTool, c, { patient: "p1" })).data;
+  assert.deepEqual([p1.billed, p1.paid, p1.owed, p1.billed_from], ["$500.00", "$100.00", "$400.00", "encounter charges"]);
+  const p6 = (await ok(billingForPatientTool, c, { patient: "p6" })).data;
+  assert.deepEqual([p6.billed, p6.paid, p6.owed, p6.billed_from, p6.paid_date], ["$2,500.00", "$500.00", "$2,000.00", "billing record", "12/02/2026"]);
+  const p2 = (await ok(billingForPatientTool, c, { patient: "p2" })).data;
+  assert.equal(p2.owed, "$0.00");
+  assert.match(await refused(billingForPatientTool, await callerFor("tok-staff"), { patient: "p1" }), /can't open Billing/);
+  const hidden = await callerFor("tok-owner", { kv: { "casemate.patient-page-prefs.v1": { mode: { additionalDetails: "hide" } } } });
+  assert.match(await refused(billingForPatientTool, hidden, { patient: "p1" }), /Billing figures are hidden/);
+});
+test("goat_billing_totals: office totals and this month's collections", async () => {
+  const d = (await ok(billingTotalsTool, await callerFor("tok-owner"), {})).data;
+  assert.deepEqual([d.total_billed, d.total_paid, d.total_owed, d.collected_this_month], ["$3,000.00", "$600.00", "$2,400.00", "$500.00"]);
+  const birch = (await ok(billingTotalsTool, await callerFor("tok-owner"), { location: "Birch" })).data;
+  assert.equal(birch.total_billed, "$0.00");
+  assert.match(await refused(billingTotalsTool, await callerFor("tok-staff"), {}), /can't open Billing/);
+});
+test("goat_list_encounters: dates, signed, diagnoses; never SOAP; charges only with billing", async () => {
+  const d = (await ok(listEncountersTool, await callerFor("tok-owner"), {})).data;
+  assert.equal(d.count, 3);
+  assert.equal(d.unsigned, 1);
+  assert.deepEqual(d.encounters.map((e: { date: string }) => e.date), ["11/10/2026", "11/20/2026", "12/01/2026"]);
+  assert.equal(d.encounters[1].charges, "$300.00");
+  assert.deepEqual(d.encounters[1].diagnoses, [{ code: "S13.4XXA", description: "Neck sprain" }]);
+  assert.doesNotMatch(JSON.stringify(d), /"soap"/);
+  const staff = (await ok(listEncountersTool, await callerFor("tok-staff"), { unsigned_only: true })).data;
+  assert.equal(staff.charges_shown, false);
+  assert.equal(staff.count, 1);
+  assert.ok(!("charges" in staff.encounters[0]));
+  const since = (await ok(listEncountersTool, await callerFor("tok-owner"), { from: "11/15/2026" })).data;
+  assert.equal(since.count, 2);
+  assert.ok(ENCOUNTER_COLUMNS_SAFE());
+});
+test("goat_daily_briefing: owner gets every box; staff gets no admin boxes", async () => {
+  const d = (await ok(dailyBriefingTool, await callerFor("tok-owner"), {})).data;
+  assert.equal(d.greeting, "Good Morning");
+  assert.equal(d.today, "12/08/2026");
+  assert.equal(d.todays_schedule.visits, 3);
+  assert.equal(d.todays_schedule.checked_in, 1);
+  assert.equal(d.next_open_day.date, "12/09/2026");
+  assert.deepEqual(d.new_patient_intake.patients.map((p: { name: string }) => p.name), ["Ivy Gale"]);
+  assert.equal(d.todos_and_alerts.overdue[0].title, "Request MRI report for Rosa");
+  assert.ok(d.end_of_day.seen_without_note.includes("Nikolay Fable (9:30 AM)"));
+  assert.equal(typeof d.appointment_check, "string");
+  assert.match(d.quick_biz, /Quick Biz/);
+  assert.equal(typeof d.case_review, "string");
+  assert.match(d.goat_mail, /isn't available through the connector yet/);
+  const s = (await ok(dailyBriefingTool, await callerFor("tok-staff"), {})).data;
+  assert.ok(!("quick_biz" in s) && !("appointment_check" in s) && !("case_review" in s));
+  assert.match(s.admin_boxes, /for admins/);
+});
+test("goat_attention_today: prioritized sentences", async () => {
+  const d = (await ok(attentionTodayTool, await callerFor("tok-owner"), {})).data;
+  assert.ok(d.needs_attention.some((l: string) => /1 overdue to-do/.test(l)));
+  assert.ok(d.needs_attention.some((l: string) => /due today: Order supplies/.test(l)));
+  assert.ok(d.needs_attention.some((l: string) => /New Patient Intake/.test(l)));
+  // 2:30 PM: the 11:00 AM visit is late.
+  const later = (await runTool(attentionTodayTool as unknown as ToolDef, await callerFor("tok-owner"), {}, new Date("2026-12-08T22:30:00Z"))) as Ok;
+  assert.ok(later.data.needs_attention.some((l: string) => /past start time.*Ronan Quill \(11:00 AM\)/.test(l)));
+});
+test("goat_list_key_dates / goat_list_contacts / goat_list_files", async () => {
+  const c = await callerFor("tok-owner");
+  const kd = (await ok(listKeyDatesTool, c, {})).data;
+  assert.deepEqual(kd.key_dates.map((k: { reason: string }) => k.reason), ["Holiday"]);
+  assert.equal((await ok(listKeyDatesTool, c, { which: "all" })).data.count, 2);
+  const con = (await ok(listContactsTool, c, { query: "oak" })).data;
+  assert.deepEqual([con.count, con.contacts[0].specialty], [1, "Pain Management"]);
+  assert.equal((await ok(listContactsTool, c, { category: "attorney" })).data.contacts[0].name, "Lantern Law");
+  const files = (await ok(listFilesTool, c, { patient: "p1" })).data;
+  assert.deepEqual(files.files.map((f: { name: string }) => f.name), ["C-Spine Report.pdf", "Intake Form.pdf"]);
+  assert.equal(files.files[0].folder, "Imaging");
+  assert.doesNotMatch(JSON.stringify(files), /storage_path|Someone Else|Old Scan/);
+  const hidden = await callerFor("tok-owner", { kv: { "casemate.patient-page-prefs.v1": { mode: { patientFiles: "hide" } } } });
+  assert.match(await refused(listFilesTool, hidden, { patient: "p1" }), /Patient Files panel is hidden/);
+});
+test("Activity Log: one audit_log row per call, no note text, never blocks", async () => {
+  const before = auditRows.length;
+  await ok(caseReadTool, await callerFor("tok-staff"), { patient: "p1" });
+  const row = auditRows.at(-1)!;
+  assert.equal(auditRows.length, before + 1);
+  assert.equal(row.action, "connector.goat_case_read");
+  assert.equal(row.category, "log");
+  assert.equal(row.actor_role, "staff");
+  assert.equal(row.actor_label, "Pat Front Desk");
+  assert.equal(row.workspace_id, `${OWNER}:main-office`);
+  assert.deepEqual([row.patient_id, row.patient_name], ["p1", "Rosa Quill"]);
+  assert.doesNotMatch(JSON.stringify(row), /Called Lantern Law|Latex|Consider injections/);
+  await refused(billingForPatientTool, await callerFor("tok-staff"), { patient: "p1" });
+  assert.equal(auditRows.at(-1)!.details.refused, "area");
+  assert.match(auditRows.at(-1)!.target, /Not Answered/);
+  const broken = await callerFor("tok-owner", { auditFails: true });
+  assert.equal((await run(whoamiTool, broken, {})).ok, true);
+});
+test("rate limit: about a minute's worth per person, then a polite refusal", async () => {
+  resetRateLimits();
+  const t0 = NOW.getTime();
+  for (let i = 0; i < RATE_LIMIT_PER_MINUTE; i++) assert.equal(takeRateLimit("u1", 1, t0), true);
+  assert.equal(takeRateLimit("u1", 1, t0), false);
+  assert.equal(takeRateLimit("u2", 1, t0), true, "another person is not affected");
+  assert.equal(takeRateLimit("u1", 1, t0 + 61_000), true, "a minute later it opens again");
+  resetRateLimits();
+  const c = await callerFor("tok-owner");
+  for (let i = 0; i < RATE_LIMIT_PER_MINUTE / 5; i++) await runTool(dailyBriefingTool as unknown as ToolDef, c, {}, NOW);
+  const r = await runTool(whoamiTool, c, {}, NOW);
+  assert.equal(r.ok, false);
+  assert.match((r as { refusal: string }).refusal, /wait a minute/);
+  resetRateLimits();
+});
+test("sign-in returns to the consent page, and nowhere else new", () => {
+  assert.equal(safeConsentPath("/mcp/consent?authorization_id=abc12345_XY-z"), "/mcp/consent?authorization_id=abc12345_XY-z");
+  for (const bad of ["/mcp/consent", "/mcp/consent?authorization_id=short", "https://evil.example/mcp/consent?authorization_id=abc12345", "//evil.example/mcp/consent?authorization_id=abc12345", "/mcp/consent?authorization_id=abc12345&next=//evil", "/mcp/consent?authorization_id=abc12345<script>"]) {
+    assert.equal(safeConsentPath(bad), null, bad);
+  }
+  assert.equal(consentPathFor("abc12345"), "/mcp/consent?authorization_id=abc12345");
+  assert.equal(safeNextPath("/goat"), "/goat");
+  assert.equal(safeNextPath("/mcp/consent?authorization_id=abc12345"), null, "the G.O.A.T. rule itself is unchanged");
+});
+test("office clock follows the office timezone", () => {
+  assert.deepEqual(officeClock(NOW, "America/Los_Angeles"), { hour: 10, minute: 0 });
+  assert.deepEqual(officeClock(NOW, "America/New_York"), { hour: 13, minute: 0 });
+});
+
+function ENCOUNTER_COLUMNS_SAFE() {
+  return !/soap|macro/i.test(ENCOUNTER_COLUMNS);
+}
+
 // ---- Registry and MCP handshake -------------------------------------------
 test("Phase 1 registers only read tools", () => {
   const tools = registeredTools({ writesEnabled: false });
-  assert.deepEqual(tools.map((t) => t.name), ["goat_whoami", "goat_search_patients", "goat_get_patient", "goat_schedule_day", "goat_visits"]);
+  assert.deepEqual(tools.map((t) => t.name), [
+    "goat_whoami", "goat_search_patients", "goat_get_patient", "goat_schedule_day", "goat_visits",
+    "goat_case_read", "goat_list_todos", "goat_list_cases", "goat_billing_for_patient", "goat_billing_totals", "goat_list_encounters",
+    "goat_daily_briefing", "goat_attention_today", "goat_list_key_dates", "goat_list_contacts", "goat_list_files",
+  ]);
   assert.ok(tools.every((t) => t.kind === "read"));
 });
 test("real MCP handshake: initialize, tools/list, tools/call", async () => {
@@ -368,7 +675,7 @@ test("real MCP handshake: initialize, tools/list, tools/call", async () => {
   assert.equal(init.body.result.serverInfo.name, "mynotegoat");
   const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
   const names = list.body.result.tools.map((t: { name: string }) => t.name);
-  assert.equal(names.length, 5);
+  assert.equal(names.length, 16);
   assert.ok(list.body.result.tools.every((t: { annotations?: { readOnlyHint?: boolean } }) => t.annotations?.readOnlyHint === true));
   const call = await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "goat_schedule_day", arguments: { date: "today" } } });
   const payload = JSON.parse(call.body.result.content[0].text);
@@ -397,7 +704,14 @@ test("no write calls and no service-role key in connector code", () => {
   assert.ok(files.length >= 8);
   for (const f of files) {
     const src = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    assert.doesNotMatch(src, /\.(insert|update|upsert|delete|rpc)\s*\(/, `write call in ${f}`);
+      const inserts = src.match(/\.(insert|update|upsert|delete|rpc)\s*\(/g) ?? [];
+    if (f.endsWith(join("lib", "mcp", "reader.ts"))) {
+      // The ONE allowed write: the Activity Log row, into audit_log only.
+      assert.deepEqual(inserts, [".insert("], `only the audit_log insert is allowed in ${f}`);
+      assert.match(src, /from\("audit_log"\)\.insert\(row\)/);
+    } else {
+      assert.deepEqual(inserts, [], `write call in ${f}`);
+    }
     assert.doesNotMatch(src, /SERVICE_ROLE|serviceKey|adminClient|supabase-admin/, `service role in ${f}`);
     assert.doesNotMatch(src, /localStorage/, `localStorage in ${f}`);
   }

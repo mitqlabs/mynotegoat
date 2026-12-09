@@ -13,7 +13,7 @@ import { STORAGE_KEY_MODULE_VISIBILITY } from "@/lib/module-visibility";
 import { normalizeOfficeSettings, type OfficeSettings } from "@/lib/office-settings";
 import { buildAccess, type McpAccess } from "@/lib/mcp/access";
 import { DEFAULT_OFFICE_TIMEZONE, MCP_CONNECTOR_KEY, normalizeConnectorSwitch } from "@/lib/mcp/config";
-import type { McpBackend, McpReader } from "@/lib/mcp/reader";
+import type { McpAuditSink, McpBackend, McpReader } from "@/lib/mcp/reader";
 
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
@@ -23,6 +23,7 @@ export const CASE_STATUSES_KEY = "casemate.case-statuses.v1";
 
 export interface McpCaller {
   userId: string;
+  email: string;
   /** Display name (team label, or the login email). */
   label: string;
   ownerId: string;
@@ -36,6 +37,9 @@ export interface McpCaller {
   /** Case statuses that count as closed (from Settings → Case Statuses). */
   closedStatuses: string[];
   reader: McpReader;
+  audit: McpAuditSink;
+  /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
+  clientId: string;
 }
 
 export type SessionResult =
@@ -57,6 +61,18 @@ function closedStatusNames(value: unknown): string[] {
     .filter((s): s is { name: string; isCaseClosed?: boolean } => Boolean(s) && typeof (s as { name?: unknown }).name === "string")
     .filter((s) => s.isCaseClosed === true)
     .map((s) => s.name);
+}
+
+/** The client_id claim Supabase's OAuth server puts in the token ("" for a normal sign-in). Display only; never trusted for access. */
+export function tokenClientId(token: string): string {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return "";
+    const claims = JSON.parse(Buffer.from(part.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")) as { client_id?: unknown };
+    return typeof claims.client_id === "string" ? claims.client_id.slice(0, 100) : "";
+  } catch {
+    return "";
+  }
 }
 
 export async function resolveSession(
@@ -136,6 +152,7 @@ export async function resolveSession(
     ok: true,
     caller: {
       userId: user.id,
+      email: user.email || "",
       label,
       ownerId,
       workspaceId,
@@ -146,6 +163,8 @@ export async function resolveSession(
       mainLocationId,
       closedStatuses: closedStatusNames(kv.data.get(CASE_STATUSES_KEY)),
       reader,
+      audit: backend.auditFor(token),
+      clientId: tokenClientId(token),
     },
   };
 }

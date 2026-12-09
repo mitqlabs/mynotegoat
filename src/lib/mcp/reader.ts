@@ -1,8 +1,8 @@
 /**
- * G.O.A.T. Connector data reads. READ-ONLY: this file only ever calls
- * `.select(...)`. scripts/tests/mcp-connector.test.ts fails the build of any
- * change that adds insert / update / upsert / delete / rpc under src/lib/mcp
- * or src/app/api/mcp.
+ * G.O.A.T. Connector data reads. READ-ONLY except one thing: the activity
+ * row in audit_log (supabaseAuditSink). scripts/tests/mcp-connector.test.ts
+ * fails if any other insert / update / upsert / delete / rpc appears under
+ * src/lib/mcp or src/app/api/mcp.
  *
  * Every query runs with the signed-in person's own access token (never the
  * service-role key), so Row Level Security sees the same auth.uid() the app
@@ -33,6 +33,53 @@ export interface PatientRowLite {
   is_cash_patient: boolean | null;
   location_id: string | null;
   related_cases: { patientId: string; fullName: string; dateOfLoss: string }[] | null;
+  xray_referrals?: unknown[] | null;
+  mri_referrals?: unknown[] | null;
+  specialist_referrals?: unknown[] | null;
+  last_update?: string | null;
+  priority?: string | null;
+  created_at?: string | null;
+}
+
+/** Encounter rows WITHOUT the SOAP text (the column is never selected). */
+export interface EncounterRowLite {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  provider: string;
+  appointment_type: string;
+  encounter_date: string;
+  start_time: string;
+  diagnoses: unknown[] | null;
+  charges: unknown[] | null;
+  signed: boolean | null;
+  signed_at: string | null;
+}
+
+/** File metadata only (no bytes, no storage path). */
+export interface FileRowLite {
+  id: string;
+  folder_id: string;
+  name: string;
+  mime_type: string;
+  size_bytes: number | null;
+  deleted: boolean | null;
+  created_at_record: string | null;
+}
+
+/** One connector activity row (audit_log). */
+export interface AuditRowInput {
+  workspace_id: string;
+  actor_user_id: string;
+  actor_email: string;
+  actor_label: string;
+  actor_role: string;
+  action: string;
+  target: string;
+  category: string;
+  patient_id: string;
+  patient_name: string;
+  details: Record<string, unknown>;
 }
 
 export interface AppointmentRowLite {
@@ -50,7 +97,11 @@ export interface AppointmentRowLite {
 }
 
 export const PATIENT_COLUMNS =
-  "id, full_name, dob, sex, phone, email, address, attorney, case_status, date_of_loss, matrix, alerts, is_cash_patient, location_id, related_cases";
+  "id, full_name, dob, sex, phone, email, address, attorney, case_status, date_of_loss, matrix, alerts, is_cash_patient, location_id, related_cases, xray_referrals, mri_referrals, specialist_referrals, last_update, priority, created_at";
+/** Never includes `soap` or `macro_runs` (the note text). */
+export const ENCOUNTER_COLUMNS =
+  "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at";
+export const FILE_COLUMNS = "id, folder_id, name, mime_type, size_bytes, deleted, created_at_record";
 export const APPOINTMENT_COLUMNS =
   "id, patient_id, patient_name, provider, location, appointment_type, room, date, start_time, duration_min, status";
 
@@ -63,12 +114,25 @@ export interface McpReader {
   kv(workspaceId: string, keys: string[]): Promise<Lookup<Map<string, unknown>>>;
   patients(workspaceId: string): Promise<Lookup<PatientRowLite[]>>;
   appointments(workspaceId: string, range: { from?: string; to?: string; patientIds?: string[] }): Promise<Lookup<AppointmentRowLite[]>>;
+  /** Encounter dates are stored as MM/DD/YYYY text, so date ranges are filtered by the tool, not here. */
+  encounters(workspaceId: string, range: { patientIds?: string[] }): Promise<Lookup<EncounterRowLite[]>>;
+  files(workspaceId: string): Promise<Lookup<FileRowLite[]>>;
+}
+
+/**
+ * The connector's ONLY write: one activity row per tool call in the existing
+ * audit_log table (the database only lets a person add rows as themselves).
+ * Never patient data. Best effort: a failed log never blocks the answer.
+ */
+export interface McpAuditSink {
+  append(row: AuditRowInput): Promise<boolean>;
 }
 
 export interface McpBackend {
   /** Check a Bearer token with Supabase Auth. null = not a valid NoteGoat login. */
   getUser(token: string): Promise<McpUser | null>;
   readerFor(token: string): McpReader;
+  auditFor(token: string): McpAuditSink;
 }
 
 const PAGE = 1000;
@@ -124,6 +188,31 @@ export function supabaseReader(db: SupabaseClient): McpReader {
         return q.order("date", { ascending: true }).order("start_time", { ascending: true }).order("id", { ascending: true }).range(from, to);
       });
     },
+    encounters(workspaceId, range) {
+      return pageAll<EncounterRowLite>((from, to) => {
+        let q = db.from("encounter_notes").select(ENCOUNTER_COLUMNS).eq("workspace_id", workspaceId);
+        if (range.patientIds?.length) q = q.in("patient_id", range.patientIds.slice(0, 50));
+        return q.order("id", { ascending: true }).range(from, to);
+      });
+    },
+    files(workspaceId) {
+      return pageAll<FileRowLite>((from, to) =>
+        db.from("patient_files").select(FILE_COLUMNS).eq("workspace_id", workspaceId).order("id", { ascending: true }).range(from, to),
+      );
+    },
+  };
+}
+
+export function supabaseAuditSink(db: SupabaseClient): McpAuditSink {
+  return {
+    async append(row) {
+      try {
+        const { error } = await db.from("audit_log").insert(row);
+        return !error;
+      } catch {
+        return false;
+      }
+    },
   };
 }
 
@@ -138,8 +227,10 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
       return data.user;
     },
     readerFor(token) {
-      const client = createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } });
-      return supabaseReader(client);
+      return supabaseReader(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    auditFor(token) {
+      return supabaseAuditSink(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
   };
 }

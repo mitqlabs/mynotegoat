@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { consentPathFor } from "@/lib/mcp/consent-path";
 
 type View =
   | { state: "loading" }
@@ -75,9 +76,9 @@ export function ConnectorConsent({ authorizationId }: { authorizationId: string 
     return (
       <div className={boxClass}>
         <h1 className="text-xl font-semibold">Connect G.O.A.T.</h1>
-        <p className="mt-3 text-sm">Sign in to NoteGoat first, then click Connect again in your AI app.</p>
+        <p className="mt-3 text-sm">Sign in to NoteGoat first. You will come right back here.</p>
         <div className="mt-5 flex justify-end">
-          <a className="btn btn-primary" href="/auth/login">
+          <a className="btn btn-primary" href={`/auth/login?next=${encodeURIComponent(consentPathFor(authorizationId))}`}>
             Sign In
           </a>
         </div>
