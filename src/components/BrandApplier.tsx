@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useState, useEffect } from "react";
+import { usePathname } from "next/navigation";
 import {
   BRAND_STORAGE_KEY,
   brandFrom,
@@ -31,6 +32,9 @@ function readBrand(): BrandSettings {
 export function BrandApplier() {
   const tone = usePersonTone();
   const [brand, setBrand] = useState<BrandSettings>(() => readBrand());
+  const pathname = usePathname() ?? "";
+  // Sign in, sign up and pending approval always show NoteGoat Blue Light.
+  const loggedOut = isLoggedOutPath(pathname);
 
   useEffect(() => {
     return onLocalChange(BRAND_STORAGE_KEY, () => setBrand(readBrand()));
@@ -39,10 +43,19 @@ export function BrandApplier() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     if (root.getAttribute("data-theme-lock") === "1") return;
+    if (loggedOut) {
+      applyLook(root, { theme: "blue" }, "light");
+      return;
+    }
     applyLook(root, brand, tone);
-  }, [brand, tone]);
+  }, [brand, tone, loggedOut]);
 
   return null;
+}
+
+/** Pages a signed-out visitor sees that share the sign-in card. */
+export function isLoggedOutPath(pathname: string): boolean {
+  return /^\/auth(\/|$)/.test(pathname);
 }
 
 export function applyLook(root: HTMLElement, brand: BrandSettings, tone: Mode) {
