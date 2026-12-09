@@ -125,7 +125,8 @@ export async function loadTextRecipients(
       return {
         appointmentId: r.id,
         patientId: r.patient_id,
-        patientName: r.patient_name || p?.full_name || "",
+        // Live patient-file name first; the appointment's stored copy only if the patient is gone.
+        patientName: p?.full_name || r.patient_name || "",
         time: r.start_time ?? "",
         status: r.status ?? "",
         phone: String(p?.phone ?? ""),

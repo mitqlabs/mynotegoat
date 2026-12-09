@@ -16,6 +16,7 @@
 
 import { useMemo, useState } from "react";
 import { patients as patientDirectory } from "@/lib/mock-data";
+import { livePatientName } from "@/lib/live-patient-name";
 import { expandTokens, buildSmsUrl } from "@/lib/sms-templates";
 import { useSmsTemplates } from "@/hooks/use-sms-templates";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
@@ -177,7 +178,7 @@ export function SmsRemindersPanel({
                     {formatTimeLabel(entry.time)}
                   </td>
                   <td className="px-3 py-2">
-                    <span className="font-semibold">{entry.patientName}</span>
+                    <span className="font-semibold">{livePatientName(entry.patientId, entry.patientName, patientDirectory)}</span>
                     <span className="block text-xs text-[var(--text-muted)]">
                       {entry.appointmentType}
                     </span>

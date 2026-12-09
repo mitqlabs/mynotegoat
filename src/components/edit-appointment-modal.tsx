@@ -23,6 +23,7 @@ import {
 } from "@/lib/schedule-appointments";
 import { filterAppointmentTypesForPatient, formatDurationMinutes } from "@/lib/schedule-appointment-types";
 import { patients } from "@/lib/mock-data";
+import { livePatientName } from "@/lib/live-patient-name";
 import {
   isAppointmentWithinOfficeHours,
   isStartTimeAlignedToInterval,
@@ -234,7 +235,7 @@ export function EditAppointmentModal({
           <div>
             <h4 className="text-xl font-semibold">Edit Appointment</h4>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              <span className="font-semibold text-[var(--text-main)]">{appointment.patientName}</span>{" "}
+              <span className="font-semibold text-[var(--text-main)]">{livePatientName(appointment.patientId, appointment.patientName, patients)}</span>{" "}
               • Originally {formatUsDateFromIso(appointment.date)} at{" "}
               {formatTimeLabel(appointment.startTime)}
             </p>

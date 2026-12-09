@@ -19,6 +19,7 @@ import { useScheduleRooms } from "@/hooks/use-schedule-rooms";
 import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { useKeyDates } from "@/hooks/use-key-dates";
 import { createPatientRecord, patients, PATIENTS_STORAGE_KEY } from "@/lib/mock-data";
+import { livePatientName } from "@/lib/live-patient-name";
 import { hasNewAppointmentPrefill, takeNewAppointmentPrefill } from "@/lib/goat-intents";
 import { newPtFromPrefill, officeDefaultsForDraft } from "@/lib/new-patient-intake";
 import { mdyToIso, newPatientVisitType } from "@/lib/new-patient-intake";
@@ -576,7 +577,7 @@ export default function AppointmentsPage() {
       return selectedDayAppointments;
     }
     return selectedDayAppointments.filter((appointment) =>
-      matchesPatientListQuery(schedulePatientSearch, [appointment.patientName]),
+      matchesPatientListQuery(schedulePatientSearch, [livePatientName(appointment.patientId, appointment.patientName, patients)]),
     );
   }, [schedulePatientSearch, schedulePatientSearchQuery, selectedDayAppointments]);
 
@@ -593,7 +594,7 @@ export default function AppointmentsPage() {
       return [];
     }
     return scheduleAppointments
-      .filter((appointment) => matchesPatientListQuery(schedulePatientSearch, [appointment.patientName]))
+      .filter((appointment) => matchesPatientListQuery(schedulePatientSearch, [livePatientName(appointment.patientId, appointment.patientName, patients)]))
       .sort((left, right) => {
         const byDate = left.date.localeCompare(right.date);
         if (byDate !== 0) {
@@ -950,7 +951,7 @@ export default function AppointmentsPage() {
 
     if (existingEncounter) {
       if (!existingEncounter.signed) applyCheckInIfCheckedOut(appointment.id);
-      setScheduleAlert(`Opened existing encounter for ${appointment.patientName} on ${encounterDate}.`);
+      setScheduleAlert(`Opened existing encounter for ${livePatientName(appointment.patientId, appointment.patientName, patients)} on ${encounterDate}.`);
       router.push(
         `/encounters?patientId=${encodeURIComponent(resolvedPatient.id)}&encounterId=${encodeURIComponent(existingEncounter.id)}`,
       );
@@ -959,7 +960,7 @@ export default function AppointmentsPage() {
 
     if (appointment.status !== "Check In" && appointment.status !== "Check Out") {
       setScheduleAlert(
-        `Cannot start an encounter for ${appointment.patientName} — patient must be Checked In first.`,
+        `Cannot start an encounter for ${livePatientName(appointment.patientId, appointment.patientName, patients)} — patient must be Checked In first.`,
       );
       return;
     }
@@ -976,7 +977,7 @@ export default function AppointmentsPage() {
       setScheduleAlert("Could not create encounter from this appointment.");
       return;
     }
-    setScheduleAlert(`Encounter created for ${appointment.patientName} (${encounterDate}).`);
+    setScheduleAlert(`Encounter created for ${livePatientName(appointment.patientId, appointment.patientName, patients)} (${encounterDate}).`);
     router.push(
       `/encounters?patientId=${encodeURIComponent(resolvedPatient.id)}&encounterId=${encodeURIComponent(createdEncounterId)}`,
     );
@@ -1279,7 +1280,7 @@ export default function AppointmentsPage() {
     );
     if (coveredOnEdit) {
       setScheduleAlert(
-        `Warning: ${selectedAppointment.patientName} is scheduled on a COVERED key date (${formatUsDateFromIso(
+        `Warning: ${livePatientName(selectedAppointment.patientId, selectedAppointment.patientName, patients)} is scheduled on a COVERED key date (${formatUsDateFromIso(
           editDateDraft,
         )}).`,
       );
@@ -1415,7 +1416,7 @@ export default function AppointmentsPage() {
                       type="button"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold">{appointment.patientName}{noOfficeTag(appointment.patientId)}</span>
+                        <span className="block truncate text-sm font-semibold">{livePatientName(appointment.patientId, appointment.patientName, patients)}{noOfficeTag(appointment.patientId)}</span>
                         <span className="block text-xs text-[var(--text-muted)]">
                           {formatUsDateWithWeekday(appointment.date)} • {formatTimeLabel(appointment.startTime)} •{" "}
                           {appointment.appointmentType}
@@ -1488,7 +1489,7 @@ export default function AppointmentsPage() {
                             className={`cursor-pointer rounded-xl border border-[var(--line-soft)] border-l-4 px-3 py-3 ${getCardBackground(appointment.status)}`}
                             onClick={() => openAppointmentEditor(appointment.id)}
                           >
-                            <p className="font-semibold">{appointment.patientName}{noOfficeTag(appointment.patientId)}</p>
+                            <p className="font-semibold">{livePatientName(appointment.patientId, appointment.patientName, patients)}{noOfficeTag(appointment.patientId)}</p>
                             <p className="inline-flex items-center gap-2 text-sm">
                               <span
                                 aria-hidden
@@ -1687,7 +1688,7 @@ export default function AppointmentsPage() {
                         className={`cursor-pointer rounded-xl border border-[var(--line-soft)] border-l-4 px-3 py-3 ${getCardBackground(appointment.status)}`}
                         onClick={() => openAppointmentEditor(appointment.id)}
                       >
-                        <p className="font-semibold">{appointment.patientName}{noOfficeTag(appointment.patientId)}</p>
+                        <p className="font-semibold">{livePatientName(appointment.patientId, appointment.patientName, patients)}{noOfficeTag(appointment.patientId)}</p>
                         <p className="text-sm">
                           {formatTimeLabel(appointment.startTime)} • {appointment.durationMin} min
                           {isOutsideKeyDateHours(appointment) && (
@@ -2294,7 +2295,7 @@ export default function AppointmentsPage() {
         onClose={() => setRescheduleAppointmentId(null)}
         onRescheduled={(oldAppointment, newAppointment) => {
           setScheduleAlert(
-            `Rescheduled ${oldAppointment.patientName} to ${formatUsDateWithWeekday(newAppointment.date)} at ${formatTimeLabel(newAppointment.startTime)}.`,
+            `Rescheduled ${livePatientName(oldAppointment.patientId, oldAppointment.patientName, patients)} to ${formatUsDateWithWeekday(newAppointment.date)} at ${formatTimeLabel(newAppointment.startTime)}.`,
           );
           setSelectedAppointmentId(null);
         }}
@@ -2309,7 +2310,7 @@ export default function AppointmentsPage() {
               <div>
                 <h4 className="text-xl font-semibold">Assign Room on Check-In</h4>
                 <p className="text-sm text-[var(--text-muted)]">
-                  {checkInPromptAppointment.patientName} •{" "}
+                  {livePatientName(checkInPromptAppointment.patientId, checkInPromptAppointment.patientName, patients)} •{" "}
                   {formatUsDateWithWeekday(checkInPromptAppointment.date)} •{" "}
                   {formatTimeLabel(checkInPromptAppointment.startTime)}
                 </p>
@@ -2392,7 +2393,7 @@ export default function AppointmentsPage() {
           <section className="w-full max-w-2xl rounded-2xl border border-[var(--line-soft)] bg-white p-5 shadow-[0_18px_46px_rgba(14,41,62,0.25)]">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h4 className="text-xl font-semibold">{selectedAppointment.patientName}</h4>
+                <h4 className="text-xl font-semibold">{livePatientName(selectedAppointment.patientId, selectedAppointment.patientName, patients)}</h4>
                 <p className="text-sm text-[var(--text-muted)]">
                   {selectedAppointment.appointmentType} • {selectedAppointment.provider}
                 </p>
@@ -2608,7 +2609,7 @@ export default function AppointmentsPage() {
                     deleteEncounter(linkedEncounter.id);
                     removeAppointment(selectedAppointment.id);
                     setScheduleAlert(
-                      `Appointment for ${selectedAppointment.patientName} on ${dateLabel} and its encounter${
+                      `Appointment for ${livePatientName(selectedAppointment.patientId, selectedAppointment.patientName, patients)} on ${dateLabel} and its encounter${
                         chargeCount > 0 ? ` (${chargeCount} charge${chargeCount === 1 ? "" : "s"})` : ""
                       } deleted.`,
                     );
@@ -2616,14 +2617,14 @@ export default function AppointmentsPage() {
                     return;
                   }
 
-                  const confirmed = (await appConfirm(`Delete the ${selectedAppointment.appointmentType} appointment for ${selectedAppointment.patientName} on ${dateLabel} at ${formatTimeLabel(selectedAppointment.startTime)}? This cannot be undone.`));
+                  const confirmed = (await appConfirm(`Delete the ${selectedAppointment.appointmentType} appointment for ${livePatientName(selectedAppointment.patientId, selectedAppointment.patientName, patients)} on ${dateLabel} at ${formatTimeLabel(selectedAppointment.startTime)}? This cannot be undone.`));
                   if (!confirmed) {
                     return;
                   }
                   if (!(await ensureDeleteAllowed("appointments"))) return;
                   removeAppointment(selectedAppointment.id);
                   setScheduleAlert(
-                    `Appointment for ${selectedAppointment.patientName} on ${dateLabel} deleted.`,
+                    `Appointment for ${livePatientName(selectedAppointment.patientId, selectedAppointment.patientName, patients)} on ${dateLabel} deleted.`,
                   );
                   setSelectedAppointmentId(null);
                   })();
