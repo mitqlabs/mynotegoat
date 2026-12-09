@@ -3,6 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode } from "react";
 import { writeDraft } from "@/lib/draft-recovery";
 import { collapseMirroredHtml } from "@/lib/macro-run-list";
+import { DROP_BLANK_CARET_ATTR } from "@/lib/macro-drop-blank";
 
 export interface RichTextTemplateEditorHandle {
   focus: () => void;
@@ -84,6 +85,30 @@ function normalizeOutgoingValue(value: string) {
  * at the end of the line. Move the caret to just AFTER that pill so Enter
  * starts the next line, the way it does when a macro ends with plain text.
  */
+/**
+ * "Remove blank findings" left every Musculature sentence out, and the helper
+ * left an empty marker span right after the bold underlined "Musculature"
+ * heading. Put the caret there so the user can type "Resolved", then remove
+ * the marker so it is never saved. Does nothing when there is no marker.
+ */
+function consumeDropBlankCaretMark(editor: HTMLElement): boolean {
+  const marks = Array.from(editor.querySelectorAll(`[${DROP_BLANK_CARET_ATTR}]`));
+  if (marks.length === 0) return false;
+  const mark = marks[0];
+  for (const extra of marks.slice(1)) extra.remove();
+  const selection = typeof window !== "undefined" ? window.getSelection() : null;
+  editor.focus();
+  if (selection) {
+    const range = document.createRange();
+    range.setStartBefore(mark);
+    range.collapse(true);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  mark.remove();
+  return true;
+}
+
 function moveCaretOutOfMacroPill(editor: HTMLElement) {
   if (typeof window === "undefined") return;
   const selection = window.getSelection();
@@ -223,8 +248,24 @@ export const RichTextTemplateEditor = forwardRef<
       return;
     }
     const nextHtml = normalizeIncomingValue(value);
+    // The value prop still carries the caret marker we already consumed and
+    // emitted without: do not put it back into the note.
+    if (
+      nextHtml.includes(DROP_BLANK_CARET_ATTR) &&
+      !editor.innerHTML.includes(DROP_BLANK_CARET_ATTR) &&
+      recentEmitsRef.current.includes(nextHtml)
+    ) {
+      return;
+    }
     if (editor.innerHTML === nextHtml) {
       lastAppliedRef.current = nextHtml;
+      // A fresh insert goes in through insertHtml, which changes the DOM before
+      // React state catches up, so the marker can already be here.
+      if (nextHtml.includes(DROP_BLANK_CARET_ATTR) && consumeDropBlankCaretMark(editor)) {
+        recentEmitsRef.current.push(nextHtml);
+        lastAppliedRef.current = normalizeOutgoingValue(editor.innerHTML);
+        emitChange();
+      }
       return;
     }
     // If the editor is focused but the value changed externally
@@ -245,6 +286,13 @@ export const RichTextTemplateEditor = forwardRef<
     }
     editor.innerHTML = nextHtml;
     lastAppliedRef.current = nextHtml;
+    if (consumeDropBlankCaretMark(editor)) {
+      // Remember the version WITH the marker too, so the value prop that still
+      // carries it (until the emit below lands) is not written back in.
+      recentEmitsRef.current.push(nextHtml);
+      lastAppliedRef.current = normalizeOutgoingValue(editor.innerHTML);
+      emitChange();
+    }
   };
 
   useEffect(() => {
@@ -377,6 +425,7 @@ export const RichTextTemplateEditor = forwardRef<
     restoreSelection();
     document.execCommand("insertHTML", false, html);
     moveCaretOutOfMacroPill(editor);
+    consumeDropBlankCaretMark(editor);
     captureSelection();
     emitChange();
   };
