@@ -132,7 +132,7 @@ export const SETTINGS_TABS: { id: SettingsTabId; label: string; keys: SettingsSe
   {
     id: "templates",
     label: "Templates",
-    keys: ["templates", "contactCategories", "documents", "reports", "smsTemplates", "attorneyEmailTemplates", "patientEmailTemplates", "emailSettings", "attorneyUpdate", "autoNotes", "forms"],
+    keys: ["templates", "contactCategories", "documents", "reports", "smsTemplates", "attorneyEmailTemplates", "patientEmailTemplates", "emailSettings", "attorneyUpdate", "attorneyEmails", "autoNotes", "forms"],
   },
   { id: "goat", label: "G.O.A.T.", keys: ["goat", "goatPage"] },
   { id: "account", label: "Account", keys: ["admin", "diagnostics", "backup", "recovery", "security", "subscription"] },

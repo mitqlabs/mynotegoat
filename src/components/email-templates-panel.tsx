@@ -1,13 +1,13 @@
 "use client";
 
 /**
- * Settings → Templates → Attorney Email Templates / Patient Email Templates.
+ * Settings → Templates → Attorney Email Templates → Attorney Emails, and Patient Email Templates.
  * One panel, used twice (kind decides which list). Each template is a Name, a
  * Subject and a Body. The Email button picks from this list and opens the
  * person's own mail app. Nothing here sends anything.
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { appConfirm } from "@/components/app-dialog";
 import { TokenChips } from "@/components/token-chips";
 import { useDraftField } from "@/hooks/use-draft-field";
@@ -144,13 +144,10 @@ function EmailTemplateCard({
 export function EmailTemplatesPanel({
   kind,
   initialOpenId = null,
-  statusBlock,
 }: {
   kind: EmailTemplateKind;
   /** Screenshot harness. Opens this template. */
   initialOpenId?: string | null;
-  /** Attorney list only: the Send Update Template block (the Attorney Update Template editor), shown above the list. */
-  statusBlock?: ReactNode;
 }) {
   const { attorneyTemplates, patientTemplates, updateEmailTemplates } = useEmailTemplates();
   const templates = kind === "attorney" ? attorneyTemplates : patientTemplates;
@@ -173,7 +170,6 @@ export function EmailTemplatesPanel({
 
   return (
     <div className="grid w-full min-w-0 max-w-full gap-3" data-testid={`email-templates-${kind}`}>
-      {kind === "attorney" && statusBlock ? <div data-testid="send-update-template-block">{statusBlock}</div> : null}
       <button className={`w-full ${primary}`} data-testid={`email-template-add-${kind}`} onClick={add} type="button">
         Add Template
       </button>

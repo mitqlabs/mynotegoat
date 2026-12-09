@@ -38,6 +38,9 @@ export type SettingsSectionKey =
   | "smsTemplates"
   // Email pickers: the Email button on a case (attorney) and on the patient's email.
   | "attorneyEmailTemplates"
+  // The two cards inside Attorney Email Templates: the Send Update Template
+  // ("attorneyUpdate") and the attorney email templates the A picker uses.
+  | "attorneyEmails"
   | "patientEmailTemplates"
   // Patient questionnaires (Send form on the patient file).
   | "forms"
@@ -317,6 +320,12 @@ export const settingsSearchCatalog: Array<{
     parent: "templates",
   },
   {
+    key: "attorneyEmails",
+    title: "Attorney Emails",
+    aliases: ["attorney email templates list", "records request", "bill sent", "case check-in"],
+    parent: "attorneyEmailTemplates",
+  },
+  {
     key: "patientEmailTemplates",
     title: "Patient Email Templates",
     aliases: ["patient email", "email template", "email templates", "welcome email", "follow up email", "mailto", "outlook", "email button"],
@@ -343,7 +352,7 @@ export const settingsSearchCatalog: Array<{
   },
   {
     key: "attorneyUpdate",
-    // Moved inside Templates → Attorney Email Templates, as the "Send Update Template" block.
+    // Moved inside Templates → Attorney Email Templates, as the "Send Update Template" card.
     title: "Send Update Template",
     aliases: ["attorney update email", "attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
     parent: "templates",

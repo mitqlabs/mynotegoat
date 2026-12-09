@@ -25,6 +25,7 @@ import { loadOfficeSettings } from "@/lib/office-settings";
 import { appConfirm } from "@/components/app-dialog";
 import { useDraftField } from "@/hooks/use-draft-field";
 import { TokenChips } from "@/components/token-chips";
+import { SettingsSection } from "@/components/settings-section";
 
 const GROUPS = ["Appointments", "X-Ray", "MRI", "Specialist", "Case & Billing"] as const;
 
@@ -67,6 +68,8 @@ export function AttorneyUpdateSettingsPanel() {
   const { recordsByPatientId } = usePatientFollowUpOverrides();
   const [listVersion, setListVersion] = useState(0);
   const [activeEditor, setActiveEditor] = useState<"body" | "subject">("body");
+  // Active Cases starts collapsed each time; the choice is not saved.
+  const [activeCasesOpen, setActiveCasesOpen] = useState(false);
 
   const settingsRef = useRef(settings);
   useEffect(() => {
@@ -227,7 +230,11 @@ export function AttorneyUpdateSettingsPanel() {
       </div>
 
       <div data-testid="attorney-update-active-cases">
-        <p className="text-sm font-semibold text-[var(--text-main)]">Active Cases ({activeCases.length})</p>
+        <SettingsSection
+          isOpen={activeCasesOpen}
+          onToggle={() => setActiveCasesOpen((open) => !open)}
+          title={`Active Cases (${activeCases.length})`}
+        >
         {activeCases.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--text-muted)]">No active cases.</p>
         ) : (
@@ -267,6 +274,7 @@ export function AttorneyUpdateSettingsPanel() {
             </table>
           </div>
         )}
+        </SettingsSection>
       </div>
     </div>
   );

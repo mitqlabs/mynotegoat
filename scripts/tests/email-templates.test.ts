@@ -142,11 +142,10 @@ assert.equal(fillEmailTemplate({ subject: "Records (DOI {{INJURY_DATE}}) {{NOPE}
 assert.ok(["CASE_UPDATE", "FULL_NAME", "DOB", "INJURY_DATE", "ATTORNEY", "OFFICE_NAME", "DOCTOR_NAME", "OFFICE_PHONE"].every((f) => (ATTORNEY_EMAIL_FIELDS as string[]).includes(f)));
 assert.deepEqual([...PATIENT_EMAIL_FIELDS], ["FIRST_NAME", "LAST_NAME", "FULL_NAME", "DOB", "OFFICE_NAME", "DOCTOR_NAME", "OFFICE_PHONE", "TODAY"]);
 
-// 12. Settings panel shows the right list, Title Case buttons, and the Send Update Template block at the top.
+// 12. Settings panel shows the right list and Title Case buttons. Attorney Email Templates holds two separate cards.
 {
-  const a = renderToStaticMarkup(createElement(EmailTemplatesPanel, { kind: "attorney", statusBlock: createElement("h3", null, "Send Update Template") }));
+  const a = renderToStaticMarkup(createElement(EmailTemplatesPanel, { kind: "attorney" }));
   assert.ok(a.includes("Add Template"));
-  assert.ok(a.indexOf("Send Update Template") < a.indexOf("Add Template"), "Send Update Template is above the attorney list");
   assert.ok(a.includes("Records Request") && a.includes("Bill / Records Sent") && !a.includes("Welcome"));
   assert.ok(!a.includes("Edit In Attorney Update Template") && !a.includes("Update / Status"));
   const p = renderToStaticMarkup(createElement(EmailTemplatesPanel, { kind: "patient" }));
@@ -159,7 +158,18 @@ assert.deepEqual([...PATIENT_EMAIL_FIELDS], ["FIRST_NAME", "LAST_NAME", "FULL_NA
   assert.equal((page.match(/<AttorneyUpdateSettingsPanel/g) ?? []).length, 1, "one Send Update Template editor");
   assert.ok(!page.includes('title="Attorney Update Template"'), "old separate section removed");
   const attorneySection = page.slice(page.indexOf('title="Attorney Email Templates"'), page.indexOf('title="Patient Email Templates"'));
-  assert.ok(attorneySection.includes("<AttorneyUpdateSettingsPanel") && attorneySection.includes("Send Update Template"));
+  assert.ok(attorneySection.includes("<AttorneyUpdateSettingsPanel") && attorneySection.includes('title="Send Update Template"'));
+  // Two clearly separate cards: Send Update Template (Update), then Attorney Emails (the A picker list).
+  assert.ok(attorneySection.includes('title="Attorney Emails"'), "Attorney Emails card");
+  assert.ok(attorneySection.indexOf('title="Send Update Template"') < attorneySection.indexOf('title="Attorney Emails"'), "Send Update Template card is first");
+  const updateCard = attorneySection.slice(attorneySection.indexOf('data-testid="send-update-template"'), attorneySection.indexOf('data-testid="attorney-emails-section"'));
+  const emailsCard = attorneySection.slice(attorneySection.indexOf('data-testid="attorney-emails-section"'));
+  assert.ok(updateCard.includes("<AttorneyUpdateSettingsPanel") && !updateCard.includes("<EmailTemplatesPanel"));
+  assert.ok(emailsCard.includes('<EmailTemplatesPanel') && emailsCard.includes('kind="attorney"') && !emailsCard.includes("<AttorneyUpdateSettingsPanel"));
+  // Active Cases in the Send Update Template card folds open and closed with the shared Settings card.
+  const update = readFileSync("src/components/attorney-update-settings-panel.tsx", "utf8");
+  assert.match(update, /<SettingsSection[\s\S]{0,200}title=\{`Active Cases/);
+  assert.match(update, /const \[activeCasesOpen, setActiveCasesOpen\] = useState\(false\)/, "Active Cases starts collapsed");
   assert.match(readFileSync("src/lib/attorney-update.ts", "utf8"), /ATTORNEY_UPDATE_SETTINGS_KEY = "casemate\.attorney-update-settings\.v1"/);
 }
 
@@ -214,7 +224,7 @@ assert.deepEqual([...PATIENT_EMAIL_FIELDS], ["FIRST_NAME", "LAST_NAME", "FULL_NA
   const page = readFileSync("src/app/(portal)/settings/page.tsx", "utf8");
   assert.match(page, /title="Attorney Email Templates"/);
   assert.match(page, /title="Patient Email Templates"/);
-  assert.match(page, /<EmailTemplatesPanel\n\s+kind="attorney"/);
+  assert.match(page, /<EmailTemplatesPanel\s+kind="attorney"/);
   assert.match(page, /<EmailTemplatesPanel kind="patient"/);
   const handbook = readFileSync("src/lib/handbook-content.ts", "utf8");
   assert.match(handbook, /Email an attorney or a patient from a template/);
