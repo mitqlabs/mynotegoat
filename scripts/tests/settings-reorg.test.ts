@@ -24,14 +24,14 @@ test("section titles are the new outline names", () => {
     schedule: "Schedule", scheduleHours: "Office Hours", scheduleTypes: "Appointment Types", scheduleStatuses: "Appointment Statuses", scheduleRooms: "Rooms",
     dashboard: "Reminders", adminAccess: "Roles & Permissions",
     soapMacros: "SOAP", contactCategories: "Contacts", documents: "Document Templates", reports: "Narrative Templates",
-    emailSettings: "Email Templates", attorneyUpdate: "Attorney Update Template",
+    emailSettings: "Email Templates", attorneyUpdate: "Send Update Template",
   };
   for (const [key, title] of Object.entries(want)) assert.equal(titleOf(key), title, key);
   assert.deepEqual(
     EXTRA_SECTIONS.filter((s) => ["team", "marketing", "treatmentPlan"].includes(s.id)).map((s) => [s.id, s.title]).sort(),
     [["marketing", "Marketing"], ["team", "Team Members"], ["treatmentPlan", "Treatment Plan"]],
   );
-  for (const title of Object.values(want)) assert.ok(page.includes(`title="${title}"`), `page shows ${title}`);
+  for (const title of Object.values(want)) assert.ok(page.includes(`title="${title}"`) || page.includes(`>${title}</h3>`), `page shows ${title}`);
 });
 
 test("Office tab: Office Settings, Schedule, Reminders, Team, Roles, Marketing", () => {
@@ -45,7 +45,7 @@ test("Office tab: Office Settings, Schedule, Reminders, Team, Roles, Marketing",
 
 test("Templates tab: Contacts moved from Office, Narrative split from Documents", () => {
   const templates = SETTINGS_TABS.find((t) => t.id === "templates")!.keys;
-  assert.deepEqual(templates.slice(0, 9), ["templates", "contactCategories", "documents", "reports", "smsTemplates", "attorneyEmailTemplates", "patientEmailTemplates", "emailSettings", "attorneyUpdate"]);
+  assert.deepEqual(templates.slice(0, 8), ["templates", "contactCategories", "documents", "reports", "smsTemplates", "attorneyEmailTemplates", "patientEmailTemplates", "emailSettings"]);
   assert.equal(SETTINGS_TABS.find((t) => t.id === "office")!.keys.includes("contactCategories"), false);
   const documents = page.slice(page.indexOf('title="Document Templates"'), page.indexOf('title="Narrative Templates"'));
   assert.equal(documents.includes("ReportTemplateSettingsPanel"), false);
@@ -87,7 +87,7 @@ test("old ?section= links land on the right tab and open the whole path", () => 
     ["patientEmailTemplates", "templates", ["patientEmailTemplates", "templates"]],
     ["forms", "templates", ["forms", "templates"]],
     ["emailSettings", "templates", ["emailSettings", "templates"]],
-    ["attorneyUpdate", "templates", ["attorneyUpdate", "templates"]],
+    ["attorneyUpdate", "templates", ["attorneyUpdate", "attorneyEmailTemplates", "templates"]],
     ["adminAccess", "office", ["adminAccess"]],
     ["team", "office", ["team"]],
     ["marketing", "office", ["marketing"]],
@@ -135,14 +135,14 @@ test("one shared collapsible header: no section keeps its own copy", () => {
 });
 
 test("Email Templates keeps the one existing file-email template and its storage key", () => {
-  const email = page.slice(page.indexOf('title="Email Templates"'), page.indexOf('title="Attorney Update Template"'));
+  const email = page.slice(page.indexOf('title="Email Templates"'), page.indexOf('title="Auto-Notes"'));
   assert.ok(email.includes("updateEmailSettings") && email.includes("subjectTemplate") && email.includes("bodyTemplate"));
   assert.ok(email.includes("Patient File Email"));
   assert.ok(readFileSync("src/lib/email-settings.ts", "utf8").includes('"casemate.email-settings.v1"'));
 });
 
 test("Case Page, Case Statuses and Templates sections carry no explainer subtitle", () => {
-  for (const title of ["Office Settings", "Office Information", "Case Statuses", "Case Page", "Schedule", "Office Hours", "Appointment Types", "Appointment Statuses", "Rooms", "Reminders", "Roles & Permissions", "SOAP", "Contacts", "Document Templates", "Narrative Templates", "Email Templates", "Attorney Update Template"]) {
+  for (const title of ["Office Settings", "Office Information", "Case Statuses", "Case Page", "Schedule", "Office Hours", "Appointment Types", "Appointment Statuses", "Rooms", "Reminders", "Roles & Permissions", "SOAP", "Contacts", "Document Templates", "Narrative Templates", "Email Templates"]) {
     const at = page.indexOf(`title="${title}"`);
     assert.ok(at > 0, title);
     const block = page.slice(page.lastIndexOf("<SettingsSection", at), at);

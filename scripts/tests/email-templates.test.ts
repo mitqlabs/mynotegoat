@@ -7,11 +7,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { getDefaultAttorneyUpdateSettings } from "../../src/lib/attorney-update";
+import { buildAttorneyUpdateEmail, getDefaultAttorneyUpdateSettings } from "../../src/lib/attorney-update";
 import { mailtoHref } from "../../src/lib/contact-email";
 import {
   ATTORNEY_EMAIL_FIELDS,
-  ATTORNEY_STATUS_CHOICE_ID,
   EMAIL_TEMPLATES_STORAGE_KEY,
   PATIENT_EMAIL_FIELDS,
   applyEmailLiveEdit,
@@ -71,9 +70,9 @@ assert.equal(normalizeEmailTemplates([{ id: "a", name: "A" }])[0].kind, "attorne
   assert.equal(revived.find((t) => t.id === gone.id)?.deleted, undefined);
 }
 
-// 4. The picker's rows. Attorney starts with Update / Status; Blank Email is added by the menu.
-assert.deepEqual(emailChoices("attorney", defaults).map((c) => c.name), ["Update / Status", "Records Request", "Bill / Records Sent", "Case Check-In"]);
-assert.equal(emailChoices("attorney", defaults)[0].id, ATTORNEY_STATUS_CHOICE_ID);
+// 4. The picker's rows: only the list's own templates. Send Update is its own one-click button.
+// Blank Email is added by the menu.
+assert.deepEqual(emailChoices("attorney", defaults).map((c) => c.name), ["Records Request", "Bill / Records Sent", "Case Check-In"]);
 assert.deepEqual(emailChoices("patient", defaults).map((c) => c.name), ["Welcome", "Follow-Up"]);
 assert.deepEqual(emailChoices("patient", []), [], "no patient templates: the menu says so and still offers Blank Email");
 
@@ -88,24 +87,23 @@ assert.deepEqual(emailChoices("patient", []), [], "no patient templates: the men
   assert.equal(mail.isCaseUpdate, false);
 }
 
-// 6. Update / Status is the Attorney Update Template, and counts as the case update.
+// 6. Send Update: the one-click attorney button opens the case update email directly (no picker).
 {
-  const mail = composeEmail({ choiceId: ATTORNEY_STATUS_CHOICE_ID, templates: defaults, source: { kind: "attorney", attorney }, office, today: TODAY });
+  const update = readFileSync("src/components/attorney-update-button.tsx", "utf8");
+  assert.doesNotMatch(update, /EmailTemplateMenu/, "Send Update has no template picker");
+  assert.match(update, /href=\{href\}/);
+  assert.match(update, /buildAttorneyUpdateEmail\(/);
+  assert.match(update, /recordAttorneyUpdateSent\(patient\.id\)/);
+  assert.match(update, /fireAutoNote\(\{ event: "attorneyUpdateSent"/);
+  const mail = buildAttorneyUpdateEmail({ ...attorney, officeName: office.officeName, today: TODAY });
   assert.equal(mail.subject, "Case Status Update: Pat Mock (DOI 09/01/2026)");
   assert.ok(mail.body.includes("Last Appointment: 12/01/2026") && mail.body.includes("Next Appointment: 12/14/2026"), mail.body);
-  assert.equal(mail.isCaseUpdate, true, "stamps Last Sent like Send Update always did");
-  // Edits made in Settings → Attorney Update Template flow straight through.
-  const custom = composeEmail({
-    choiceId: ATTORNEY_STATUS_CHOICE_ID,
-    templates: defaults,
-    source: { kind: "attorney", attorney: { ...attorney, settings: { ...settings, subjectTemplate: "Status {{LAST_NAME}}" } } },
-    office,
-    today: TODAY,
-  });
-  assert.equal(custom.subject, "Status Mock");
+  // The menu's choices never stamp Last Sent or write the Auto-Note.
+  const menu = readFileSync("src/components/email-template-menu.tsx", "utf8");
+  assert.doesNotMatch(menu, /recordAttorneyUpdateSent|fireAutoNote/);
 }
 
-// 7. A template of your own that uses {{CASE_UPDATE}} also counts as the case update.
+// 7. A template of your own can use {{CASE_UPDATE}} and fills it in.
 {
   const own: EmailTemplate = { ...createEmailTemplate("attorney", "Own"), subject: "Hi {{ATTORNEY}}", body: "{{CASE_UPDATE}}\n{{DOCTOR_NAME}} {{OFFICE_PHONE}}" };
   const mail = composeEmail({ choiceId: own.id, templates: [own], source: { kind: "attorney", attorney }, office, today: TODAY });
@@ -144,16 +142,25 @@ assert.equal(fillEmailTemplate({ subject: "Records (DOI {{INJURY_DATE}}) {{NOPE}
 assert.ok(["CASE_UPDATE", "FULL_NAME", "DOB", "INJURY_DATE", "ATTORNEY", "OFFICE_NAME", "DOCTOR_NAME", "OFFICE_PHONE"].every((f) => (ATTORNEY_EMAIL_FIELDS as string[]).includes(f)));
 assert.deepEqual([...PATIENT_EMAIL_FIELDS], ["FIRST_NAME", "LAST_NAME", "FULL_NAME", "DOB", "OFFICE_NAME", "DOCTOR_NAME", "OFFICE_PHONE", "TODAY"]);
 
-// 12. Settings panel shows the right list, Title Case buttons, and the Update / Status row.
+// 12. Settings panel shows the right list, Title Case buttons, and the Send Update Template block at the top.
 {
-  const a = renderToStaticMarkup(createElement(EmailTemplatesPanel, { kind: "attorney" }));
-  assert.ok(a.includes("Add Template") && a.includes("Update / Status") && a.includes("Edit In Attorney Update Template"));
+  const a = renderToStaticMarkup(createElement(EmailTemplatesPanel, { kind: "attorney", statusBlock: createElement("h3", null, "Send Update Template") }));
+  assert.ok(a.includes("Add Template"));
+  assert.ok(a.indexOf("Send Update Template") < a.indexOf("Add Template"), "Send Update Template is above the attorney list");
   assert.ok(a.includes("Records Request") && a.includes("Bill / Records Sent") && !a.includes("Welcome"));
+  assert.ok(!a.includes("Edit In Attorney Update Template") && !a.includes("Update / Status"));
   const p = renderToStaticMarkup(createElement(EmailTemplatesPanel, { kind: "patient" }));
   assert.ok(p.includes("Add Template") && p.includes("Welcome") && p.includes("Follow-Up"));
-  assert.ok(!p.includes("Records Request") && !p.includes("Update / Status"));
+  assert.ok(!p.includes("Records Request") && !p.includes("Send Update Template"));
   const open = renderToStaticMarkup(createElement(EmailTemplatesPanel, { kind: "attorney", initialOpenId: "EMAIL-attorney-records-request" }));
   for (const label of ["Name", "Subject", "Body", "Example", "Delete"]) assert.ok(open.includes(`>${label}<`) || open.includes(`${label}</span>`), `${label} is on the template`);
+  // One place to edit the Send Update Template: inside Attorney Email Templates. Same stored data.
+  const page = readFileSync("src/app/(portal)/settings/page.tsx", "utf8");
+  assert.equal((page.match(/<AttorneyUpdateSettingsPanel/g) ?? []).length, 1, "one Send Update Template editor");
+  assert.ok(!page.includes('title="Attorney Update Template"'), "old separate section removed");
+  const attorneySection = page.slice(page.indexOf('title="Attorney Email Templates"'), page.indexOf('title="Patient Email Templates"'));
+  assert.ok(attorneySection.includes("<AttorneyUpdateSettingsPanel") && attorneySection.includes("Send Update Template"));
+  assert.match(readFileSync("src/lib/attorney-update.ts", "utf8"), /ATTORNEY_UPDATE_SETTINGS_KEY = "casemate\.attorney-update-settings\.v1"/);
 }
 
 // 13. Saved in the cloud (a workspace_kv row), merged by id, never browser-only.
@@ -178,14 +185,13 @@ assert.deepEqual([...PATIENT_EMAIL_FIELDS], ["FIRST_NAME", "LAST_NAME", "FULL_NA
   const update = readFileSync("src/components/attorney-update-button.tsx", "utf8");
   const copy = readFileSync("src/components/attorney-email-copy.tsx", "utf8");
   const person = readFileSync("src/components/patient-person-fields.tsx", "utf8");
-  for (const [name, src] of [["Send Update", update], ["Attorney Email", copy], ["Patient Email", person]] as const) {
+  for (const [name, src] of [["Attorney Email", copy], ["Patient Email", person]] as const) {
     assert.match(src, /<EmailTemplateMenu/, `${name} uses the shared Email menu`);
     assert.doesNotMatch(src, /mailto:|mailtoHref\(/, `${name} builds no mailto of its own`);
   }
-  assert.match(update, /variant="A"/);
   assert.match(copy, /variant="A"/);
   assert.match(person, /variant="P"/);
-  assert.doesNotMatch(update + copy, /variant="P"/, "the attorney area never has the patient button");
+  assert.doesNotMatch(copy, /variant="P"/, "the attorney area never has the patient button");
   assert.doesNotMatch(person, /variant="A"/, "the patient area never has the attorney button");
   for (const [name, src] of [["attorney email", copy], ["patient email", person]] as const) {
     assert.match(src, /<CopyEmailButton/, `${name} uses the one shared Copy button`);
@@ -208,7 +214,7 @@ assert.deepEqual([...PATIENT_EMAIL_FIELDS], ["FIRST_NAME", "LAST_NAME", "FULL_NA
   const page = readFileSync("src/app/(portal)/settings/page.tsx", "utf8");
   assert.match(page, /title="Attorney Email Templates"/);
   assert.match(page, /title="Patient Email Templates"/);
-  assert.match(page, /<EmailTemplatesPanel kind="attorney"/);
+  assert.match(page, /<EmailTemplatesPanel\n\s+kind="attorney"/);
   assert.match(page, /<EmailTemplatesPanel kind="patient"/);
   const handbook = readFileSync("src/lib/handbook-content.ts", "utf8");
   assert.match(handbook, /Email an attorney or a patient from a template/);

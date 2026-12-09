@@ -2915,16 +2915,6 @@ export default function SettingsPage() {
     return () => window.removeEventListener("notegoat:open-sms-templates", open);
   }, []);
 
-  // Attorney Email Templates → "Edit In Attorney Update Template": open that section and scroll to it.
-  const openAttorneyUpdateRef = useRef<() => void>(() => {});
-  useEffect(() => {
-    openAttorneyUpdateRef.current = () => {
-      if (!showSection("attorneyUpdate")) selectTab("all");
-      setExpandedSections((current) => ({ ...current, attorneyUpdate: true, templates: true }));
-      window.setTimeout(() => document.getElementById("settings-attorney-update")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-    };
-  });
-
   // The G.O.A.T. section opens for either "goat" or the old "goatPage" link,
   // so one tap has to set both or an old link would keep it stuck open.
   const toggleGoatSection = () => {
@@ -4738,7 +4728,15 @@ export default function SettingsPage() {
         onToggle={() => toggleSection("attorneyEmailTemplates")}
         title="Attorney Email Templates"
       >
-        <EmailTemplatesPanel kind="attorney" onEditStatus={() => openAttorneyUpdateRef.current()} />
+        <EmailTemplatesPanel
+          kind="attorney"
+          statusBlock={
+            <div data-testid="send-update-template">
+              <h3 className="mb-3 text-base font-bold text-[var(--text-main)]">Send Update Template</h3>
+              <AttorneyUpdateSettingsPanel />
+            </div>
+          }
+        />
       </SettingsSection>
 
       <SettingsSection
@@ -4825,15 +4823,6 @@ export default function SettingsPage() {
         </div>
       </SettingsSection>
 
-      <SettingsSection
-        hidden={!showSection("attorneyUpdate")}
-        id="settings-attorney-update"
-        isOpen={sectionIsOpen("attorneyUpdate")}
-        onToggle={() => toggleSection("attorneyUpdate")}
-        title="Attorney Update Template"
-      >
-        <AttorneyUpdateSettingsPanel />
-      </SettingsSection>
 
       <SettingsSection
         hidden={!showSection("autoNotes")}

@@ -11,8 +11,8 @@
  * mailto: link hands to the person's own mail app.
  */
 import {
+  type AttorneyUpdateInput,
   attorneyUpdateFieldLabels,
-  buildAttorneyUpdateEmail,
   buildAttorneyUpdateValues,
   renderTokenTemplate,
   usDateOf,
@@ -43,13 +43,6 @@ export interface EmailTemplate {
   deleted?: boolean;
 }
 
-/**
- * The status email is the Attorney Update Template (Settings). It is the first
- * choice in the attorney picker and is not stored in this list, so its wording
- * lives in exactly one place.
- */
-export const ATTORNEY_STATUS_CHOICE_ID = "EMAIL-attorney-update-status";
-export const ATTORNEY_STATUS_CHOICE_NAME = "Update / Status";
 
 // ── Words staff can drop into a template ─────────────────────────────
 
@@ -229,8 +222,8 @@ export interface PatientEmailInput {
 export interface AttorneyEmailInput {
   patient: AttorneyUpdatePatient;
   appointments: AttorneyUpdateAppointment[];
-  overrides?: Parameters<typeof buildAttorneyUpdateEmail>[0]["overrides"];
-  /** Settings → Attorney Update Template (what "Update / Status" says and includes). */
+  overrides?: AttorneyUpdateInput["overrides"];
+  /** Settings → Attorney Email Templates → Send Update Template (what the case update includes). */
   settings: AttorneyUpdateSettings;
 }
 
@@ -265,17 +258,9 @@ export function fillEmailTemplate(template: { subject: string; body: string }, v
   };
 }
 
-export interface EmailChoice {
-  id: string;
-  name: string;
-  /** Attorney only: the built-in status email that follows the Attorney Update Template. */
-  isStatus?: boolean;
-}
-
-/** The picker rows for one list, in order. The attorney list starts with Update / Status. */
-export function emailChoices(kind: EmailTemplateKind, templates: EmailTemplate[]): EmailChoice[] {
-  const rows = liveEmailTemplates(templates, kind).map((t) => ({ id: t.id, name: t.name }));
-  return kind === "attorney" ? [{ id: ATTORNEY_STATUS_CHOICE_ID, name: ATTORNEY_STATUS_CHOICE_NAME, isStatus: true }, ...rows] : rows;
+/** The picker rows for one list, in order. Send Update (the case status email) is its own button and is not listed. */
+export function emailChoices(kind: EmailTemplateKind, templates: EmailTemplate[]): { id: string; name: string }[] {
+  return liveEmailTemplates(templates, kind).map((t) => ({ id: t.id, name: t.name }));
 }
 
 export type EmailSource =
@@ -312,18 +297,6 @@ export function composeEmail(args: {
   }
 
   const input = source.attorney;
-  if (choiceId === ATTORNEY_STATUS_CHOICE_ID) {
-    if (!input) return { subject: "", body: "", isCaseUpdate: false };
-    const built = buildAttorneyUpdateEmail({
-      patient: input.patient,
-      appointments: input.appointments,
-      settings: input.settings,
-      overrides: input.overrides,
-      officeName: office.officeName,
-      today,
-    });
-    return { subject: built.subject, body: built.body, isCaseUpdate: true };
-  }
   const template = liveEmailTemplates(templates, "attorney").find((t) => t.id === choiceId);
   if (!template) return { subject: "", body: "", isCaseUpdate: false };
   const values: Partial<Record<string, string>> = input

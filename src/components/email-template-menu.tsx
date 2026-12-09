@@ -5,8 +5,6 @@ import { createPortal } from "react-dom";
 import { useAttorneyUpdateSettings } from "@/hooks/use-attorney-update";
 import { useEmailTemplates } from "@/hooks/use-email-templates";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
-import { recordAttorneyUpdateSent } from "@/lib/attorney-update-store";
-import { fireAutoNote } from "@/lib/auto-notes-store";
 import { mailtoHref } from "@/lib/contact-email";
 import {
   composeEmail,
@@ -59,7 +57,7 @@ type Props = {
   className?: string;
   align?: "left" | "right";
   testId?: string;
-  /** Called after a choice is clicked (Send Update uses it to flash "Opened"). */
+  /** Called after a choice is clicked. */
   onPicked?: (email: ComposedEmail & { choiceId: string | null }) => void;
 };
 
@@ -127,11 +125,6 @@ export function EmailTemplateMenu({ variant, to, attorney, patient, label, ariaL
 
   const picked = (choiceId: string | null, email: ComposedEmail) => {
     setOpen(false);
-    if (kind === "attorney" && email.isCaseUpdate && attorney?.patient) {
-      // Same bookkeeping Send Update always did: "last update sent" and the Auto-Note.
-      void recordAttorneyUpdateSent(attorney.patient.id);
-      void fireAutoNote({ event: "attorneyUpdateSent", patient: attorney.patient, date: localTodayIso() });
-    }
     onPicked?.({ ...email, choiceId });
   };
 

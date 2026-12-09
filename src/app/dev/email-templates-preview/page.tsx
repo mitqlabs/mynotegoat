@@ -12,6 +12,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AttorneyEmailCopy } from "@/components/attorney-email-copy";
 import { AttorneyUpdateButton } from "@/components/attorney-update-button";
+import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
 import { EmailTemplatesPanel } from "@/components/email-templates-panel";
 import { PatientFileHeader } from "@/components/patient-file-header";
 import type { PatientPersonDraft } from "@/components/patient-person-fields";
@@ -138,7 +139,16 @@ function Preview() {
           <div className="grid gap-5" data-testid="shot-settings">
             <section className={panel}>
               <h2 className={heading}>Attorney Email Templates</h2>
-              <EmailTemplatesPanel initialOpenId={params.get("edit") === "1" ? "EMAIL-attorney-records-request" : null} kind="attorney" />
+              <EmailTemplatesPanel
+                initialOpenId={params.get("edit") === "1" ? "EMAIL-attorney-records-request" : null}
+                kind="attorney"
+                statusBlock={
+                  <div data-testid="send-update-template">
+                    <h3 className="mb-3 text-base font-bold text-[var(--text-main)]">Send Update Template</h3>
+                    <AttorneyUpdateSettingsPanel />
+                  </div>
+                }
+              />
             </section>
             <section className={panel}>
               <h2 className={heading}>Patient Email Templates</h2>

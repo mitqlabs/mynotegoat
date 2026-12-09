@@ -7,13 +7,12 @@
  * person's own mail app. Nothing here sends anything.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { appConfirm } from "@/components/app-dialog";
 import { TokenChips } from "@/components/token-chips";
 import { useDraftField } from "@/hooks/use-draft-field";
 import { useEmailTemplates } from "@/hooks/use-email-templates";
 import {
-  ATTORNEY_STATUS_CHOICE_NAME,
   EXAMPLE_ATTORNEY_VALUES,
   EXAMPLE_PATIENT_VALUES,
   createEmailTemplate,
@@ -145,13 +144,13 @@ function EmailTemplateCard({
 export function EmailTemplatesPanel({
   kind,
   initialOpenId = null,
-  onEditStatus,
+  statusBlock,
 }: {
   kind: EmailTemplateKind;
   /** Screenshot harness. Opens this template. */
   initialOpenId?: string | null;
-  /** Attorney list only: takes you to Settings → Attorney Update Template. */
-  onEditStatus?: () => void;
+  /** Attorney list only: the Send Update Template block (the Attorney Update Template editor), shown above the list. */
+  statusBlock?: ReactNode;
 }) {
   const { attorneyTemplates, patientTemplates, updateEmailTemplates } = useEmailTemplates();
   const templates = kind === "attorney" ? attorneyTemplates : patientTemplates;
@@ -174,23 +173,10 @@ export function EmailTemplatesPanel({
 
   return (
     <div className="grid w-full min-w-0 max-w-full gap-3" data-testid={`email-templates-${kind}`}>
+      {kind === "attorney" && statusBlock ? <div data-testid="send-update-template-block">{statusBlock}</div> : null}
       <button className={`w-full ${primary}`} data-testid={`email-template-add-${kind}`} onClick={add} type="button">
         Add Template
       </button>
-      {kind === "attorney" ? (
-        <div className={card} data-testid="email-template-status">
-          <div className="flex w-full min-w-0 items-center justify-between gap-3 px-4 py-4">
-            <span className="min-w-0 flex-1 break-words text-lg font-bold">{ATTORNEY_STATUS_CHOICE_NAME}</span>
-            <button
-              className="shrink-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-sm font-semibold text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
-              onClick={() => onEditStatus?.()}
-              type="button"
-            >
-              Edit In Attorney Update Template
-            </button>
-          </div>
-        </div>
-      ) : null}
       {templates.length === 0 ? <p className="text-lg font-semibold text-[var(--text-main)]">No templates yet.</p> : null}
       {templates.map((template) => (
         <EmailTemplateCard

@@ -720,7 +720,7 @@ export const handbookChaptersOffice: HandbookChapter[] = [
           "Schedule (Office tab) — Office Hours for each location, Appointment Types, Appointment Statuses and Rooms.",
           "Reminders (Office tab) — Case Flow rules and Text Reminders.",
           "Macros — SOAP, Treatment Plan, billing macros (treatments, diagnosis codes, bundles), package builder.",
-          "Templates — Contacts, Document Templates, Narrative Templates, SMS / Text Templates, Attorney Email Templates, Patient Email Templates, Email Templates (the file email), the Attorney Update Template, and Forms (patient questionnaires).",
+          "Templates — Contacts, Document Templates, Narrative Templates, SMS / Text Templates, Attorney Email Templates (with the Send Update Template at the top), Patient Email Templates, Email Templates (the file email), and Forms (patient questionnaires).",
           "Features — switch off anything the office doesn't use; it disappears from the menu everywhere.",
           "Team Members (Office tab) — logins, roles, doctor flag, Main location, per-person patient-page sections.",
           "Roles & Permissions (Office tab, right after Team Members) — what Staff, Managers and Admins can open, add, edit and delete, which Statistics sections Managers see, the delete password.",
@@ -733,10 +733,10 @@ export const handbookChaptersOffice: HandbookChapter[] = [
       {
         heading: "Email an attorney or a patient from a template",
         steps: [
-          "Attorney: on a case, click the envelope next to Attorney Email (or Send Update). Pick a template, such as Update / Status, Records Request or Bill / Records Sent. Your mail app (Outlook) opens with the attorney's address, the subject and the message already filled in. Blank Email opens it empty.",
+          "Attorney: on a case, click the envelope with the A next to Attorney Email. Pick a template, such as Records Request or Bill / Records Sent. Your mail app (Outlook) opens with the attorney's address, the subject and the message already filled in. Blank Email opens it empty.",
           "Patient: on the patient file, click the envelope next to the patient's email. Pick a template, such as Welcome or Follow-Up, and your mail app opens already filled in.",
           "To write or change them, go to Settings → Templates → Attorney Email Templates or Patient Email Templates. Click Add Template, then type a Name, a Subject and the message. Tap a word button (First Name, DOB, Office Name and so on) to put it in where the cursor is. It is swapped for the real one when the email opens. The Example box shows what it will look like.",
-          "Update / Status is the case update email. Its wording and what it includes are set in Settings → Templates → Attorney Update Template. Picking it still marks Last Sent on the case.",
+          "Send Update is its own button, one click. It opens the case update email directly in your mail app and marks Last Sent on the case. Its wording and what it includes are set in Settings → Templates → Attorney Email Templates, in the Send Update Template block at the top of that list.",
         ],
         why: "Nothing is sent for you. NoteGoat only opens your mail app with the email filled in, you read it, add any attachment, and press Send yourself. Templates are saved in the cloud, so every computer shows the same ones.",
         watchOut: "A link can't attach files. For Bill / Records Sent, attach the report and bill in your mail app before you press Send.",

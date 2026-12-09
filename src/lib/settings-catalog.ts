@@ -342,7 +342,8 @@ export const settingsSearchCatalog: Array<{
   },
   {
     key: "attorneyUpdate",
-    title: "Attorney Update Template",
+    // Moved inside Templates → Attorney Email Templates, as the "Send Update Template" block.
+    title: "Send Update Template",
     aliases: ["attorney update email", "attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
     parent: "templates",
   },
