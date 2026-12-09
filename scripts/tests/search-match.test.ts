@@ -35,14 +35,14 @@ assert.equal(matchesSearchQuery("#1031", ["Gallardo, Johan", "#1031"]), true, "c
 const sources: Array<[string, RegExp]> = [
   ["src/app/(portal)/my-files/page.tsx", /matchesSearchQuery\(searchQuery, \[f\.name\]\)/],
   ["src/app/(portal)/contacts/page.tsx", /matchesSearchQuery\(contactSearch,/],
-  ["src/components/encounter-workspace.tsx", /matchesSearchQuery\(encounterSearch,/],
-  ["src/app/(portal)/billing/page.tsx", /matchesSearchQuery\(patientSearch,/],
+  ["src/components/encounter-workspace.tsx", /matchesPatientListQuery\(encounterSearch,/],
+  ["src/app/(portal)/billing/page.tsx", /matchesPatientListQuery\(patientSearch,/],
   ["src/app/(portal)/appointments/page.tsx", /matchesSearchQuery\(newPtDraft\.attorney, \[c\.name\]\)/],
   ["src/components/messages-workspace.tsx", /matchesSearchQuery\(/],
   ["src/app/(portal)/marketing/page.tsx", /matchesSearchQuery\(/],
   ["src/components/activity-log-panel.tsx", /matchesSearchQuery\(/],
   ["src/app/(portal)/handbook/page.tsx", /matchesSearchQuery\(/],
-  ["src/lib/goat-slash-flow.ts", /matchesSearchQuery\(/],
+  ["src/lib/goat-slash-flow.ts", /matchesPatientListQuery\(query, \[p\.fullName, p\.caseNumber, p\.phone\]\)/],
   ["src/app/(portal)/patients/page.tsx", /matchesPatientListQuery\(searchDraft,/],
   ["src/components/patient-folder-views.tsx", /matchesPatientListQuery\(/],
 ];
