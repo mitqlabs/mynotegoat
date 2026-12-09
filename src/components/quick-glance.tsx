@@ -5,16 +5,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { isoToShortUs } from "@/lib/additional-dois";
 import type { DischargeInfo } from "@/lib/discharge-date";
 import { toUsDateCanonical } from "@/lib/follow-up-queue";
+import { asEntries, readStringField, referralDateKeys } from "@/lib/macro-date-sources";
 
 type ImagingSummaryEntry = Record<string, unknown>;
-
-function readStringField(entry: ImagingSummaryEntry, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = entry[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return "";
-}
 
 // Region labels (set in patient-case-file). These mirror the
 // `lateralityEnabledRegions` set used on the patient page so this
@@ -84,12 +77,6 @@ function countAppointmentStatuses(
   };
 }
 
-/** Keep only real objects: a null or malformed referral row never crashes the page. */
-function asEntries(entries: unknown[] | undefined | null): ImagingSummaryEntry[] {
-  if (!Array.isArray(entries)) return [];
-  return entries.filter((entry): entry is ImagingSummaryEntry => !!entry && typeof entry === "object" && !Array.isArray(entry));
-}
-
 /**
  * Quick Glance — the case at a glance, shared by the patient page and the
  * Encounters side-rail so the two never drift apart: DOI, IE and billed total, then
@@ -156,7 +143,7 @@ export function QuickGlance({
     statusOnly?: string;
   };
   const reviewedOf = (entry: ImagingSummaryEntry) =>
-    toUsDateCanonical(readStringField(entry, "reportReviewedDate", "reviewedDate", "reviewed"));
+    toUsDateCanonical(readStringField(entry, ...referralDateKeys.reviewed));
   const imagingRows = (entries: unknown[] | undefined, markCt: boolean): Row[] =>
     asEntries(entries).map((entry, index) => ({
       key: readStringField(entry, "id") || String(index),
@@ -171,8 +158,8 @@ export function QuickGlance({
         .filter(Boolean)
         .join(" · "),
       regions: readRegionsList(entry),
-      sent: toUsDateCanonical(readStringField(entry, "sentDate", "sent")),
-      completed: toUsDateCanonical(readStringField(entry, "doneDate", "completedDate")),
+      sent: toUsDateCanonical(readStringField(entry, ...referralDateKeys.sent)),
+      completed: toUsDateCanonical(readStringField(entry, ...referralDateKeys.imagingCompleted)),
       reviewed: reviewedOf(entry),
       refused: entry.patientRefused === true,
     }));
@@ -194,8 +181,8 @@ export function QuickGlance({
         what: readStringField(entry, "specialist", "name"),
         name: readStringField(entry, "specialist", "name"),
         regions: "",
-        sent: toUsDateCanonical(readStringField(entry, "sentDate", "sent")),
-        completed: toUsDateCanonical(readStringField(entry, "completedDate")),
+        sent: toUsDateCanonical(readStringField(entry, ...referralDateKeys.sent)),
+        completed: toUsDateCanonical(readStringField(entry, ...referralDateKeys.pmCompleted)),
         reviewed: reviewedOf(entry),
         refused: entry.patientRefused === true,
       })),

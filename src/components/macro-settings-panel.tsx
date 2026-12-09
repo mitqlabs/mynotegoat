@@ -8,6 +8,7 @@ import { useRef, useMemo, useState } from "react";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { RichTextTemplateEditor, type RichTextTemplateEditorHandle } from "@/components/rich-text-template-editor";
+import { macroDateSources, readMacroDateSource } from "@/lib/macro-date-sources";
 import { DROP_BLANK_SLOT, effectiveDropBlank } from "@/lib/macro-drop-blank";
 import { isMacroQuestionVisible, macroAnswerTiedOption } from "@/lib/macro-show-if";
 import {
@@ -427,6 +428,10 @@ export function MacroSettingsPanel() {
       label,
       options: [...copiedQuestion.options],
       ...(copiedQuestion.multiSelect ? { multiSelect: true } : {}),
+      ...(copiedQuestion.dateInput ? { dateInput: true } : {}),
+      ...(copiedQuestion.dateInput && copiedQuestion.dateFillFrom
+        ? { dateFillFrom: copiedQuestion.dateFillFrom }
+        : {}),
       ...(copiedQuestion.linksCharges ? { linksCharges: true } : {}),
       ...(copiedQuestion.optionCharges
         ? {
@@ -991,10 +996,11 @@ export function MacroSettingsPanel() {
                           <input
                             checked={question.dateInput === true}
                             onChange={(event) =>
-                              updateQuestion(selectedMacro.id, question.id, (current) => ({
-                                ...current,
-                                dateInput: event.target.checked,
-                              }))
+                              updateQuestion(selectedMacro.id, question.id, (current) => {
+                                const next = { ...current, dateInput: event.target.checked };
+                                if (!event.target.checked) delete next.dateFillFrom;
+                                return next;
+                              })
                             }
                             type="checkbox"
                           />
@@ -1048,6 +1054,37 @@ export function MacroSettingsPanel() {
                           Remove
                         </button>
                       </div>
+
+                      {question.dateInput === true && (
+                        <div className="flex flex-wrap items-center gap-2" data-testid="fill-from-row">
+                          <label className="inline-flex items-center gap-2 text-sm font-semibold">
+                            Fill From
+                            <select
+                              className="max-w-full rounded-lg border border-[var(--line-soft)] bg-[var(--bg-soft)] px-2 py-1 text-sm font-normal text-[var(--text-main)]"
+                              onChange={(event) =>
+                                updateQuestion(selectedMacro.id, question.id, (current) => {
+                                  const source = readMacroDateSource(event.target.value);
+                                  if (!source) {
+                                    if (!current.dateFillFrom) return current;
+                                    const rest = { ...current };
+                                    delete rest.dateFillFrom;
+                                    return rest;
+                                  }
+                                  return { ...current, dateFillFrom: source };
+                                })
+                              }
+                              value={question.dateFillFrom ?? ""}
+                            >
+                              <option value="">None</option>
+                              {macroDateSources.map((source) => (
+                                <option key={source.id} value={source.id}>
+                                  {source.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
 
                       {(() => {
                         const drop = effectiveDropBlank(question, selectedMacro.body);

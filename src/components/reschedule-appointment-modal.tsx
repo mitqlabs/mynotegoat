@@ -20,6 +20,8 @@ import {
   isStartTimeAlignedToInterval,
 } from "@/lib/schedule-settings";
 import { ScrollLock } from "@/components/scroll-lock";
+import { patients } from "@/lib/mock-data";
+import { livePatientName } from "@/lib/live-patient-name";
 
 function parseIso(dateIso: string): Date | null {
   const parts = dateIso.split("-");
@@ -266,7 +268,7 @@ export function RescheduleAppointmentModal({
           <div>
             <h4 className="text-xl font-semibold">Reschedule Appointment</h4>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              <span className="font-semibold text-[var(--text-main)]">{appointment.patientName}</span>{" "}
+              <span className="font-semibold text-[var(--text-main)]">{livePatientName(appointment.patientId, appointment.patientName, patients)}</span>{" "}
               • {appointment.appointmentType}
             </p>
             <p className="text-xs text-[var(--text-muted)]">
@@ -379,7 +381,7 @@ export function RescheduleAppointmentModal({
               <span className="block text-xs text-[var(--text-muted)]">
                 {futureSiblings.length === 0
                   ? "No remaining scheduled appointments for this patient."
-                  : `Every upcoming Scheduled visit for ${appointment.patientName} will be shifted by the same day/time delta so the whole remaining series moves together.`}
+                  : `Every upcoming Scheduled visit for ${livePatientName(appointment.patientId, appointment.patientName, patients)} will be shifted by the same day/time delta so the whole remaining series moves together.`}
               </span>
             </span>
           </label>

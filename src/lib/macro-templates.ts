@@ -1,3 +1,4 @@
+import { readMacroDateSource, type MacroDateSourceId } from "@/lib/macro-date-sources";
 import { applyDropBlankFindings, macroHasDropBlank } from "@/lib/macro-drop-blank";
 import { normalizeNpObjectiveTrim, type NpObjectiveTrimConfig } from "@/lib/np-objective-trim";
 import {
@@ -32,6 +33,12 @@ export interface MacroQuestion {
    * was the MRI taken?". Default: false (plain free text).
    */
   dateInput?: boolean;
+  /**
+   * Fill From, for a Date prompt: the case date this box starts with when the
+   * macro opens (Date of Injury, X-Ray Completed, ...). Still editable. Omitted
+   * means None. See lib/macro-date-sources.
+   */
+  dateFillFrom?: MacroDateSourceId;
   /**
    * Opt-in flag for showing the per-option encounter-charge picker on this
    * question in the macro-settings panel. Default: false.
@@ -337,6 +344,8 @@ function normalizeQuestion(value: unknown): MacroQuestion | null {
   const result: MacroQuestion = { id, label, options, multiSelect };
   if (row.dateInput === true) {
     result.dateInput = true;
+    const dateFillFrom = readMacroDateSource(row.dateFillFrom);
+    if (dateFillFrom) result.dateFillFrom = dateFillFrom;
   }
   if (linksCharges) {
     result.linksCharges = true;

@@ -10,6 +10,7 @@ import { ResizableColumns } from "@/components/resizable-columns";
 import { SplitPane } from "@/components/split-pane";
 import { buildDischargeIndex, patientDischargeInfo, type DischargeIndex } from "@/lib/discharge-date";
 import { resolveInitialExamDate } from "@/lib/initial-exam-date";
+import { macroDatePrefills, type MacroDateContext } from "@/lib/macro-date-sources";
 import { loadPatientPagePrefs } from "@/lib/patient-page-prefs";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
@@ -87,6 +88,7 @@ import { usePatientFollowUpOverrides } from "@/hooks/use-patient-follow-up-overr
 import { EncounterGoat } from "@/components/encounter-goat";
 import { useTreatmentPlanSettings } from "@/hooks/use-treatment-plan-settings";
 import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from "@/lib/mock-data";
+import { livePatientName } from "@/lib/live-patient-name";
 import { hasSoapContent, mergeNotesByNewest, pickSaltSource } from "@/lib/salt-source";
 import { dropNpHistory, isNewPatientExamType, normalizeCarriedObjective, shouldTrimExamObjective, trimNpObjective } from "@/lib/np-objective-trim";
 import { carryForwardNoteText, decideOpenNoteUpdate } from "@/lib/plan-carry-forward";
@@ -499,7 +501,7 @@ function AppointmentsOverview({
                 return (
                   <tr key={apt.id} className="border-t border-[var(--line-soft)]">
                     <td className="px-3 py-2 tabular-nums">{formatTimeLabel(apt.startTime)}</td>
-                    <td className="px-3 py-2 font-semibold">{apt.patientName}</td>
+                    <td className="px-3 py-2 font-semibold">{livePatientName(apt.patientId, apt.patientName, patientList)}</td>
                     <td className="px-3 py-2">{apt.appointmentType}</td>
                     <td className="px-3 py-2">
                       <select
@@ -616,6 +618,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
   const { scheduleAppointments, updateAppointment } = useScheduleAppointments();
   // Discharge visits across the schedule — the Discharge box date (lib/discharge-date).
   const dischargeIndex = useMemo(() => buildDischargeIndex(scheduleAppointments), [scheduleAppointments]);
+  const { sectionHidden: workspaceSectionHidden } = useWorkspaceAccess();
   const {
     encountersByNewest: hookEncountersByNewest,
     createEncounter,
@@ -1007,7 +1010,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         );
       if (existing) {
         if (!existing.signed) applyCheckInIfCheckedOut(appointment.id);
-        setEncounterSearch(appointment.patientName);
+        setEncounterSearch(livePatientName(appointment.patientId, appointment.patientName, patients));
         setSelectedEncounterId(existing.id);
         setMessage(`Opened ${dateUs} — ${appointment.appointmentType || "visit"}.`);
         return;
@@ -1037,7 +1040,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       }
       const createdNow = !known.some((entry) => entry.id === newId);
       const saltNote = createdNow ? applySaltToNewEncounter(newId, appointment.patientId, dateUs, known, appointment.appointmentType || "Follow-Up") : "";
-      setEncounterSearch(appointment.patientName);
+      setEncounterSearch(livePatientName(appointment.patientId, appointment.patientName, patients));
       setSelectedEncounterId(newId);
       setMessage(
         createdNow
@@ -1091,6 +1094,13 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         : null) ?? null,
     [selectedEncounter],
   );
+  // Opening an encounter from Today's Appointments fills the Patient box with
+  // the name passed along; show the live patient-file name, not an old copy.
+  const liveNameForEncounter = (encounterId: string, fallbackName: string) => {
+    const note = encountersByNewest.find((entry) => entry.id === encounterId);
+    return note ? livePatientName(note.patientId, fallbackName, patients) : fallbackName;
+  };
+
   const priorPatientEncounters = useMemo(() => {
     if (!selectedEncounter) {
       return [];
@@ -2500,6 +2510,42 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     treatmentPlanSettings.planOverridesSalt,
   ]);
 
+  // The case's dates, read the way Quick Glance reads them, for a macro Date
+  // prompt's Fill From. Read-only: nothing here is saved.
+  const buildMacroDateContext = (): MacroDateContext => {
+    const patient = selectedPatient;
+    const matrix = patient?.matrix as Record<string, unknown> | undefined;
+    const text = (value: unknown) => (typeof value === "string" ? value : "");
+    const patientAppointments = patient
+      ? scheduleAppointments.filter((a) => a.patientId === patient.id)
+      : [];
+    return {
+      visitDate: selectedEncounter?.encounterDate ?? "",
+      dateOfInjury: patient?.dateOfLoss ?? "",
+      initialExam: patient
+        ? resolveInitialExamDate(
+            text(matrix?.initialExam),
+            patientAppointments,
+            encountersByNewest.filter((e) => e.patientId === patient.id),
+          ).date
+        : "",
+      // Same rule as Quick Glance: a role that cannot see Additional Details gets no Discharge date.
+      discharge:
+        patient && !workspaceSectionHidden("additionalDetails")
+          ? patientDischargeInfo(
+              { id: patient.id, fullName: patient.fullName, matrix: { discharge: text(matrix?.discharge) } },
+              dischargeIndex,
+            ).date
+          : "",
+      rbSent: text(matrix?.rbSent),
+      redReqSigned: text(matrix?.redReqSigned),
+      xrayReferrals: patient?.xrayReferrals,
+      mriReferrals: patient?.mriReferrals,
+      specialistReferrals: patient?.specialistReferrals,
+      legacyReviewed: { xray: text(matrix?.xrayReviewed), mri: text(matrix?.mriReviewed) },
+    };
+  };
+
   const handleRunMacroClick = (macro: MacroTemplate) => {
     if (!selectedEncounter) {
       setMessage("Select an encounter first.");
@@ -2518,6 +2564,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       }
       initialAnswers[question.id] = question.options[0] ?? "";
     });
+    // Date prompts with a Fill From start with that case date (still editable).
+    Object.assign(initialAnswers, macroDatePrefills(macro.questions, buildMacroDateContext()));
     if (needsSpecialistPicker) {
       initialAnswers.__specialist_referred__ = specialistContactNames[0] ?? "";
     }
@@ -3064,7 +3112,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       chargeCount > 0
         ? `\n\nThis will also remove ${chargeCount} charge${chargeCount === 1 ? "" : ""} attached to this encounter so billing stays in sync.`
         : "";
-    const confirmed = (await appConfirm(`Delete encounter for ${selectedEncounter.patientName} on ${selectedEncounter.encounterDate}?${chargeWarning}`));
+    const confirmed = (await appConfirm(`Delete encounter for ${livePatientName(selectedEncounter.patientId, selectedEncounter.patientName, patients)} on ${selectedEncounter.encounterDate}?${chargeWarning}`));
     if (!confirmed) {
       return;
     }
@@ -3259,7 +3307,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       officeFax: officeSettings.fax,
       officeEmail: officeSettings.email,
       logoDataUrl: officeSettings.logoDataUrl,
-      patientName: filteredEncounterPatientName,
+      patientName: livePatientName(filteredEncounterPatientId, filteredEncounterPatientName, patients),
       documentTitle: soapTitle ? `${soapTitle} - SOAP Notes` : undefined,
       encounters: filteredEncounterListByOldest
         .filter((entry) => selectedSet.has(entry.id))
@@ -3317,12 +3365,12 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           if (!newId) return;
           const createdNow = !encountersByNewest.some((entry) => entry.id === newId);
           const saltNote = createdNow ? applySaltToNewEncounter(newId, patientId, date, undefined, appointmentType) : "";
-          setEncounterSearch(patientName);
+          setEncounterSearch(livePatientName(patientId, patientName, patients));
           setSelectedEncounterId(newId);
           setMessage(createdNow ? `Encounter created for ${date}.${saltNote}` : `Opened ${date}.`);
         }}
         onOpenEncounter={(encounterId, patientName) => {
-          setEncounterSearch(patientName);
+          setEncounterSearch(liveNameForEncounter(encounterId, patientName));
           setSelectedEncounterId(encounterId);
           const note = encountersByNewest.find((entry) => entry.id === encounterId);
           if (note && !note.signed && note.appointmentId) {
@@ -3883,7 +3931,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                 {/* Header row: patient name + action buttons */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <h3 className="truncate text-lg font-semibold leading-tight">{selectedEncounter.patientName}</h3>
+                    <h3 className="truncate text-lg font-semibold leading-tight">{livePatientName(selectedEncounter.patientId, selectedEncounter.patientName, patients)}</h3>
                     <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
                       <span>
                         {selectedEncounter.encounterDate}
@@ -3960,7 +4008,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                           setSigned(selectedEncounter.id, false);
                           if (linkedAppointmentForStatus) {
                             applyCheckInIfCheckedOut(linkedAppointmentForStatus.id);
-                            setMessage(`Encounter reopened and ${selectedEncounter.patientName} checked back in.`);
+                            setMessage(`Encounter reopened and ${livePatientName(selectedEncounter.patientId, selectedEncounter.patientName, patients)} checked back in.`);
                           } else {
                             setMessage("Encounter reopened.");
                           }
@@ -3982,7 +4030,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                           // closed — checking out on a close that never landed is
                           // how visits ended up "Checked Out" with an open note.
                           const encounterId = selectedEncounter.id;
-                          const patientName = selectedEncounter.patientName;
+                          const patientName = livePatientName(selectedEncounter.patientId, selectedEncounter.patientName, patients);
                           const appointmentId = linkedAppointmentForStatus?.id ?? null;
                           setCloseBusy(true);
                           setMessage("Closing note…");
@@ -4036,7 +4084,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                       onClick={() => handleGoToAdjacentEncounter("prev")}
                       title={
                         previousAppointment
-                          ? `Open the previous non-cancelled appointment for ${selectedEncounter.patientName} (starts it if needed)`
+                          ? `Open the previous non-cancelled appointment for ${livePatientName(selectedEncounter.patientId, selectedEncounter.patientName, patients)} (starts it if needed)`
                           : "No earlier appointment for this patient."
                       }
                       type="button"
@@ -4049,7 +4097,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                       onClick={() => handleGoToAdjacentEncounter("next")}
                       title={
                         nextAppointment
-                          ? `Open the next non-cancelled appointment for ${selectedEncounter.patientName} (starts it if needed)`
+                          ? `Open the next non-cancelled appointment for ${livePatientName(selectedEncounter.patientId, selectedEncounter.patientName, patients)} (starts it if needed)`
                           : "No later appointment for this patient."
                       }
                       type="button"

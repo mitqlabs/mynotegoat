@@ -46,7 +46,7 @@ const schedule = readFileSync("src/app/(portal)/appointments/page.tsx", "utf8");
 assert.match(folderList, /matchesPatientListQuery\(query, \[row\.name, row\.dob, row\.phone\]\)/);
 assert.match(folderList, /matchesPatientListQuery\(query, \[row\.name, row\.attorney, row\.caseNumber, row\.phone, row\.address\]\)/);
 assert.match(patientsPage, /matchesPatientListQuery\(searchDraft, \[patient\.fullName, patient\.attorney\]\)/);
-assert.match(schedule, /matchesPatientListQuery\(schedulePatientSearch, \[appointment\.patientName\]\)/);
+assert.match(schedule, /matchesPatientListQuery\(schedulePatientSearch, \[(?:appointment\.patientName|livePatientName\(appointment\.patientId, appointment\.patientName, patients\))\]\)/);
 assert.match(schedule, /matchesPatientListQuery\(patientSearchDraft, \[patient\.fullName\]\)/);
 assert.match(readFileSync("src/components/new-appointment-modal.tsx", "utf8"), /matchesPatientListQuery\(patientSearchDraft, \[patient\.fullName\]\)/);
 assert.match(readFileSync("src/components/new-patient-case-popup.tsx", "utf8"), /matchesPatientListQuery\(q, \[person\.name\]\)/);
