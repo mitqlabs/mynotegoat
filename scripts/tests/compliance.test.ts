@@ -27,6 +27,7 @@ import {
 } from "../../src/lib/compliance";
 import { softPillStyle } from "../../src/lib/color-utils";
 import { getDefaultCaseStatusSettings, normalizeCaseStatusSettings } from "../../src/lib/case-statuses";
+import { readFileSync } from "node:fs";
 import { patientToRow, rowToPatient } from "../../src/lib/patients-cloud";
 import { autoMergeRecord } from "../../src/lib/patient-merge";
 import { editedPatch, flatten } from "../../src/lib/field-merge";
@@ -51,6 +52,30 @@ assert.equal(normalizeCaseStatusSettings(JSON.parse(JSON.stringify(on))).complia
 assert.equal(normalizeCaseStatusSettings({ complianceEnabled: "yes" }).complianceEnabled, false);
 assert.equal(normalizeCaseStatusSettings({}).complianceEnabled, false, "old blob without the key = off");
 assert.equal(normalizeCaseStatusSettings(null).complianceEnabled, false);
+
+// "Use Compliance?" (Yes/No) is the same stored switch. New offices, and offices whose saved
+// settings never had the key, answer No. An office that had the Compliance column on answers Yes.
+const useComplianceAnswer = (enabled: boolean) => (enabled === true ? "Yes" : "No");
+assert.equal(useComplianceAnswer(getDefaultCaseStatusSettings().complianceEnabled), "No", "new office = No");
+assert.equal(useComplianceAnswer(normalizeCaseStatusSettings({ statuses: [] }).complianceEnabled), "No", "old blob without the key = No");
+assert.equal(useComplianceAnswer(normalizeCaseStatusSettings({ complianceEnabled: true }).complianceEnabled), "Yes", "existing office with the column on = Yes");
+assert.equal(useComplianceAnswer(normalizeCaseStatusSettings(JSON.parse(JSON.stringify({ complianceEnabled: true }))).complianceEnabled), "Yes", "cloud copy keeps Yes");
+
+// One switch only: the old "Compliance column" checkbox is gone from the top of Case Statuses,
+// and Compliance Categories has the "Use Compliance?" Yes/No wired to the same complianceEnabled.
+const settingsPage = readFileSync("src/app/(portal)/settings/page.tsx", "utf8");
+assert.equal(settingsPage.includes("setComplianceEnabled"), false, "old Compliance column checkbox removed");
+const editor = readFileSync("src/components/compliance-categories-editor.tsx", "utf8");
+assert.ok(editor.includes("Use Compliance?"));
+assert.ok(/checked=\{complianceEnabled\}[\s\S]{0,200}onChange=\{\(\) => setComplianceEnabled\(true\)\}/.test(editor), "Yes box = on");
+assert.ok(/checked=\{!complianceEnabled\}[\s\S]{0,200}onChange=\{\(\) => setComplianceEnabled\(false\)\}/.test(editor), "No box = off");
+assert.equal(editor.includes("Turn the column on with the checkbox above"), false, "explainer subtitle removed");
+
+// Turning Use Compliance? to No hides the column/field but never touches a patient's saved value.
+const savedPatient = mock({ compliance: "DNS ATM" });
+assert.equal(complianceAccess(false, true).showColumn, false);
+assert.equal(savedPatient.compliance, "DNS ATM");
+assert.equal(rowToPatient(patientToRow(savedPatient, "ws-mock") as never).compliance, "DNS ATM");
 
 // OWNER (edit access): sees column + field, can edit — only when switched on.
 assert.deepEqual(complianceAccess(true, true), { showColumn: true, showField: true, canEdit: true });

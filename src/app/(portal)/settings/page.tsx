@@ -2631,8 +2631,6 @@ export default function SettingsPage() {
     caseStatuses,
     lienLabel,
     lienOptions,
-    complianceEnabled,
-    setComplianceEnabled,
     addStatus,
     removeStatus,
     toggleDashboardVisibility,
@@ -3600,23 +3598,6 @@ export default function SettingsPage() {
         onToggle={() => toggleSection("caseStatuses")}
         title="Case Statuses"
       >
-        <label className="mb-4 flex items-start gap-3 rounded-xl border border-[var(--line-soft)] bg-white p-3">
-          <input
-            checked={complianceEnabled}
-            className="mt-1 h-4 w-4"
-            disabled={!canEditSettings}
-            onChange={(event) => setComplianceEnabled(event.target.checked)}
-            type="checkbox"
-          />
-          <span className="space-y-0.5">
-            <span className="block text-sm font-semibold">Compliance column</span>
-            <span className="block text-sm text-[var(--text-muted)]">
-              Adds an optional Compliance column right after Status on the Patients list (and a Compliance
-              field on each patient file): New Patient, Yes, No, DNS ATM, Non-Compliant. Off by default; turning
-              it off only hides it — nothing already entered is lost.
-            </span>
-          </span>
-        </label>
         <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl border border-[var(--line-soft)] bg-white p-3">
           <label className="min-w-[220px] grow space-y-1">
             <span className="text-sm font-semibold text-[var(--text-muted)]">New Case Status</span>
