@@ -15,6 +15,7 @@ import { AttorneyUpdateButton } from "@/components/attorney-update-button";
 import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
 import { EmailTemplatesPanel } from "@/components/email-templates-panel";
 import { PatientFileHeader } from "@/components/patient-file-header";
+import { SettingsSection } from "@/components/settings-section";
 import type { PatientPersonDraft } from "@/components/patient-person-fields";
 import { BRAND_STORAGE_KEY, TONE_STORAGE_KEY } from "@/lib/brand";
 import { STORAGE_KEY_OFFICE_SETTINGS } from "@/lib/office-settings";
@@ -67,6 +68,8 @@ function Preview() {
   const [opened, setOpened] = useState<{ to: string; subject: string; body: string } | null>(null);
 
   const [isLocal, setIsLocal] = useState(true);
+  const [openSections, setOpenSections] = useState({ attorneyEmailTemplates: true, attorneyUpdate: true, attorneyEmails: true, patientEmailTemplates: true });
+  const toggle = (key: keyof typeof openSections) => setOpenSections((current) => ({ ...current, [key]: !current[key] }));
   useEffect(() => {
     const local = ["localhost", "127.0.0.1"].includes(window.location.hostname);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- local-only screenshot page
@@ -137,23 +140,31 @@ function Preview() {
         ) : null}
         {show === "all" || show === "settings" ? (
           <div className="grid gap-5" data-testid="shot-settings">
-            <section className={panel}>
-              <h2 className={heading}>Attorney Email Templates</h2>
-              <EmailTemplatesPanel
-                initialOpenId={params.get("edit") === "1" ? "EMAIL-attorney-records-request" : null}
-                kind="attorney"
-                statusBlock={
-                  <div data-testid="send-update-template">
-                    <h3 className="mb-3 text-base font-bold text-[var(--text-main)]">Send Update Template</h3>
+            <SettingsSection
+              isOpen={openSections.attorneyEmailTemplates}
+              onToggle={() => toggle("attorneyEmailTemplates")}
+              title="Attorney Email Templates"
+            >
+              <div className="grid gap-4">
+                <div data-testid="send-update-template">
+                  <SettingsSection isOpen={openSections.attorneyUpdate} onToggle={() => toggle("attorneyUpdate")} title="Send Update Template">
                     <AttorneyUpdateSettingsPanel />
-                  </div>
-                }
-              />
-            </section>
-            <section className={panel}>
-              <h2 className={heading}>Patient Email Templates</h2>
+                  </SettingsSection>
+                </div>
+                <div data-testid="attorney-emails-section">
+                  <SettingsSection isOpen={openSections.attorneyEmails} onToggle={() => toggle("attorneyEmails")} title="Attorney Emails">
+                    <EmailTemplatesPanel initialOpenId={params.get("edit") === "1" ? "EMAIL-attorney-records-request" : null} kind="attorney" />
+                  </SettingsSection>
+                </div>
+              </div>
+            </SettingsSection>
+            <SettingsSection
+              isOpen={openSections.patientEmailTemplates}
+              onToggle={() => toggle("patientEmailTemplates")}
+              title="Patient Email Templates"
+            >
               <EmailTemplatesPanel kind="patient" />
-            </section>
+            </SettingsSection>
           </div>
         ) : null}
         {opened ? (

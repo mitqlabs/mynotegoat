@@ -100,11 +100,12 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   reports: false,
   smsTemplates: false,
   attorneyEmailTemplates: false,
+  attorneyEmails: true,
   patientEmailTemplates: false,
   forms: false,
   textReminders: false,
   emailSettings: false,
-  attorneyUpdate: false,
+  attorneyUpdate: true,
   autoNotes: false,
   admin: false,
   adminAccess: false,
@@ -4709,15 +4710,28 @@ export default function SettingsPage() {
         onToggle={() => toggleSection("attorneyEmailTemplates")}
         title="Attorney Email Templates"
       >
-        <EmailTemplatesPanel
-          kind="attorney"
-          statusBlock={
-            <div data-testid="send-update-template">
-              <h3 className="mb-3 text-base font-bold text-[var(--text-main)]">Send Update Template</h3>
+        <div className="grid gap-4">
+          <div data-testid="send-update-template">
+            <SettingsSection
+              id="settings-send-update-template"
+              isOpen={sectionIsOpen("attorneyUpdate")}
+              onToggle={() => toggleSection("attorneyUpdate")}
+              title="Send Update Template"
+            >
               <AttorneyUpdateSettingsPanel />
-            </div>
-          }
-        />
+            </SettingsSection>
+          </div>
+          <div data-testid="attorney-emails-section">
+            <SettingsSection
+              id="settings-attorney-emails"
+              isOpen={sectionIsOpen("attorneyEmails")}
+              onToggle={() => toggleSection("attorneyEmails")}
+              title="Attorney Emails"
+            >
+              <EmailTemplatesPanel kind="attorney" />
+            </SettingsSection>
+          </div>
+        </div>
       </SettingsSection>
 
       <SettingsSection
