@@ -2,6 +2,7 @@
 
 import { ageTokenOn } from "@/lib/age";
 import { matchesSearchQuery } from "@/lib/search-match";
+import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { NumberInput } from "@/components/number-input";
 import { NoteOpenTag, useCheckoutNoteGuard } from "@/components/checkout-note-guard";
 import { toInlineMacroHtml } from "@/lib/macro-inline";
@@ -816,7 +817,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     );
     if (exactMatchedPatient) return [];
     return patients
-      .filter((p) => !p.deleted && matchesSearchQuery(encounterSearch, [p.fullName]))
+      .filter((p) => !p.deleted && matchesPatientListQuery(encounterSearch, [p.fullName]))
       .slice(0, 12);
   }, [encounterSearch]);
 
