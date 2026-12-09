@@ -69,6 +69,11 @@ function settingsMatch(query: string, fields: string[]): boolean {
 }
 
 /** Returns null when search is inactive (show everything normally). */
+/** Sections that moved inside another section. A search hit on one shows the section that now holds it. */
+export const MERGED_SETTINGS_SECTIONS: Partial<Record<SettingsSectionKey, SettingsSectionKey>> = {
+  attorneyUpdate: "attorneyEmailTemplates",
+};
+
 export function computeSettingsSearch(
   query: string,
   memberText: string[] = [],
@@ -77,7 +82,8 @@ export function computeSettingsSearch(
   const keys = new Set<SettingsSectionKey>();
   for (const entry of settingsSearchCatalog) {
     if (!settingsMatch(query, [entry.title, entry.description ?? "", ...(entry.aliases ?? [])])) continue;
-    keys.add(entry.key);
+    // The Send Update Template now lives inside Attorney Email Templates.
+    keys.add(MERGED_SETTINGS_SECTIONS[entry.key] ?? entry.key);
     if (entry.parent) keys.add(entry.parent);
   }
   const extras = new Set<ExtraSectionId>();
@@ -126,7 +132,7 @@ export const SETTINGS_TABS: { id: SettingsTabId; label: string; keys: SettingsSe
   {
     id: "templates",
     label: "Templates",
-    keys: ["templates", "contactCategories", "documents", "reports", "smsTemplates", "emailSettings", "attorneyUpdate", "autoNotes", "forms"],
+    keys: ["templates", "contactCategories", "documents", "reports", "smsTemplates", "attorneyEmailTemplates", "patientEmailTemplates", "emailSettings", "attorneyUpdate", "autoNotes", "forms"],
   },
   { id: "goat", label: "G.O.A.T.", keys: ["goat", "goatPage"] },
   { id: "account", label: "Account", keys: ["admin", "diagnostics", "backup", "recovery", "security", "subscription"] },
@@ -152,6 +158,7 @@ export function settingsTabFromParam(value: string | null): SettingsTabId | null
 
 /** Sections that live inside another section's card; opening one opens the ones around it. */
 export function settingsParentOf(key: SettingsSectionKey): SettingsSectionKey | null {
+  if (MERGED_SETTINGS_SECTIONS[key]) return MERGED_SETTINGS_SECTIONS[key]!;
   const hit = settingsSearchCatalog.find((entry) => entry.key === key);
   if (hit?.parent) return hit.parent;
   const extra = EXTRA_SECTIONS.find((section) => section.id === key);

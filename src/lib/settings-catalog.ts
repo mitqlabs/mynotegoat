@@ -36,6 +36,9 @@ export type SettingsSectionKey =
   | "documents"
   | "reports"
   | "smsTemplates"
+  // Email pickers: the Email button on a case (attorney) and on the patient's email.
+  | "attorneyEmailTemplates"
+  | "patientEmailTemplates"
   // Patient questionnaires (Send form on the patient file).
   | "forms"
   | "textReminders"
@@ -307,6 +310,18 @@ export const settingsSearchCatalog: Array<{
     parent: "templates",
   },
   {
+    key: "attorneyEmailTemplates",
+    title: "Attorney Email Templates",
+    aliases: ["attorney email", "email template", "email templates", "lawyer email", "records request", "bill sent", "status email", "mailto", "outlook", "email button", "update / status"],
+    parent: "templates",
+  },
+  {
+    key: "patientEmailTemplates",
+    title: "Patient Email Templates",
+    aliases: ["patient email", "email template", "email templates", "welcome email", "follow up email", "mailto", "outlook", "email button"],
+    parent: "templates",
+  },
+  {
     key: "forms",
     title: "Forms (patient questionnaires)",
     description: "Questionnaires you text or email to a patient, built from your Objective macros.",
@@ -327,7 +342,8 @@ export const settingsSearchCatalog: Array<{
   },
   {
     key: "attorneyUpdate",
-    title: "Attorney Update Template",
+    // Moved inside Templates → Attorney Email Templates, as the "Send Update Template" block.
+    title: "Send Update Template",
     aliases: ["attorney update email", "attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
     parent: "templates",
   },
