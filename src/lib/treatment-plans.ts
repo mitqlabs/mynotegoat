@@ -275,6 +275,21 @@ export function saveTreatmentPlans(map: TreatmentPlansByPatient) {
 
 // ── Carry-over: start a new plan from the patient's last one ───────────────
 
+/**
+ * How the "+ Treatment Plan" add form opens.
+ *
+ * Always BLANK: no copy of the patient's last plan, start date = today,
+ * end date empty. Copying the last plan only happens if the user clicks
+ * the "Copy last plan" link in the form themselves (opt-in).
+ */
+export function newPlanFormDefaults(todayUs: string): {
+  copyLastPlan: boolean;
+  startDate: string;
+  endDate: string;
+} {
+  return { copyLastPlan: false, startDate: todayUs, endDate: "" };
+}
+
 /** US MM/DD/YYYY → UTC Date, or null if malformed. */
 function parseUsDateUtc(us: string): Date | null {
   const m = us.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
