@@ -19,6 +19,10 @@ import { safeConsentPath, consentPathFor } from "../../src/lib/mcp/consent-path"
 import { safeNextPath } from "../../src/lib/goat-app";
 import { groupPatientCases } from "../../src/lib/patient-folders";
 import { ENCOUNTER_COLUMNS } from "../../src/lib/mcp/reader";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { McpConnectorSettingsView } from "../../src/components/mcp-connector-settings";
+import { canChangeConnector, connectedAppsFrom, connectedOnLabel, nextConnectorSwitch, timezoneChoices } from "../../src/lib/mcp/connector-settings";
 import { registerGoatServer, registeredTools, runTool } from "../../src/lib/mcp/server";
 import { getPatientTool, scheduleDayTool, searchPatientsTool, visitsTool, whoamiTool } from "../../src/lib/mcp/tools/read-tools";
 import { isoDateInZone, parseDateInput } from "../../src/lib/mcp/tools/shared";
@@ -638,6 +642,63 @@ test("sign-in returns to the consent page, and nowhere else new", () => {
 test("office clock follows the office timezone", () => {
   assert.deepEqual(officeClock(NOW, "America/Los_Angeles"), { hour: 10, minute: 0 });
   assert.deepEqual(officeClock(NOW, "America/New_York"), { hour: 13, minute: 0 });
+});
+
+// ---- Phase 1C: G.O.A.T. Connector settings ---------------------------------
+test("settings: owner switch and timezone save shape; SOAP sharing stays off", () => {
+  assert.deepEqual(nextConnectorSwitch(undefined, { enabled: true }), { enabled: true, timezone: "America/Los_Angeles", soapText: false });
+  assert.deepEqual(nextConnectorSwitch({ enabled: true, soapText: true }, { timezone: "America/Chicago" }), { enabled: true, timezone: "America/Chicago", soapText: false });
+  assert.equal(nextConnectorSwitch({ enabled: true, timezone: "America/Denver" }, { timezone: "Mars/Olympus" }).timezone, "America/Los_Angeles");
+  assert.equal(nextConnectorSwitch({ enabled: true }, { enabled: false }).enabled, false);
+  assert.equal(canChangeConnector("owner"), true);
+  for (const r of ["admin", "manager", "staff"]) assert.equal(canChangeConnector(r), false, r);
+  assert.equal(timezoneChoices("America/Chicago").length, 7);
+  assert.equal(timezoneChoices("Europe/Berlin").at(-1)!.id, "Europe/Berlin");
+});
+test("settings: connected apps from Supabase grants (newest first, bad rows skipped)", () => {
+  const apps = connectedAppsFrom([
+    { client: { id: "c-old", name: "Older App", uri: "", logo_uri: "" }, scopes: [], granted_at: "2026-11-01T17:00:00Z" },
+    { client: { id: "c-new", name: "", uri: "https://claude.example", logo_uri: "" }, scopes: [], granted_at: "2026-12-08T18:00:00Z" },
+    { client: {}, scopes: [], granted_at: "2026-12-09T18:00:00Z" },
+    null,
+  ]);
+  assert.deepEqual(apps.map((a) => [a.clientId, a.name]), [["c-new", "AI App"], ["c-old", "Older App"]]);
+  assert.deepEqual(connectedAppsFrom({ not: "a list" }), []);
+  assert.equal(connectedOnLabel("2026-12-09T02:00:00Z", "America/Los_Angeles"), "12/08/2026");
+  assert.equal(connectedOnLabel("", "America/Los_Angeles"), "");
+});
+test("settings: Demo Office follows its saved switch and time zone", async () => {
+  const off = await resolveSession("tok-demo", fakeBackend({ kv: { "casemate.mcp-connector.v1": { enabled: false } } }), { demoOnly: true });
+  assert.equal(off.ok, false);
+  assert.equal((off as { status: number }).status, 404);
+  const ny = await resolveSession("tok-demo", fakeBackend({ kv: { "casemate.mcp-connector.v1": { enabled: true, timezone: "America/New_York", soapText: true } } }), { demoOnly: true });
+  assert.ok(ny.ok);
+  assert.equal((ny as { ok: true; caller: McpCaller }).caller.timezone, "America/New_York");
+  const real = await callerFor("tok-owner", { kv: { "casemate.mcp-connector.v1": { enabled: false } } }).catch(() => null);
+  assert.equal(real, null, "a real office with the switch off is refused");
+});
+test("settings screen: Title Case labels, Disconnect per app, owner-only controls, dark styling", () => {
+  const apps = { state: "ready" as const, apps: connectedAppsFrom([{ client: { id: "c1", name: "Claude" }, granted_at: "2026-12-08T18:00:00Z" }, { client: { id: "c2", name: "Demo AI App" }, granted_at: "2026-12-01T18:00:00Z" }]) };
+  const props = { address: "https://demo.example/api/mcp", apps, copied: false, office: { enabled: true, timezone: "America/Los_Angeles", soapText: false }, onCopy: () => {}, onDisconnect: () => {}, onSave: () => {}, saveError: "", saving: false };
+  const html = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: true }));
+  for (const label of ["G.O.A.T. Connector", "Connector For This Office", "Office Time Zone", "Connector Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
+  assert.equal(html.match(/>Disconnect</g)?.length, 2);
+  // The shared ToggleSwitch knob is white by design; no box or row may be light.
+  assert.doesNotMatch(html.replace(/rounded-full bg-white shadow/g, ""), /GOAT(?!\.)|bg-white|bg-amber|bg-yellow|cream|#fff/);
+  assert.doesNotMatch(html, /disabled=""/, "the owner can change the switch");
+  const member = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: false }));
+  assert.equal(member.match(/disabled=""/g)?.length, 2, "switch and time zone are read-only for members");
+  assert.equal(member.match(/>Disconnect</g)?.length, 2, "members still disconnect their own apps");
+  const none = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: true, apps: { state: "ready", apps: [] } }));
+  assert.match(none, /No Connected Apps/);
+});
+test("settings page and Handbook wire in the connector section", () => {
+  const root = join(__dirname, "../../src");
+  assert.match(readFileSync(join(root, "app/(portal)/settings/goat/page.tsx"), "utf8"), /<McpConnectorSettings \/>/);
+  const comp = readFileSync(join(root, "components/mcp-connector-settings.tsx"), "utf8");
+  assert.match(comp, /if \(!available\) return null;/, "hidden while the connector is off");
+  assert.doesNotMatch(comp, /localStorage/);
+  assert.match(readFileSync(join(root, "lib/handbook-goat.ts"), "utf8"), /G\.O\.A\.T\. Connector/);
 });
 
 function ENCOUNTER_COLUMNS_SAFE() {

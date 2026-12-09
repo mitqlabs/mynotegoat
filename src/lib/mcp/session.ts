@@ -135,7 +135,13 @@ export async function resolveSession(
 
   // The Demo Office counts as switched on (fake patients, Mike's pick for testing).
   // A real office needs its owner's switch, which no screen can set yet.
-  const sw = demo ? { enabled: true, timezone: DEFAULT_OFFICE_TIMEZONE, soapText: false } : normalizeConnectorSwitch(kv.data.get(MCP_CONNECTOR_KEY));
+  // The Demo Office starts switched on (fake patients) until its owner saves the
+  // switch in Settings → G.O.A.T. → G.O.A.T. Connector; a saved row always wins.
+  const savedSwitch = kv.data.get(MCP_CONNECTOR_KEY);
+  const sw =
+    demo && savedSwitch === undefined
+      ? { enabled: true, timezone: DEFAULT_OFFICE_TIMEZONE, soapText: false }
+      : { ...normalizeConnectorSwitch(savedSwitch), soapText: false };
   if (!sw.enabled) return { ok: false, status: 404, message: "The G.O.A.T. Connector isn't turned on for this office." };
 
   const access = buildAccess({

@@ -41,6 +41,16 @@ export const goatHandbookChapter: HandbookChapter = {
       why: "Staff connect the office mailbox when it is ready. They never see how the server was set up.",
     },
     {
+      heading: "G.O.A.T. Connector (AI apps such as Claude)",
+      steps: [
+        "Until the G.O.A.T. Connector is turned on for NoteGoat, Settings → G.O.A.T. does not show it and no AI app can connect.",
+        "When it is turned on, Settings → G.O.A.T. → G.O.A.T. Connector shows Connector For This Office (only the office owner can switch it on or off), Office Time Zone (decides \"today\" for the AI app), the Connector Address to paste into the AI app, and Your Connected Apps.",
+        "Your Connected Apps lists the AI apps you allowed, with the date. Disconnect removes that app's access right away; connect it again from the AI app if you need it. Each person sees and disconnects only their own apps. Turning the office switch off stops every app for the whole office.",
+        "The connector is read-only: an AI app can read what your role can open (no SOAP text), and it can't change, delete, or send anything. NoteGoat keeps an Activity Log entry each time it is used.",
+      ],
+      why: "NoteGoat never calls an AI itself or uses anyone's AI key. The AI app signs in as you and sees only what you can see.",
+    },
+    {
       heading: "Just say what to do",
       steps: [
         "Type it the way you'd text a coworker, typos and all. G.O.A.T. goes straight to one confirm card with sensible defaults. For example, a visit with no time gets the first open slot that day. If the time you asked for is taken, you get the nearest open time, with the other times as buttons. The New Patient popup on the Patient List works the same way: a taken time shows the open times as buttons plus a \u201cBook anyway\u201d tick (the same override as the Schedule, when overrides are on in Settings → Schedule).",
