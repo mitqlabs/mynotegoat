@@ -21,6 +21,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.key-dates.v1": "workspace",
   "casemate.schedule-settings.v1": "workspace",
   "casemate.sms-templates.v1": "workspace",
+  // Settings → Templates → Attorney / Patient Email Templates (one list, each marked attorney or patient).
+  "casemate.email-templates.v1": "workspace",
   "casemate.patient-forms.v1": "workspace",
   "casemate.sms-reminders.v1": "workspace",
   // Per-shortcut last run. The queue writes this. The Text Reminders page reads it.

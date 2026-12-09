@@ -123,7 +123,7 @@ assert.doesNotMatch(caseFile, /useEffect\([^)]*fireAutoNote/, "never fired from 
 assert.match(read("src/components/attorney-update-button.tsx"), /fireAutoNote\(\{ event: "attorneyUpdateSent"/);
 assert.match(read("src/hooks/use-schedule-appointments.ts"), /isDischargeCheckOut\(before, after\)/);
 assert.match(read("src/app/(portal)/settings/page.tsx"), /title="Auto-Notes"/);
-assert.match(read("src/lib/settings-search.ts"), /"attorneyUpdate", "autoNotes", "forms"/);
+assert.match(read("src/lib/settings-search.ts"), /"attorneyEmailTemplates", "patientEmailTemplates", "emailSettings", "attorneyUpdate", "autoNotes", "forms"/); // catalog still lists it (moved inside Attorney Email Templates)
 assert.match(read("src/lib/cloud-key-registry.ts"), /"casemate\.auto-notes\.v1": "workspace"/);
 const store = read("src/lib/auto-notes-store.ts");
 assert.match(store, /saveCaseNoteEntries/);

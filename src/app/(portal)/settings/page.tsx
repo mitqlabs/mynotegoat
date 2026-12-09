@@ -24,6 +24,7 @@ import { TreatmentPlanSettingsSection } from "@/components/treatment-plan-settin
 import { ReportTemplateSettingsPanel } from "@/components/report-template-settings-panel";
 import { ReminderSettingsPanel } from "@/components/reminder-settings-panel";
 import { SmsTemplateSettingsPanel } from "@/components/sms-template-settings-panel";
+import { EmailTemplatesPanel } from "@/components/email-templates-panel";
 import { PatientFormsSettingsPanel } from "@/components/patient-forms-settings-panel";
 import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings-panel";
 import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
@@ -98,6 +99,8 @@ const defaultExpandedSections: Record<SettingsSectionKey, boolean> = {
   documents: false,
   reports: false,
   smsTemplates: false,
+  attorneyEmailTemplates: false,
+  patientEmailTemplates: false,
   forms: false,
   textReminders: false,
   emailSettings: false,
@@ -140,6 +143,7 @@ type BackupModuleId =
   | "documentTemplates"
   | "reportTemplates"
   | "smsTemplates"
+  | "emailTemplates"
   | "patientForms"
   | "appointments"
   | "encounters"
@@ -266,6 +270,12 @@ const backupModules: BackupModuleDefinition[] = [
     label: "SMS / Text Templates",
     description: "Patient text message templates (sent manually via Messages.app)",
     keys: ["casemate.sms-templates.v1"],
+  },
+  {
+    id: "emailTemplates",
+    label: "Attorney / Patient Email Templates",
+    description: "Email templates for attorneys and patients (opened in your mail app)",
+    keys: ["casemate.email-templates.v1"],
   },
   {
     id: "patientForms",
@@ -4693,6 +4703,34 @@ export default function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
+        hidden={!showSection("attorneyEmailTemplates")}
+        id="settings-attorney-email-templates"
+        isOpen={sectionIsOpen("attorneyEmailTemplates")}
+        onToggle={() => toggleSection("attorneyEmailTemplates")}
+        title="Attorney Email Templates"
+      >
+        <EmailTemplatesPanel
+          kind="attorney"
+          statusBlock={
+            <div data-testid="send-update-template">
+              <h3 className="mb-3 text-base font-bold text-[var(--text-main)]">Send Update Template</h3>
+              <AttorneyUpdateSettingsPanel />
+            </div>
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection
+        hidden={!showSection("patientEmailTemplates")}
+        id="settings-patient-email-templates"
+        isOpen={sectionIsOpen("patientEmailTemplates")}
+        onToggle={() => toggleSection("patientEmailTemplates")}
+        title="Patient Email Templates"
+      >
+        <EmailTemplatesPanel kind="patient" />
+      </SettingsSection>
+
+      <SettingsSection
         actions={
           <button
             className="btn btn-secondary"
@@ -4766,14 +4804,6 @@ export default function SettingsPage() {
         </div>
       </SettingsSection>
 
-      <SettingsSection
-        hidden={!showSection("attorneyUpdate")}
-        isOpen={sectionIsOpen("attorneyUpdate")}
-        onToggle={() => toggleSection("attorneyUpdate")}
-        title="Attorney Update Template"
-      >
-        <AttorneyUpdateSettingsPanel />
-      </SettingsSection>
 
       <SettingsSection
         hidden={!showSection("autoNotes")}
