@@ -4398,7 +4398,13 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                   </div>
                 </details>
 
-                <div className="mt-3 flex flex-wrap gap-2">
+                {/* SOAP section tabs: a solid full-width strip with a gap
+                    below, so the scrolled note slides cleanly under it and
+                    never shows between or behind the pills. */}
+                <div
+                  className="relative z-10 -mx-3 mt-3 mb-2 flex flex-wrap gap-2 border-b border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 pb-2"
+                  data-soap-tabs
+                >
                   {encounterSections.map((section) => (
                     <button
                       key={section}
