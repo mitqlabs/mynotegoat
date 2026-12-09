@@ -12,6 +12,7 @@ import { SplitPane } from "@/components/split-pane";
 import { buildDischargeIndex, patientDischargeInfo, type DischargeIndex } from "@/lib/discharge-date";
 import { resolveInitialExamDate } from "@/lib/initial-exam-date";
 import { macroDatePrefills, type MacroDateContext } from "@/lib/macro-date-sources";
+import { macroRegionPrefills } from "@/lib/macro-region-prefill";
 import { loadPatientPagePrefs } from "@/lib/patient-page-prefs";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
@@ -2567,6 +2568,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     });
     // Date prompts with a Fill From start with that case date (still editable).
     Object.assign(initialAnswers, macroDatePrefills(macro.questions, buildMacroDateContext()));
+    // Region checkboxes start from the same X-Ray / MRI referral as the date.
+    Object.assign(initialAnswers, macroRegionPrefills(macro.questions, buildMacroDateContext()));
     if (needsSpecialistPicker) {
       initialAnswers.__specialist_referred__ = specialistContactNames[0] ?? "";
     }
