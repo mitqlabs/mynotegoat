@@ -150,6 +150,7 @@ export const settingsSearchCatalog: Array<{
       "case status categories",
       "compliance",
       "compliance column",
+      "use compliance",
       "compliance categories",
       "compliance options",
       "compliance colors",

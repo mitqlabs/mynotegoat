@@ -135,7 +135,7 @@ export const handbookChapters: HandbookChapter[] = [
       {
         heading: "Compliance column — turn it on and use it",
         steps: [
-          "Settings → Office tab → Case Statuses → tick Compliance column. It is off by default.",
+          "Settings → Office tab → Case Statuses → Compliance Categories → Use Compliance? → tick Yes. It is No by default.",
           "Patient List now has a Compliance column right after Status, and a Compliance filter next to the Case Status filter.",
           "Click a patient's Compliance pill to pick a value from the menu — it works like the Case Status pill and saves right away. The choices start as New Patient, Yes, No, DNS ATM and Non-Compliant.",
           "Inside a patient's page, Compliance is a field next to Case Status, and shows as a Compliance pill in the top card once it is set.",
@@ -143,7 +143,7 @@ export const handbookChapters: HandbookChapter[] = [
         ],
         why: "Compliance tracks how well a patient is following the care plan, separate from Case Status. Turning the column off only hides it — nothing already entered is lost. Who can change a value follows the same rule as editing patients.",
         watchOut:
-          "No Compliance column? It has not been switched on yet. An admin turns it on in Settings → Office → Case Statuses. To rename the choices, change their colors or add your own, see Compliance Categories in Where things live in Settings.",
+          "No Compliance column? It has not been switched on yet. An admin sets Use Compliance? to Yes in Settings → Office → Case Statuses → Compliance Categories. To rename the choices, change their colors or add your own, see Compliance Categories in Where things live in Settings.",
       },
       {
         heading: "The office pill (offices with more than one location)",
@@ -716,7 +716,7 @@ export const handbookChaptersOffice: HandbookChapter[] = [
       {
         heading: "The map",
         steps: [
-          "Office Settings (Office tab) — office details and logo, the Case number format, the Patient-Delete Password, case statuses and Lien/LOP wording, the Compliance column and Compliance Categories, and Case Page (which sections start open on a case).",
+          "Office Settings (Office tab) — office details and logo, the Case number format, the Patient-Delete Password, case statuses and Lien/LOP wording, the Compliance Categories (with Use Compliance? Yes/No), and Case Page (which sections start open on a case).",
           "Schedule (Office tab) — Office Hours for each location, Appointment Types, Appointment Statuses and Rooms.",
           "Reminders (Office tab) — Case Flow rules and Text Reminders.",
           "Macros — SOAP, Treatment Plan, billing macros (treatments, diagnosis codes, bundles), package builder.",
@@ -754,7 +754,7 @@ export const handbookChaptersOffice: HandbookChapter[] = [
       {
         heading: "Compliance Categories — rename, recolor, add",
         steps: [
-          "Settings → Office tab → Case Statuses → Compliance Categories (below the Case Status list). The Compliance column switch is just above, in the same section.",
+          "Settings → Office tab → Case Statuses → Compliance Categories (below the Case Status list). At the top, Use Compliance? has a Yes and a No box — this is the one switch for compliance. It starts on No. Offices that had already turned the Compliance column on show Yes.",
           "Add: type the name in New Compliance Option, pick a Color, press Add Option.",
           "Rename: click the name, type, press Enter (Esc backs out). Color: use the color box on its row.",
           "Show: untick it to stop offering that option in the pill menu and the filter. Remove: asks first, and says how many patients have it.",
@@ -864,7 +864,7 @@ export const handbookChaptersClinical: HandbookChapter[] = [
           "Open the patient's page. In the top card, next to Case Status, pick a value in Compliance.",
           "Once a value is set it also shows as a Compliance pill in the header.",
         ],
-        why: "Only there while the office has switched on the Compliance column (Settings → Office → Case Statuses). It is the same value as the pill in Patient List.",
+        why: "Only there while Use Compliance? is set to Yes (Settings → Office → Case Statuses → Compliance Categories). It is the same value as the pill in Patient List.",
       },
       {
         heading: "Add an imaging or specialist referral",

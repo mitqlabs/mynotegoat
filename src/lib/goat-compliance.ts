@@ -23,7 +23,7 @@ export interface ComplianceCtx {
   patients: Array<ChatPatient & { compliance?: string }>;
   /** Every option, including removed ones (resolveComplianceOption ignores the removed). */
   options: ComplianceOption[];
-  /** Settings → Office → Case Status Categories → "Compliance column". */
+  /** Settings → Office → Case Status Categories → Compliance Categories → "Use Compliance?" (Yes/No). */
   enabled: boolean;
   /** The signed-in person may edit patients. */
   canEdit: boolean;
@@ -207,7 +207,7 @@ export function understandCompliance(question: string, ctx: ComplianceCtx): Comp
 }
 
 function offSay(): ComplianceStep {
-  return { kind: "say", text: "The Compliance column is turned off for your office. An admin can turn it on: Settings → Office → Case Status Categories → Compliance column.", links: [SETTINGS_LINK] };
+  return { kind: "say", text: "The Compliance column is turned off for your office. An admin can turn it on: Settings → Office → Case Status Categories → Compliance Categories → Use Compliance? → Yes.", links: [SETTINGS_LINK] };
 }
 
 function singleSay(p: ChatPatient & { compliance?: string }, ctx: ComplianceCtx): ComplianceStep {
