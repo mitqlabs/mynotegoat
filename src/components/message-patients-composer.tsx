@@ -227,7 +227,8 @@ export function MessagePatientsComposer({
           return {
             appointmentId: r.id as string,
             patientId: r.patient_id as string,
-            patientName: (r.patient_name as string) || (p?.full_name as string) || "",
+            // Live patient-file name first; the appointment's stored copy only if the patient is gone.
+            patientName: String(p?.full_name || r.patient_name || ""),
             time: (r.start_time as string) ?? "",
             status: (r.status as string) ?? "",
             phone: String(p?.phone ?? ""),

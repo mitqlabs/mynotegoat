@@ -12,6 +12,7 @@ import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import { useCashPayments } from "@/hooks/use-cash-payments";
 import { patients } from "@/lib/mock-data";
+import { livePatientName } from "@/lib/live-patient-name";
 import {
   findKeyDatesForDate,
   formatKeyDateHours,
@@ -328,13 +329,13 @@ export default function KeyDatesPage() {
     // off. Cancel is for appointments that never happened.
     if (appointment.status === "Check Out") {
       setActionNotice(
-        `${appointment.patientName}'s appointment on ${shortDate} is already Checked Out — a completed visit can't be canceled.`,
+        `${livePatientName(appointment.patientId, appointment.patientName, patients)}'s appointment on ${shortDate} is already Checked Out — a completed visit can't be canceled.`,
       );
       return;
     }
     updateAppointment(appointment.id, (current) => ({ ...current, status: "Canceled" }));
     setActionNotice(
-      `${appointment.patientName}'s appointment on ${shortDate} is now Canceled. It stays on the schedule and the patient file so you can see it was there.`,
+      `${livePatientName(appointment.patientId, appointment.patientName, patients)}'s appointment on ${shortDate} is now Canceled. It stays on the schedule and the patient file so you can see it was there.`,
     );
     restoreAppointment(appointment.id);
     const patientId = resolvePatientId(appointment);
@@ -343,7 +344,7 @@ export default function KeyDatesPage() {
     );
     if (linkedEncounter) {
       const chargeCount = linkedEncounter.charges.length;
-      const removeEncounter = (await appConfirm(`${appointment.patientName}'s appointment on ${dateLabel} is now Canceled.\n\n` +
+      const removeEncounter = (await appConfirm(`${livePatientName(appointment.patientId, appointment.patientName, patients)}'s appointment on ${dateLabel} is now Canceled.\n\n` +
                 `An encounter${linkedEncounter.signed ? " (CLOSED)" : ""} also exists for that day${
                   chargeCount > 0 ? ` with ${chargeCount} charge${chargeCount === 1 ? "" : "s"}` : ""
                 }.\n\n` +
@@ -359,7 +360,7 @@ export default function KeyDatesPage() {
   };
 
   const handleDeleteAppointment = async (appointment: ScheduleAppointmentRecord) => {
-    const confirmed = (await appConfirm(`Delete ${appointment.patientName}'s ${appointment.appointmentType} on ${formatShortDateFromIso(appointment.date)}?\n\n` +
+    const confirmed = (await appConfirm(`Delete ${livePatientName(appointment.patientId, appointment.patientName, patients)}'s ${appointment.appointmentType} on ${formatShortDateFromIso(appointment.date)}?\n\n` +
             "This removes the appointment globally — it will no longer appear on the patient file, schedule, or dashboard."));
     if (!confirmed) return;
     if (!(await ensureDeleteAllowed("appointments"))) return;
@@ -947,7 +948,7 @@ export default function KeyDatesPage() {
                     >
                       <td className="px-4 py-3">{formatShortDateFromIso(appointment.date)}</td>
                       <td className="px-4 py-3">{formatTimeLabel(appointment.startTime)}</td>
-                      <td className={`px-4 py-3 ${canceled ? "" : "font-semibold"}`}>{appointment.patientName}</td>
+                      <td className={`px-4 py-3 ${canceled ? "" : "font-semibold"}`}>{livePatientName(appointment.patientId, appointment.patientName, patients)}</td>
                       <td className="px-4 py-3">{appointment.appointmentType}</td>
                       <td className="px-4 py-3">
                         <span
@@ -979,7 +980,7 @@ export default function KeyDatesPage() {
                   <tr key={`warning-${row.appointment.id}`} className="border-t border-[var(--line-soft)]">
                     <td className="px-4 py-3">{formatShortDateFromIso(row.appointment.date)}</td>
                     <td className="px-4 py-3">{formatTimeLabel(row.appointment.startTime)}</td>
-                    <td className="px-4 py-3 font-semibold">{row.appointment.patientName}</td>
+                    <td className="px-4 py-3 font-semibold">{livePatientName(row.appointment.patientId, row.appointment.patientName, patients)}</td>
                     <td className="px-4 py-3">{row.appointment.appointmentType}</td>
                     <td className="px-4 py-3 text-[var(--text-muted)]">{reasonLabel}</td>
                     <td className="px-4 py-3">
@@ -1039,7 +1040,7 @@ export default function KeyDatesPage() {
                         <tr key={`history-${row.appointment.id}`} className="border-t border-[var(--line-soft)] text-[var(--text-muted)]">
                           <td className="px-3 py-2">{formatShortDateFromIso(row.appointment.date)}</td>
                           <td className="px-3 py-2">{formatTimeLabel(row.appointment.startTime)}</td>
-                          <td className="px-3 py-2">{row.appointment.patientName}</td>
+                          <td className="px-3 py-2">{livePatientName(row.appointment.patientId, row.appointment.patientName, patients)}</td>
                           <td className="px-3 py-2">{row.appointment.appointmentType}</td>
                           <td className="px-3 py-2">{note}</td>
                           <td className="px-3 py-2 text-right">
