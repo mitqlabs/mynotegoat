@@ -84,5 +84,6 @@ export function normalizeConnectorSwitch(value: unknown): OfficeConnectorSwitch 
   return { enabled, timezone: tz, soapText: enabled && raw.soapText === true };
 }
 
-export const MCP_SERVER_NAME = "mynotegoat";
+/** Display name reported to AI apps (Claude) when they connect. */
+export const MCP_SERVER_NAME = "NoteGoat G.O.A.T.+";
 export const MCP_SERVER_VERSION = "0.1.0";

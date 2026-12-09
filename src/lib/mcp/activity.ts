@@ -50,8 +50,6 @@ export interface ActivityFacts {
   title: string;
   ok: boolean;
   refused?: "area" | "rate" | "input" | "error" | "other";
-  patientId?: string;
-  patientName?: string;
 }
 
 /** Build the audit_log row (pure; tested). */
@@ -63,12 +61,14 @@ export function activityRow(caller: McpCaller, facts: ActivityFacts) {
     actor_label: caller.label,
     actor_role: caller.access.roleTier,
     action: `connector.${facts.tool}`,
-    target: `G.O.A.T. Connector: ${facts.title}${facts.ok ? "" : " (Not Answered)"}`,
+    target: `G.O.A.T.+: ${facts.title}${facts.ok ? "" : " (Not Answered)"}`,
     category: "log",
-    patient_id: facts.patientId ?? "",
-    patient_name: facts.patientName ?? "",
+    // No patient: a G.O.A.T.+ line says where it came from and the kind of
+    // lookup only, never a patient or an answer.
+    patient_id: "",
+    patient_name: "",
     details: {
-      source: "G.O.A.T. Connector",
+      source: "G.O.A.T.+",
       tool: facts.tool,
       ok: facts.ok,
       ...(facts.refused ? { refused: facts.refused } : {}),

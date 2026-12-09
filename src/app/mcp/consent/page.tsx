@@ -5,7 +5,7 @@ import { ConnectorConsent } from "./consent-client";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Connect G.O.A.T. | My Note Goat",
+  title: "Connect G.O.A.T.+ | My Note Goat",
   robots: { index: false, follow: false },
 };
 

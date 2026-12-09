@@ -20,7 +20,7 @@ export const MCP_INSTRUCTIONS =
   "If a tool says the person can't see that area, say so in a sentence and stop. Do not invent patients, dates, balances, or attorneys. " +
   "Today follows the office timezone from goat_whoami. When the office has more than one location, say which location scope you used. " +
   "When a tool returns needs_choice, ask which patient they mean instead of guessing. \"Self\" as an attorney means no attorney. " +
-  "This connector is read-only right now: you cannot create, change, delete, or send anything in NoteGoat, and you cannot see source code, passwords, visit note (SOAP) text, or other offices. NoteGoat keeps a log entry each time you use a tool.";
+  "G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat, and you cannot see source code, passwords, visit note (SOAP) text, or other offices. NoteGoat keeps a log entry each time you use a tool.";
 
 export const GOAT_PERSONA =
   "Greet with the time of day in the office timezone (Good Morning before noon, Good Afternoon until 5:00 PM, Good Evening after). " +
@@ -57,8 +57,6 @@ export async function runTool(tool: ToolDef, caller: McpCaller, rawArgs: unknown
     title: tool.title,
     ok: result.ok,
     refused: result.ok ? undefined : result.reason ?? "other",
-    patientId: result.ok ? result.about?.id : undefined,
-    patientName: result.ok ? result.about?.name : undefined,
   });
   return result;
 }

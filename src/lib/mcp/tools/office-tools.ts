@@ -140,7 +140,7 @@ export const dailyBriefingTool: ToolDef<typeof scopeInput> = {
   name: "goat_daily_briefing",
   title: "Daily Briefing",
   description:
-    "The G.O.A.T. page briefing: greeting, Today's Schedule (new patients, seen, no-shows, rebook, canceled), the next open office day, New Patient Intake, To-Do's & Alerts, Case Snapshot, and End of Day handoff. Owners and admins also get Appointment Check, Quick Biz, and Case Review. G.O.A.T. Mail is not in the connector yet.",
+    "The G.O.A.T. page briefing: greeting, Today's Schedule (new patients, seen, no-shows, rebook, canceled), the next open office day, New Patient Intake, To-Do's & Alerts, Case Snapshot, and End of Day handoff. Owners and admins also get Appointment Check, Quick Biz, and Case Review. G.O.A.T. Mail is not in G.O.A.T.+ yet.",
   kind: "read",
   area: null,
   heavy: true,
@@ -158,7 +158,7 @@ export const dailyBriefingTool: ToolDef<typeof scopeInput> = {
       weekday: weekdayName(today),
       office: caller.office.officeName || "",
       location_scope: loc.scope.words,
-      goat_mail: "G.O.A.T. Mail isn't available through the connector yet. Check it on the G.O.A.T. page.",
+      goat_mail: "G.O.A.T. Mail isn't available through G.O.A.T.+ yet. Check it on the G.O.A.T. page.",
     };
     if (!canPatients && !canSchedule) return { ok: true, data: { ...base, note: "Your NoteGoat role can't open the Patient List or the Schedule, so there's nothing else to brief." } };
     const world = await loadCaseWorld(caller, { appointments: true });

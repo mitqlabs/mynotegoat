@@ -568,7 +568,7 @@ test("goat_daily_briefing: owner gets every box; staff gets no admin boxes", asy
   assert.equal(typeof d.appointment_check, "string");
   assert.match(d.quick_biz, /Quick Biz/);
   assert.equal(typeof d.case_review, "string");
-  assert.match(d.goat_mail, /isn't available through the connector yet/);
+  assert.match(d.goat_mail, /isn't available through G.O.A.T.+ yet/);
   const s = (await ok(dailyBriefingTool, await callerFor("tok-staff"), {})).data;
   assert.ok(!("quick_biz" in s) && !("appointment_check" in s) && !("case_review" in s));
   assert.match(s.admin_boxes, /for admins/);
@@ -607,7 +607,10 @@ test("Activity Log: one audit_log row per call, no note text, never blocks", asy
   assert.equal(row.actor_role, "staff");
   assert.equal(row.actor_label, "Pat Front Desk");
   assert.equal(row.workspace_id, `${OWNER}:main-office`);
-  assert.deepEqual([row.patient_id, row.patient_name], ["p1", "Rosa Quill"]);
+  assert.deepEqual([row.patient_id, row.patient_name], ["", ""], "no patient on a G.O.A.T.+ line");
+  assert.equal(row.target, "G.O.A.T.+: Case Details");
+  assert.equal(row.details.source, "G.O.A.T.+");
+  assert.doesNotMatch(JSON.stringify(row), /Rosa|Quill/);
   assert.doesNotMatch(JSON.stringify(row), /Called Lantern Law|Latex|Consider injections/);
   await refused(billingForPatientTool, await callerFor("tok-staff"), { patient: "p1" });
   assert.equal(auditRows.at(-1)!.details.refused, "area");
@@ -681,7 +684,7 @@ test("settings screen: Title Case labels, Disconnect per app, owner-only control
   const apps = { state: "ready" as const, apps: connectedAppsFrom([{ client: { id: "c1", name: "Claude" }, granted_at: "2026-12-08T18:00:00Z" }, { client: { id: "c2", name: "Demo AI App" }, granted_at: "2026-12-01T18:00:00Z" }]) };
   const props = { address: "https://demo.example/api/mcp", apps, copied: false, office: { enabled: true, timezone: "America/Los_Angeles", soapText: false }, onCopy: () => {}, onDisconnect: () => {}, onSave: () => {}, saveError: "", saving: false };
   const html = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: true }));
-  for (const label of ["G.O.A.T. Connector", "Connector For This Office", "Office Time Zone", "Connector Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
+  for (const label of ["G.O.A.T.+", "G.O.A.T.+ For This Office", "Office Time Zone", "G.O.A.T.+ Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
   assert.equal(html.match(/>Disconnect</g)?.length, 2);
   // The shared ToggleSwitch knob is white by design; no box or row may be light.
   assert.doesNotMatch(html.replace(/rounded-full bg-white shadow/g, ""), /GOAT(?!\.)|bg-white|bg-amber|bg-yellow|cream|#fff/);
@@ -698,7 +701,7 @@ test("settings page and Handbook wire in the connector section", () => {
   const comp = readFileSync(join(root, "components/mcp-connector-settings.tsx"), "utf8");
   assert.match(comp, /if \(!available\) return null;/, "hidden while the connector is off");
   assert.doesNotMatch(comp, /localStorage/);
-  assert.match(readFileSync(join(root, "lib/handbook-goat.ts"), "utf8"), /G\.O\.A\.T\. Connector/);
+  assert.match(readFileSync(join(root, "lib/handbook-goat.ts"), "utf8"), /G\.O\.A\.T\.\+ \(AI apps/);
 });
 
 function ENCOUNTER_COLUMNS_SAFE() {

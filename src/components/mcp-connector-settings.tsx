@@ -148,15 +148,15 @@ export function McpConnectorSettingsView({
 }) {
   return (
     <section className="panel-card space-y-3 p-4" data-mcp-connector-settings id="goat-connector">
-      <h2 className="text-xl font-semibold">G.O.A.T. Connector</h2>
+      <h2 className="text-xl font-semibold">G.O.A.T.+</h2>
       {office ? (
         <>
           <div className={rowClass}>
-            <span className="text-sm font-semibold">Connector For This Office</span>
+            <span className="text-sm font-semibold">G.O.A.T.+ For This Office</span>
             <span className="flex items-center gap-2">
               <span className="text-sm text-[var(--text-muted)]">{office.enabled ? "On" : "Off"}</span>
               <ToggleSwitch
-                ariaLabel="Connector For This Office"
+                ariaLabel="G.O.A.T.+ For This Office"
                 checked={office.enabled}
                 disabled={!owner || saving}
                 onChange={(enabled) => onSave({ enabled })}
@@ -189,7 +189,7 @@ export function McpConnectorSettingsView({
       ) : null}
       {address ? (
         <div className={rowClass}>
-          <span className="text-sm font-semibold">Connector Address</span>
+          <span className="text-sm font-semibold">G.O.A.T.+ Address</span>
           <span className="flex min-w-0 items-center gap-2">
             <code className="truncate text-sm">{address}</code>
             <Button onClick={onCopy} size="sm">

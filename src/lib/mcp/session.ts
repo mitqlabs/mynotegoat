@@ -98,7 +98,7 @@ export async function resolveSession(
 
   if (!demo) {
     if (opts.demoOnly) {
-      return { ok: false, status: 403, message: "The G.O.A.T. Connector is only switched on for the Demo Office right now." };
+      return { ok: false, status: 403, message: "G.O.A.T.+ is only switched on for the Demo Office right now." };
     }
     if (!user.email_confirmed_at) return { ok: false, status: 403, message: "Please confirm your email address in NoteGoat first." };
     const profile = await reader.profile(user.id);
@@ -142,7 +142,7 @@ export async function resolveSession(
     demo && savedSwitch === undefined
       ? { enabled: true, timezone: DEFAULT_OFFICE_TIMEZONE, soapText: false }
       : { ...normalizeConnectorSwitch(savedSwitch), soapText: false };
-  if (!sw.enabled) return { ok: false, status: 404, message: "The G.O.A.T. Connector isn't turned on for this office." };
+  if (!sw.enabled) return { ok: false, status: 404, message: "G.O.A.T.+ isn't turned on for this office." };
 
   const access = buildAccess({
     member,

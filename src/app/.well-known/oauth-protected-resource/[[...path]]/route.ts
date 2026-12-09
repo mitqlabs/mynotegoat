@@ -21,7 +21,7 @@ export function GET(req: Request) {
       resource: `${proto}://${host}/api/mcp`,
       authorization_servers: [auth],
       bearer_methods_supported: ["header"],
-      resource_name: "NoteGoat G.O.A.T.",
+      resource_name: "NoteGoat G.O.A.T.+",
     },
     { headers: { ...CORS, "Cache-Control": "no-store" } },
   );

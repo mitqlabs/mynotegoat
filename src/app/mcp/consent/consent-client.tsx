@@ -75,7 +75,7 @@ export function ConnectorConsent({ authorizationId }: { authorizationId: string 
   if (view.state === "signed-out") {
     return (
       <div className={boxClass}>
-        <h1 className="text-xl font-semibold">Connect G.O.A.T.</h1>
+        <h1 className="text-xl font-semibold">Connect G.O.A.T.+</h1>
         <p className="mt-3 text-sm">Sign in to NoteGoat first. You will come right back here.</p>
         <div className="mt-5 flex justify-end">
           <a className="btn btn-primary" href={`/auth/login?next=${encodeURIComponent(consentPathFor(authorizationId))}`}>
@@ -88,14 +88,14 @@ export function ConnectorConsent({ authorizationId }: { authorizationId: string 
   if (view.state === "error" || view.state === "done") {
     return (
       <div className={boxClass} role={view.state === "error" ? "alert" : undefined}>
-        <h1 className="text-xl font-semibold">Connect G.O.A.T.</h1>
+        <h1 className="text-xl font-semibold">Connect G.O.A.T.+</h1>
         <p className="mt-3 text-sm">{view.message}</p>
       </div>
     );
   }
   return (
     <div className={boxClass}>
-      <h1 className="text-xl font-semibold">Connect G.O.A.T.</h1>
+      <h1 className="text-xl font-semibold">Connect G.O.A.T.+</h1>
       <p className="mt-3 text-sm">
         <strong>{view.clientName}</strong> wants to use NoteGoat as G.O.A.T.{view.email ? ` for ${view.email}` : ""}.
       </p>
