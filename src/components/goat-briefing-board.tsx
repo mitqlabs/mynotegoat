@@ -1,11 +1,11 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Responsive, WidthProvider, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
-import { ADMIN_ONLY_REPLY, appointmentCheck, quickBiz, type BriefData } from "@/lib/goat-briefs";
+import { ADMIN_ONLY_REPLY, apptCheckPatientHref, appointmentCheckLines, quickBiz, type ApptCheckLine, type BriefData } from "@/lib/goat-briefs";
 import { IntakeDeleteButton } from "@/components/new-patient-intake-section";
 import { GoatPageSettings } from "@/components/goat-page-settings";
 import {
@@ -132,6 +132,28 @@ function CaseLinks({ patients, empty }: { patients: Array<{ id: string; fullName
   );
 }
 
+/** Appointment Check card: same text/spacing as the chat reply, with each patient name a link to that patient (by id). */
+function ApptCheckLines({ lines }: { lines: ApptCheckLine[] }) {
+  return (
+    <p className="whitespace-pre-wrap text-sm" data-testid="appt-check-card">
+      {lines.map((line, i) => (
+        <Fragment key={i}>
+          {i > 0 ? "\n" : null}
+          {line.kind === "patient" ? (
+            <>
+              {line.before}
+              <Link className="cursor-pointer font-medium hover:underline" href={apptCheckPatientHref(line.patientId)}>{line.patientName}</Link>
+              {line.after}
+            </>
+          ) : (
+            line.text
+          )}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
 export function GoatBriefingBoard({
   model,
   isAdmin,
@@ -226,7 +248,7 @@ export function GoatBriefingBoard({
       review = "Case review is unavailable right now.";
     }
     return {
-      check: isAdmin ? appointmentCheck(data).text : ADMIN_ONLY_REPLY,
+      check: isAdmin ? appointmentCheckLines(data) : null,
       biz: isAdmin ? quickBiz(data).text : ADMIN_ONLY_REPLY,
       review: isAdmin ? review : ADMIN_ONLY_REPLY,
     };
@@ -257,7 +279,7 @@ export function GoatBriefingBoard({
   const body = (box: BoardBox): ReactNode => {
     if (box.kind === "goat-mail") return mail;
     if (box.kind === "todos") return todos;
-    if (box.kind === "appointment-check") return <p className="whitespace-pre-wrap text-sm">{briefs.check}</p>;
+    if (box.kind === "appointment-check") return briefs.check ? <ApptCheckLines lines={briefs.check} /> : <p className="whitespace-pre-wrap text-sm">{ADMIN_ONLY_REPLY}</p>;
     if (box.kind === "quick-biz") return <p className="whitespace-pre-wrap text-sm">{briefs.biz}</p>;
     if (box.kind === "case-review") return <p className="whitespace-pre-wrap text-sm">{briefs.review}</p>;
     if (box.kind === "schedule" || box.kind === "tomorrow-schedule") {

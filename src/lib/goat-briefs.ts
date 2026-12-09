@@ -209,17 +209,53 @@ export function appointmentCheckGroups(data: BriefData): ApptCheckGroups {
   return { noneBooked, runningOut };
 }
 
-/** Admins: who needs to be scheduled, most urgent first. */
-export function appointmentCheck(data: BriefData): BriefAnswer {
+/**
+ * One line of the Appointment Check list. Patient lines carry the patient's own id
+ * (from the same data that builds the line), so the G.O.A.T. Page card can link the
+ * name to that patient without matching names.
+ */
+export type ApptCheckLine =
+  | { kind: "text"; text: string }
+  | { kind: "patient"; before: string; patientId: string; patientName: string; after: string };
+
+/** Appointment Check as lines (same wording/order as the chat reply). */
+export function appointmentCheckLines(data: BriefData): ApptCheckLine[] {
   const end = endOfWeek(data.today);
   const { noneBooked, runningOut } = appointmentCheckGroups(data);
-  if (!noneBooked.length && !runningOut.length) return { text: `Every active patient has a visit booked after this week (through ${us(end)}).` };
-  const lines = [`Appointment Check — ${noneBooked.length + runningOut.length} active patient${noneBooked.length + runningOut.length === 1 ? "" : "s"} need to be scheduled`];
-  lines.push(`\nNo appointments booked (${noneBooked.length})`);
-  lines.push(...(noneBooked.length ? noneBooked.map((r) => `- ${r.patient.fullName} — ${r.lastVisit ? `last visit ${us(r.lastVisit)} (${r.daysAgo} day${r.daysAgo === 1 ? "" : "s"} ago)` : "⚠ no visits ever"}`) : ["- None"]));
-  lines.push(`\nRunning out this week (${runningOut.length})`);
-  lines.push(...(runningOut.length ? runningOut.map((r) => `- ${r.patient.fullName} — last this week ${us(r.lastThisWeek)}, nothing after ${us(end)}`) : ["- None"]));
-  return { text: lines.join("\n"), links: [...noneBooked.map((r) => patientLink(r.patient)), ...runningOut.map((r) => patientLink(r.patient))] };
+  if (!noneBooked.length && !runningOut.length) return [{ kind: "text", text: `Every active patient has a visit booked after this week (through ${us(end)}).` }];
+  const out: ApptCheckLine[] = [];
+  out.push({ kind: "text", text: `Appointment Check — ${noneBooked.length + runningOut.length} active patient${noneBooked.length + runningOut.length === 1 ? "" : "s"} need to be scheduled` });
+  out.push({ kind: "text", text: "" });
+  out.push({ kind: "text", text: `No appointments booked (${noneBooked.length})` });
+  if (noneBooked.length) {
+    for (const r of noneBooked) {
+      out.push({ kind: "patient", before: "- ", patientId: r.patient.id, patientName: r.patient.fullName, after: ` — ${r.lastVisit ? `last visit ${us(r.lastVisit)} (${r.daysAgo} day${r.daysAgo === 1 ? "" : "s"} ago)` : "⚠ no visits ever"}` });
+    }
+  } else out.push({ kind: "text", text: "- None" });
+  out.push({ kind: "text", text: "" });
+  out.push({ kind: "text", text: `Running out this week (${runningOut.length})` });
+  if (runningOut.length) {
+    for (const r of runningOut) {
+      out.push({ kind: "patient", before: "- ", patientId: r.patient.id, patientName: r.patient.fullName, after: ` — last this week ${us(r.lastThisWeek)}, nothing after ${us(end)}` });
+    }
+  } else out.push({ kind: "text", text: "- None" });
+  return out;
+}
+
+/** Plain text of Appointment Check lines (what the chat reply shows). */
+export function apptCheckLinesText(lines: ApptCheckLine[]): string {
+  return lines.map((l) => (l.kind === "patient" ? `${l.before}${l.patientName}${l.after}` : l.text)).join("\n");
+}
+
+/** Patient page link for an Appointment Check line. */
+export const apptCheckPatientHref = (patientId: string) => `/patients/${encodeURIComponent(patientId)}`;
+
+/** Admins: who needs to be scheduled, most urgent first. */
+export function appointmentCheck(data: BriefData): BriefAnswer {
+  const { noneBooked, runningOut } = appointmentCheckGroups(data);
+  const text = apptCheckLinesText(appointmentCheckLines(data));
+  if (!noneBooked.length && !runningOut.length) return { text };
+  return { text, links: [...noneBooked.map((r) => patientLink(r.patient)), ...runningOut.map((r) => patientLink(r.patient))] };
 }
 
 /** Today's visits only. To-dos live on the To-Do's box and in /view todo. */
