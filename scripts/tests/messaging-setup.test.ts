@@ -127,7 +127,7 @@ const flow = readFileSync("src/components/messaging-setup-flow.tsx", "utf8");
 const lib = readFileSync("src/lib/messaging-setup.ts", "utf8");
 const panel = readFileSync("src/components/text-reminders-settings-panel.tsx", "utf8");
 const checklist = readFileSync("src/components/setup-checklist.tsx", "utf8");
-const onboarding = readFileSync("src/components/onboarding-modal.tsx", "utf8");
+const onboarding = readFileSync("src/lib/setup-walkthrough.ts", "utf8");
 const settings = readFileSync("src/app/(portal)/settings/page.tsx", "utf8");
 const handbook = readFileSync("src/lib/handbook-content.ts", "utf8");
 assert.match(flow, /Are you using an iPhone or a Mac\?/);

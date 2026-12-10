@@ -6,8 +6,9 @@
  * migration). Which message each Auto Text uses lives in the reminder
  * settings (templateId for Reminders, birthdayTemplateId for Birthday).
  */
-import { DEFAULT_REMINDER_BODY, type SmsTemplate } from "@/lib/sms-template-core";
-import { DEFAULT_BIRTHDAY_MESSAGE, type SmsReminderSettings } from "@/lib/sms-reminders";
+import { defaultReminderBody, type SmsTemplate } from "@/lib/sms-template-core";
+import { DEFAULT_BIRTHDAY_MESSAGE, defaultBirthdayMessage, isBuiltInBirthdayMessage, type SmsReminderSettings } from "@/lib/sms-reminders";
+import { isBlankOffice } from "@/lib/office-starter";
 
 /** Fixed ids so two computers that both create the starter message end up with ONE copy. */
 export const AUTO_REMINDER_MESSAGE_ID = "SMS-auto-reminder";
@@ -81,15 +82,22 @@ export function resolveReminderMessage(settings: Pick<SmsReminderSettings, "temp
  * The message Auto Texts → Birthday sends. `id` is null when it is not a
  * library message (an old custom wording or the built-in text).
  */
-export function resolveBirthdayMessage(settings: Attach, all: SmsTemplate[]): { id: string | null; body: string } {
+export function resolveBirthdayMessage(
+  settings: Attach,
+  all: SmsTemplate[],
+  /** New office (office-starter.ts). The server passes it from the office's marker row. */
+  blank: boolean = isBlankOffice(),
+): { id: string | null; body: string } {
   const live = liveMessages(all);
   const attached = live.find((t) => t.id === settings.birthdayTemplateId);
   if (nonEmpty(attached)) return { id: attached.id, body: attached.body };
   const custom = (settings.birthdayMessage ?? "").trim();
-  if (custom && custom !== DEFAULT_BIRTHDAY_MESSAGE.trim()) return { id: null, body: custom };
+  // Existing offices: exactly today's check. A new office also skips its own built-in wording.
+  const builtIn = blank ? isBuiltInBirthdayMessage(custom) : custom === DEFAULT_BIRTHDAY_MESSAGE.trim();
+  if (custom && !builtIn) return { id: null, body: custom };
   const named = live.find((t) => /birthday/i.test(t.name) && nonEmpty(t));
   if (named) return { id: named.id, body: named.body };
-  return { id: null, body: DEFAULT_BIRTHDAY_MESSAGE };
+  return { id: null, body: defaultBirthdayMessage(blank) };
 }
 
 export type AutoTextPlan = { settingsPatch: Partial<Pick<SmsReminderSettings, "templateId" | "birthdayTemplateId">>; addMessages: SmsTemplate[] };
@@ -99,7 +107,12 @@ export type AutoTextPlan = { settingsPatch: Partial<Pick<SmsReminderSettings, "t
  * attach the wording they already use (saving it as a message if needed).
  * Returns null when everything is already attached. Never turns a switch on or off.
  */
-export function planAutoTextMigration(settings: Attach, all: SmsTemplate[], nowIso: string): AutoTextPlan | null {
+export function planAutoTextMigration(
+  settings: Attach,
+  all: SmsTemplate[],
+  nowIso: string,
+  blank: boolean = isBlankOffice(),
+): AutoTextPlan | null {
   const live = liveMessages(all);
   const hasAttached = (id: string) => !!id && live.some((t) => t.id === id);
   const patch: AutoTextPlan["settingsPatch"] = {};
@@ -110,12 +123,12 @@ export function planAutoTextMigration(settings: Attach, all: SmsTemplate[], nowI
     const found = resolveReminderMessage(settings, all);
     if (found) patch.templateId = found.id;
     else {
-      add.push(mk(AUTO_REMINDER_MESSAGE_ID, AUTO_REMINDER_MESSAGE_NAME, DEFAULT_REMINDER_BODY));
+      add.push(mk(AUTO_REMINDER_MESSAGE_ID, AUTO_REMINDER_MESSAGE_NAME, defaultReminderBody(blank)));
       patch.templateId = AUTO_REMINDER_MESSAGE_ID;
     }
   }
   if (!hasAttached(settings.birthdayTemplateId)) {
-    const found = resolveBirthdayMessage(settings, all);
+    const found = resolveBirthdayMessage(settings, all, blank);
     if (found.id) patch.birthdayTemplateId = found.id;
     else {
       add.push(mk(AUTO_BIRTHDAY_MESSAGE_ID, AUTO_BIRTHDAY_MESSAGE_NAME, found.body));

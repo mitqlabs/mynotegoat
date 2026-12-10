@@ -16,6 +16,7 @@
  */
 
 import type { PatientRecord } from "@/lib/mock-data";
+import { isBlankOffice } from "@/lib/office-starter";
 import type { ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
 
 export const SMS_REMINDER_SETTINGS_KEY = "casemate.sms-reminders.v1";
@@ -108,7 +109,21 @@ export interface TextRule {
 }
 
 export const DEFAULT_OPT_OUT_TEXT = "Reply STOP to opt out.";
+/** Built-in birthday text (offices that existed before blank sign-ups). Never change it: those offices rely on it. */
 export const DEFAULT_BIRTHDAY_MESSAGE = "Happy birthday, {first name}! From all of us at Prime Spine.";
+/** The same text for a new office: signed with the office's own name. */
+export const NEW_OFFICE_BIRTHDAY_MESSAGE = "Happy birthday, {first name}! From all of us at {office name}.";
+
+/** The built-in birthday wording for this office (see office-starter.ts). */
+export function defaultBirthdayMessage(blank: boolean = isBlankOffice()): string {
+  return blank ? NEW_OFFICE_BIRTHDAY_MESSAGE : DEFAULT_BIRTHDAY_MESSAGE;
+}
+
+/** Either built-in birthday wording (so neither counts as an office's own custom text). */
+export function isBuiltInBirthdayMessage(text: string): boolean {
+  const t = text.trim();
+  return t === DEFAULT_BIRTHDAY_MESSAGE.trim() || t === NEW_OFFICE_BIRTHDAY_MESSAGE.trim();
+}
 export const BIRTHDAY_MESSAGE_MAX = 320;
 
 export function defaultSmsReminderSettings(): SmsReminderSettings {
@@ -133,7 +148,7 @@ export function defaultSmsReminderSettings(): SmsReminderSettings {
     automationConfirmed: false,
     automationConfirmedAt: "",
     birthdayTexts: false,
-    birthdayMessage: DEFAULT_BIRTHDAY_MESSAGE,
+    birthdayMessage: defaultBirthdayMessage(),
     birthdayTemplateId: "",
     birthdayHour: 8,
     rules: null,

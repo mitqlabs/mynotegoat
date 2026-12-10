@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { OFFICE_STARTER_METADATA_KEY, OFFICE_STARTER_METADATA_VALUE } from "@/lib/office-starter";
+import { cleanSignupName } from "@/lib/signup-profile";
 
 type BillingPeriod = "monthly" | "annual";
 
@@ -47,6 +49,8 @@ const PLAN_FEATURES = [
 
 export default function SignupPage() {
   const [selectedPeriod, setSelectedPeriod] = useState<BillingPeriod | null>(null);
+  const [fullName, setFullName] = useState("");
+  const [practiceName, setPracticeName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -62,6 +66,12 @@ export default function SignupPage() {
 
     if (!selectedPeriod) {
       setError("Please choose monthly or annual billing first.");
+      return;
+    }
+    const name = cleanSignupName(fullName);
+    const practice = cleanSignupName(practiceName);
+    if (!name || !practice) {
+      setError("Please enter your full name and practice name.");
       return;
     }
 
@@ -82,6 +92,11 @@ export default function SignupPage() {
         emailRedirectTo: redirectTo,
         data: {
           selected_period: selectedPeriod,
+          full_name: name,
+          practice_name: practice,
+          // Creation-time flag: this new office starts blank (office-starter.ts).
+          // Only this form sets it, so existing offices never have it.
+          [OFFICE_STARTER_METADATA_KEY]: OFFICE_STARTER_METADATA_VALUE,
         },
       },
     });
@@ -94,7 +109,7 @@ export default function SignupPage() {
     }
 
     setMessage(
-      "Account created. Verify your email from your inbox, then sign in. Access stays locked until admin approval.",
+      "Account created. Verify your email from your inbox, then sign in. An admin reviews every new account before it opens.",
     );
   };
 
@@ -115,7 +130,7 @@ export default function SignupPage() {
 
       {/* One all-access plan — choose billing period */}
       <div>
-        <span className="text-sm font-semibold text-[var(--text-main)]">Your plan</span>
+        <span className="text-sm font-semibold text-[var(--text-main)]">Your Plan</span>
         <div className="mt-2 rounded-[14px] border-2 border-[var(--line-strong)] bg-white p-4">
           <p className="text-lg font-bold text-[var(--text-main)]">Everything included</p>
           <p className="mt-0.5 text-sm text-[var(--text-muted)]">
@@ -191,6 +206,34 @@ export default function SignupPage() {
       ) : null}
 
       <form className="space-y-4" onSubmit={onSubmit}>
+        <label className="block space-y-2">
+          <span className="text-sm font-semibold text-[var(--text-main)]">Full Name</span>
+          <input
+            value={fullName}
+            onChange={(event) => setFullName(event.target.value)}
+            type="text"
+            autoComplete="name"
+            required
+            maxLength={80}
+            className="w-full rounded-[14px] border border-[var(--line-strong)] bg-white px-4 py-3 text-[17px] outline-none focus:border-[var(--brand-primary)]"
+            placeholder="Jane Smith"
+          />
+        </label>
+
+        <label className="block space-y-2">
+          <span className="text-sm font-semibold text-[var(--text-main)]">Practice Name</span>
+          <input
+            value={practiceName}
+            onChange={(event) => setPracticeName(event.target.value)}
+            type="text"
+            autoComplete="organization"
+            required
+            maxLength={80}
+            className="w-full rounded-[14px] border border-[var(--line-strong)] bg-white px-4 py-3 text-[17px] outline-none focus:border-[var(--brand-primary)]"
+            placeholder="Smith Chiropractic"
+          />
+        </label>
+
         <label className="block space-y-2">
           <span className="text-sm font-semibold text-[var(--text-main)]">Email</span>
           <input
