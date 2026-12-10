@@ -179,6 +179,46 @@ export function regionForRec(text: string, context = ""): string {
 }
 
 // ---------------------------------------------------------------------------
+// PDF clean-up
+// ---------------------------------------------------------------------------
+
+/** Words a PDF reader leaves in front of a ligature on their own ("of fi ce", "the fi ndings"): never glued onto it. */
+const LIGATURE_STOP_PREFIX = new Set([
+  "a", "an", "and", "or", "of", "the", "to", "in", "on", "at", "as", "by", "for", "with", "is", "are", "was", "no", "not", "any", "all", "his", "her", "he", "she", "it", "if", "from", "than", "that", "this", "these", "those", "our", "my",
+  "patient", "lumbar", "cervical", "thoracic", "right", "left", "mild", "moderate", "severe", "positive", "negative", "clinical", "physical", "new", "other", "further", "additional", "bilateral", "following", "multiple", "normal",
+]);
+/** Real words that start with a short word ("of" + "fice"): glued back whole even though the first piece is a word. */
+const LIGATURE_GLUE_WHOLE = new Set([
+  "office", "offices", "offer", "offers", "offered", "offering", "affect", "affected", "affecting", "affects", "afford", "affirm", "affiliate",
+  "inflammation", "inflammatory", "inflamed", "influence", "influenced", "influx", "inflate", "inflated", "infirm", "inflict", "infiltrate", "infiltration", "infinite", "infinitely", "infiltrated",
+  "offset", "offload", "offloading",
+]);
+
+/**
+ * "identi fi es" → "identifies", "ampli fi ed" → "amplified", "of fi ce" → "office".
+ * A PDF reader leaves a space on each side of the fi / fl / ff / ffi / ffl ligature glyph.
+ * Only a lone lower-case ligature token between letters is touched; a word that already
+ * stands on its own before it ("the", "of", "lumbar") is kept apart unless the whole thing
+ * is a known word, and "8 fl oz" is left alone.
+ */
+export function fixLigatureSplits(text: string): string {
+  return (text ?? "").replace(/(?<![A-Za-z0-9])(?:([A-Za-z]+) )?(ffi|ffl|fi|fl|ff) ([a-z]+)(?![A-Za-z])/g, (m, pre: string | undefined, lig: string, post: string, offset: number, all: string) => {
+    if (!pre && /\d\s$/.test(all.slice(Math.max(0, offset - 3), offset))) return m;
+    if (lig === "fl" && /^(?:oz|ounces?)$/i.test(post)) return m;
+    if (!pre) return `${lig}${post}`;
+    const whole = `${pre}${lig}${post}`.toLowerCase();
+    if (!LIGATURE_STOP_PREFIX.has(pre.toLowerCase()) || LIGATURE_GLUE_WHOLE.has(whole)) return `${pre}${lig}${post}`;
+    return `${pre} ${lig}${post}`;
+  });
+}
+
+/** A heading's own name said again as a line ("Alternatives."): nothing to recommend. */
+const HEADING_ECHO_RE = /^\s*(?:alternatives?|alternative (?:options?|treatments?|therapies|procedures?)|options?|treatment options?|interventions?|planned interventions?|recommendations?|plan|medications?|follow[\s-]?up)\s*[.:]*\s*$/i;
+/** Never a recommendation: return-visit, frequency, referral and quoted-literature sentences. */
+const NOT_A_PLAN_ITEM_RE =
+  /\b(?:return(?:ing)?\s+(?:to|in|for|if)\b|follow(?:ing)?[\s-]?up\b|(?:come|comes|came) back|as needed|\d+\s*(?:[-–]|to)\s*\d+\s*(?:x|times)\b|\d+\s*(?:x|times)\s*(?:per|a|\/)\s*(?:week|wk|month)|(?:once|twice)\s+(?:a|per)\s+(?:week|month)|referred\s+(?:to|for)\b|referral\s+(?:to|for)\b|the authors?\b|authors?\s+(?:also|state|report|conclude|found|noted)|et al\b|\bstud(?:y|ies)\s+(?:has |have )?(?:found|shown|showed|demonstrated|reported|suggest)|\(\d{4}\)|\bpmid\b|\bdoi\b|systematic review|meta-?analysis)/i;
+
+// ---------------------------------------------------------------------------
 // Reading the Plan
 // ---------------------------------------------------------------------------
 
@@ -328,12 +368,16 @@ function altParts(s: string, carriedLabel: string): { label: string; text: strin
 /**
  * Read a report's Plan into recommendations.
  */
-export function extractRecommendations(reportText: string): Recommendations {
+export function extractRecommendations(rawReportText: string): Recommendations {
+  const reportText = fixLigatureSplits(rawReportText);
   const fromPlan = readRecommendations(planSection(reportText));
   let recs = fromPlan;
   if (!fromPlan.interventions.length && !fromPlan.alternatives.length) {
     // No Plan heading, or a Plan the rules couldn't read: any recommendation sentence anywhere in the report.
+    // Sentences picked up that way only count when they name a body region: a stray "advised to return"
+    // or "referred for imaging" far from any Plan is not a recommendation (no "Other" bucket from them).
     const whole = readRecommendations(wholeReport(reportText));
+    whole.interventions = whole.interventions.filter((i) => i.region);
     if (whole.interventions.length || whole.alternatives.length) recs = whole;
   }
   // The Plan names no medication: the report's own prescription table ("Medications Prescribed  SIG …"), if it has one.
@@ -349,7 +393,9 @@ function withoutFiller(recs: Recommendations): Recommendations {
     interventions: recs.interventions.filter((i) => real(i.text)),
     alternatives: recs.alternatives.filter((a) => real(a.text)),
     medications: recs.medications.filter(real),
-    followUp: recs.followUp.filter(real),
+    followUp: recs.followUp
+      .flatMap((t) => sentences(t))
+      .filter((t) => real(t) && !/\breferred\s+(?:to|for)\b|\bthe authors?\b|\bet al\b/i.test(t)),
   };
 }
 
@@ -384,11 +430,16 @@ function readRecommendations(plan: string): Recommendations {
   let diagnosis = "";
   // "2. Medications:" with the drug on the next line(s): those lines belong to it until the next heading.
   let openSection: "med" | "follow" | null = null;
+  // "1. Planned intervention:" on its own line: the dash items under it are the interventions, up to the next section.
+  let openPlanned = false;
 
   const addIntervention = (text: string, context: string, quote: string) => {
-    if (!text || text.length < 6) return;
-    const dup = out.interventions.find((x) => sameItem(x.text, text));
+    if (!text || text.length < 6 || HEADING_ECHO_RE.test(text)) return;
     const region = regionForRec(text, context);
+    // Return visits, visit frequency, referrals and quoted articles aren't interventions (they'd all land in "Other").
+    if (!region && NOT_A_PLAN_ITEM_RE.test(text)) return;
+    if (/^the authors?\b|\bet al\b/i.test(text)) return;
+    const dup = out.interventions.find((x) => sameItem(x.text, text));
     if (dup) {
       if (!dup.region && region) dup.region = region;
       lastOwner = dup.region || lastOwner;
@@ -409,7 +460,7 @@ function readRecommendations(plan: string): Recommendations {
     return true;
   };
   const addAlternative = (label: string, text: string, quote: string) => {
-    if (!text || text.length < 4) return;
+    if (!text || text.length < 4 || HEADING_ECHO_RE.test(text) || /^the authors?\b|\bet al\b/i.test(text)) return;
     const dup = out.alternatives.find((x) => sameItem(x.text, text));
     if (dup) {
       if (!dup.label && label) dup.label = label;
@@ -470,6 +521,7 @@ function readRecommendations(plan: string): Recommendations {
       continue;
     }
     openSection = null;
+    if (sec) openPlanned = false;
     if (sec) {
       const kind = sec[1].toLowerCase();
       const rest = sec[2].replace(SIGNATURE_RE, "").trim();
@@ -495,6 +547,12 @@ function readRecommendations(plan: string): Recommendations {
     if (plannedHead) {
       planned = true;
       seg = seg.slice(plannedHead[0].length);
+      openPlanned = !seg.trim();
+      if (!seg.trim()) continue;
+    } else if (openPlanned) {
+      // Another numbered / titled section ("2. Medications", "Imaging:") closes it.
+      if (/^[A-Z][A-Za-z /&-]{2,40}:\s*$/.test(seg) && !/^(?:for\b|alternatives?\b)/i.test(seg)) openPlanned = false;
+      else planned = true;
     }
     const forHead = /^for (?:the )?(?:patient'?s'?|pt'?s|his|her|their)\s+([^:]{2,80}):\s*/i.exec(seg);
     if (forHead) {
