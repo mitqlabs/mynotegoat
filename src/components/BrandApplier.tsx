@@ -55,7 +55,7 @@ export function BrandApplier() {
 
 /** Pages a signed-out visitor sees that share the sign-in card. */
 export function isLoggedOutPath(pathname: string): boolean {
-  return /^\/auth(\/|$)/.test(pathname);
+  return /^\/(auth|what-is-notegoat)(\/|$)/.test(pathname);
 }
 
 export function applyLook(root: HTMLElement, brand: BrandSettings, tone: Mode) {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { resolveAuthAccessState } from "@/lib/auth-access";
 import { DemoPasscodeDialog } from "@/components/demo-passcode-box";
+import { AuthPageButton } from "@/components/auth/auth-page-button";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 
 type LoginClientProps = {
@@ -231,25 +232,26 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
           </div>
         </label>
 
-        <button
+        <AuthPageButton
           type="submit"
+          variant="primary"
           disabled={loading || supabaseMissing}
-          className="w-full rounded-[14px] bg-[var(--brand-primary)] px-5 py-3 text-base font-semibold text-white disabled:opacity-50"
         >
           {loading ? "Signing in..." : "Sign In"}
-        </button>
-        <button
-          type="button"
-          disabled={loading || supabaseMissing}
-          onClick={() => {
-            setError("");
-            setMessage("");
-            setShowDemoPasscode(true);
-          }}
-          className="w-full rounded-[14px] border border-[var(--line-strong)] bg-white px-5 py-3 text-base font-semibold text-[var(--text-main)] disabled:opacity-50"
-        >
-          Try the Demo
-        </button>
+        </AuthPageButton>
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+          <AuthPageButton href="/what-is-notegoat">What Is NoteGoat?</AuthPageButton>
+          <AuthPageButton
+            disabled={loading || supabaseMissing}
+            onClick={() => {
+              setError("");
+              setMessage("");
+              setShowDemoPasscode(true);
+            }}
+          >
+            Try the Demo
+          </AuthPageButton>
+        </div>
       </form>
 
       <div className="space-y-2 text-sm">
