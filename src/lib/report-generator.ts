@@ -315,19 +315,31 @@ interface RecGroup {
  * period that has items after it, or a line ending in ":" with nothing after the colon.
  * Text with no headings comes back as one heading-less group.
  */
-export function parseRecommendationGroups(text: string): RecGroup[] {
+export function parseRecommendationGroups(
+  text: string,
+  /**
+   * strictHeadings (the Recommendations read view only): a line is a heading only when the
+   * very next line is an item line, a "- " / "•" bullet (a blank line in between means it
+   * isn't). Short un-bulleted lines like "In 4 weeks" are never bold. Default (reports): unchanged.
+   */
+  opts: { strictHeadings?: boolean } = {},
+): RecGroup[] {
   const raw = text
-    .split(/\r?\n+/)
+    .split(opts.strictHeadings ? /\r?\n/ : /\r?\n+/)
     .map((line) => line.trim())
-    .filter(Boolean)
+    .filter((line) => opts.strictHeadings || Boolean(line))
     .map((line) => {
       const stripped = line.replace(/^([•\-–*]+|\d+[.)]|[a-z][.)])\s+/i, "").trim();
       return { text: stripped, bulleted: stripped !== line };
     })
-    .filter((line) => line.text.length > 0);
+    .filter((line) => opts.strictHeadings ? !(line.text.length === 0 && line.bulleted) : line.text.length > 0);
   const groups: RecGroup[] = [];
   raw.forEach((line, i) => {
-    const hasNext = i < raw.length - 1 && !isHeadingLine(raw[i + 1]);
+    if (!line.text) return; // blank line (strict mode only): separates sections, not shown
+    const next = raw[i + 1];
+    const hasNext = opts.strictHeadings
+      ? Boolean(next && next.text && next.bulleted)
+      : i < raw.length - 1 && !isHeadingLine(raw[i + 1]);
     if (isHeadingLine(line) && hasNext) {
       groups.push({ heading: line.text.replace(/:\s*$/, ""), items: [] });
       return;
