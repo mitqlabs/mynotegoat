@@ -38,6 +38,7 @@ import {
   type PatientPackagesByPatient,
 } from "@/lib/patient-packages";
 import type { TreatmentPackage } from "@/lib/billing-macros";
+import { loadPriceSchedules, packagePriceFor } from "@/lib/price-schedules";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 
 function nowIso() {
@@ -115,7 +116,8 @@ export function usePatientPackages() {
         snapshot: {
           name: input.template.name,
           totalVisits: input.template.totalVisits,
-          discountedPrice: input.template.discountedPrice,
+          // Priced for the purchase date (Price Schedules); frozen after this.
+          discountedPrice: packagePriceFor(input.template, purchaseDate, loadPriceSchedules()),
           items: input.template.items.map((item) => ({ ...item })),
           family: input.template.family,
         },

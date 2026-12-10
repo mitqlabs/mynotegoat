@@ -245,8 +245,8 @@ const backupModules: BackupModuleDefinition[] = [
   {
     id: "billingMacros",
     label: "Billing Macro Settings",
-    description: "Treatment macros, diagnosis codes, bundles",
-    keys: ["casemate.billing-macros.v1"],
+    description: "Treatment macros, price schedules, diagnosis codes, bundles",
+    keys: ["casemate.billing-macros.v1", "casemate.price-schedules.v1"],
   },
   {
     id: "packageBuilder",

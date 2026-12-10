@@ -9,6 +9,8 @@ import {
   type MacroRunPresence,
 } from "@/lib/macro-run-list";
 import { getSessionUser } from "@/lib/supabase-browser";
+import { loadBillingMacroLibrary } from "@/lib/billing-macros";
+import { loadPriceSchedules, priceForMacroOptionCharge } from "@/lib/price-schedules";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -1291,14 +1293,23 @@ export function useEncounterNotes() {
           nextCharges.push(charge);
         }
 
+        // New macro-option charges are priced for THIS visit's date of
+        // service when the office has Price Schedules; otherwise the price
+        // saved on the macro option is used, exactly as before.
+        const priceSchedules = expected.size > 0 ? loadPriceSchedules() : null;
+        const priceLibrary = priceSchedules && priceSchedules.schedules.length > 0 ? loadBillingMacroLibrary() : null;
         for (const [code, { link, firstRunId }] of expected) {
           if (adopted.has(code)) continue;
+          const linkPrice = Math.max(0, Number(link.unitPrice) || 0);
           nextCharges.push({
             id: createEncounterChargeId(),
             linkedMacroRunId: firstRunId,
             name: link.name,
             procedureCode: code,
-            unitPrice: Math.max(0, Number(link.unitPrice) || 0),
+            unitPrice:
+              priceSchedules && priceLibrary
+                ? priceForMacroOptionCharge(code, current.encounterDate, linkPrice, priceLibrary, priceSchedules)
+                : linkPrice,
             units: 1,
           });
           changed.added.push(link.name);

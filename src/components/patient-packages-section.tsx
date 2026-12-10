@@ -24,6 +24,8 @@
 import { useMemo, useState } from "react";
 import { usePatientPackages } from "@/hooks/use-patient-packages";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
+import { usePriceSchedules } from "@/hooks/use-price-schedules";
+import { packagePriceFor } from "@/lib/price-schedules";
 import type { TreatmentPackage } from "@/lib/billing-macros";
 import type { PatientPackage } from "@/lib/patient-packages";
 import { sumPackagePayments } from "@/lib/patient-packages";
@@ -67,6 +69,7 @@ export function PatientPackagesSection({ patientId }: { patientId: string }) {
     removePayment,
   } = usePatientPackages();
   const { billingMacros } = useBillingMacros();
+  const { priceSchedules } = usePriceSchedules();
 
   const assigned = getPackagesForPatient(patientId);
 
@@ -143,7 +146,7 @@ export function PatientPackagesSection({ patientId }: { patientId: string }) {
                 {templates.map((template) => (
                   <option key={template.id} value={template.id}>
                     {formatFamilyLabel(template)} — {template.totalVisits} visits /{" "}
-                    {formatMoney(template.discountedPrice)}
+                    {formatMoney(packagePriceFor(template, "", priceSchedules))}
                   </option>
                 ))}
               </optgroup>

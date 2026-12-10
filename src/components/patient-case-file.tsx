@@ -36,6 +36,7 @@ import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { normalizeReviewStatus, reviewSelectOptionsFor, reviewStatusTone } from "@/lib/review-status";
 import { downloadVCard } from "@/lib/vcard";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
+import { crossesPriceCutover, loadPriceSchedules, priceForCharge, priceListLabelFor } from "@/lib/price-schedules";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
 import {
   complianceAccess,
@@ -1413,7 +1414,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     () => tasks.filter((task) => task.patientId === patient.id),
     [tasks, patient.id],
   );
-  const { encountersByNewest, updateEncounter, setSoapSection, addMacroRun, addCharge, deleteEncounter, setSignedAndConfirm, putEncounterRecords, syncEncounterTypeForAppointment } = useEncounterNotes();
+  const { encountersByNewest, updateEncounter, setSoapSection, addMacroRun, addCharge, updateCharge, deleteEncounter, setSignedAndConfirm, putEncounterRecords, syncEncounterTypeForAppointment } = useEncounterNotes();
   const { guardCheckout, checkoutNoteDialog } = useCheckoutNoteGuard();
   const { isFeatureEnabled } = useModuleVisibility();
   // Pulled in so encounter deletes cascade to the linked cash payment
@@ -4754,6 +4755,20 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const proceed = (await appConfirm(`Merge this encounter (your note${chargeNote}) into the ${dateUs} ${appointment.appointmentType} appointment so they become one?${dateNote}${mergeNote}`));
     if (!proceed) return;
 
+    // Price Schedules: the date move crosses onto a different price list.
+    // Ask, defaulting to No. Saved charges keep their prices unless Yes.
+    const priceSchedules = loadPriceSchedules();
+    let repriceTo: string | null = null;
+    if (note.charges.length > 0 && crossesPriceCutover(note.encounterDate, dateUs, priceSchedules)) {
+      const fromLabel = priceListLabelFor(note.encounterDate, priceSchedules);
+      const toLabel = priceListLabelFor(dateUs, priceSchedules);
+      const reprice = await appConfirm(
+        `This visit moves from the ${fromLabel} price list to the ${toLabel} price list.\n\nReprice its ${note.charges.length} charge${note.charges.length === 1 ? "" : "s"} to ${toLabel} prices? No keeps the prices it has now.`,
+        { title: "Reprice This Visit's Charges?", confirmLabel: "Yes, Reprice", cancelLabel: "No, Keep Prices", defaultCancel: true },
+      );
+      if (reprice) repriceTo = dateUs;
+    }
+
     // 1) Point the note encounter at the appointment (durable link + aligned
     //    date/type) so it becomes the appointment's encounter.
     updateEncounter(note.id, {
@@ -4761,6 +4776,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       encounterDate: dateUs,
       appointmentType: appointment.appointmentType,
     });
+    if (repriceTo) {
+      for (const charge of note.charges) {
+        updateCharge(note.id, charge.id, {
+          unitPrice: priceForCharge(charge, repriceTo, charge.unitPrice, billingMacros, priceSchedules),
+        });
+      }
+    }
 
     // 2) Fold the occupant's content in, then delete it.
     if (merging) {
