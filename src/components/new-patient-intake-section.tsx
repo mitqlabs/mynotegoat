@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { appConfirm } from "@/components/app-dialog";
 import { SmsSendMenu } from "@/components/sms-send-menu";
 import { deleteIntakePatient, intakeDeleteBlock } from "@/lib/intake-delete";
@@ -69,16 +70,16 @@ export function intakePatientHasCase(patient: Omit<IntakeRow, "id" | "fullName" 
 export function IntakeCaseButton({ patient, onAddCase }: { patient: IntakeRow; onAddCase?: (patientId: string) => void }) {
   if (intakePatientHasCase(patient)) {
     return (
-      <Link className="btn btn-secondary btn-sm" data-testid="intake-open-case" href={`/patients/${patient.id}`}>
+      <ButtonLink data-testid="intake-open-case" href={`/patients/${patient.id}`} size="sm" variant="secondary">
         Open Case
-      </Link>
+      </ButtonLink>
     );
   }
   if (!onAddCase) return null;
   return (
-    <button className="btn btn-secondary btn-sm" data-testid="intake-add-case" onClick={() => onAddCase(patient.id)} type="button">
+    <Button data-testid="intake-add-case" onClick={() => onAddCase(patient.id)} size="sm" variant="secondary">
       + Case
-    </button>
+    </Button>
   );
 }
 

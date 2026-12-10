@@ -139,4 +139,13 @@ assert.equal(intakePatientHasCase({ dateOfLoss: "", matrix: { initialExam: "2026
 assert.match(section0, /data-testid="intake-open-case"[\s\S]{0,80}href=\{`\/patients\/\$\{patient\.id\}`\}/, "Open Case opens the patient's case file");
 assert.match(section0, />\s*Open Case\s*</);
 
+// Open Case (a link) and + Case (a button) share the one shared button style.
+const sectionSrc = readFileSync(new URL("../../src/components/new-patient-intake-section.tsx", import.meta.url), "utf8");
+const caseButton = sectionSrc.slice(sectionSrc.indexOf("export function IntakeCaseButton"), sectionSrc.indexOf("/** New patients not seen yet"));
+assert.match(caseButton, /<ButtonLink[^>]*size="sm" variant="secondary"/, "Open Case uses the shared ButtonLink");
+assert.match(caseButton, /<Button[^>]*size="sm" variant="secondary"/, "+ Case uses the shared Button");
+assert.doesNotMatch(caseButton, /className=/, "no one-off classes on the case buttons");
+const globals = readFileSync(new URL("../../src/app/globals.css", import.meta.url), "utf8");
+assert.match(globals, /\na\.btn \{\n\s*font: inherit;/, "links styled as buttons inherit the font like real buttons");
+
 console.log("patient-list-intake ok");
