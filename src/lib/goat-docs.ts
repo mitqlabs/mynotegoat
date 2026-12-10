@@ -335,6 +335,30 @@ export function unreadDoctorFilesNote(unread: GoatFile[]): string {
   return `${names} ${unread.length === 1 ? "looks" : "look"} like their report but ${unread.length === 1 ? "isn't" : "aren't"} read yet — use Read files, then ask again.`;
 }
 
+/** The patient's own office paperwork (discharge, narrative, PI, initial exam…): never a specialist's report. */
+const OFFICE_DOC_NAME = /discharge|narrative|personal[\s_-]*injury|\bPI\b|initial[\s_-]*(?:exam|visit|consult)|re-?exam|final[\s_-]*report|\bsoap\b/i;
+
+/**
+ * How strongly this file is THIS doctor's own report (lower is stronger):
+ * 0 = their name is in the file name; 1 = their name is on the letterhead (top of
+ * the report) or beside the signature; 2 = their name is only mentioned somewhere
+ * in the text ("referred to Dr. …"); 3 = only mentioned, and it's the office's own
+ * discharge / narrative / PI document. Never matched → null.
+ */
+export function doctorFileRank(file: Pick<GoatFile, "name" | "pages">, doctor: string): 0 | 1 | 2 | 3 | null {
+  const m = doctorMatcher(doctor);
+  if (!m.terms.length) return null;
+  if (m.test(nameForMatch(file.name))) return 0;
+  const text = (file.pages ?? []).join("\n");
+  if (!text || !m.test(text)) return null;
+  const top = text.slice(0, 600);
+  const tail = text.slice(-700);
+  const signed = /(?:signed by|sincerely|dictated by|electronically signed|provider|physician|examined by|prepared by)[^\n]{0,120}/gi;
+  const near = (t: string) => [...t.matchAll(signed)].some((x) => m.test(x[0]));
+  if (m.test(top) || near(tail) || near(text)) return OFFICE_DOC_NAME.test(file.name) ? 3 : 1;
+  return OFFICE_DOC_NAME.test(file.name) ? 3 : 2;
+}
+
 const PM_SPECIALTY_RE = /\b(pain|pm|interventional|anesthesi\w*|physiatr\w*)\b/i;
 
 /**
@@ -1334,14 +1358,31 @@ export function recommendationsFromFiles(files: GoatFile[], q: FilesQuery, opts:
   const found: Found[] = [];
   let theirFiles = 0;
   const checked: GoatFile[] = [];
+  // Whose file is it? A file with the doctor's name in its name (or on its letterhead / signature)
+  // beats one that only mentions them ("referred to Dr. …" in the office's own discharge).
+  type Cand = { f: GoatFile; names: string[]; rank: number; text: string; docType: GoatDocType };
+  const cands: Cand[] = [];
   for (const f of files.filter((x) => x.status === "read" && x.pages)) {
     const text = (f.pages ?? []).join("\n");
-    const names = whoMatchers.filter(({ person }) => fileFromDoctor(f, person.name)).map(({ person }) => person.name);
+    const ranked = whoMatchers.map(({ person }) => ({ person, rank: doctorFileRank(f, person.name) })).filter((x): x is { person: GoatPerson; rank: 0 | 1 | 2 | 3 } => x.rank !== null);
+    const names = ranked.map((x) => x.person.name);
     const bySpecialty = !names.length && !who.people.length && specialtyMatcher.terms.length > 0 && (specialtyMatcher.test(text) || specialtyMatcher.test(f.name));
     if (hasWho && !names.length && !bySpecialty) continue;
     theirFiles += 1;
     const docType = classifyDoc(f);
     if (docType === "referral") continue;
+    cands.push({ f, names, rank: ranked.length ? Math.min(...ranked.map((x) => x.rank)) : 2, text, docType });
+  }
+  const bestRank = cands.length ? Math.min(...cands.map((c) => c.rank)) : 2;
+  // Their report is in Patient Files but hasn't been read yet: say so rather than use a weaker file.
+  if (who.people.length && bestRank > 0) {
+    const unreadTheirs = unreadFilesFromDoctors(files, who.people);
+    if (unreadTheirs.length) {
+      notes.push(unreadDoctorFilesNote(unreadTheirs));
+      return { who: who.people.map((p) => p.name), recs: null, blocks: [], text: "", notes, quotes: [] };
+    }
+  }
+  for (const { f, names, text, docType } of cands.filter((c) => !who.people.length || c.rank === bestRank)) {
     checked.push(f);
     const recs = extractRecommendations(text);
     if (!recs.interventions.length && !recs.alternatives.length) continue;
