@@ -339,7 +339,7 @@ export const WALKTHROUGH_SECTIONS: WalkthroughSection[] = [
     items: [
       {
         id: "fixed-templates",
-        title: "Specialist And Imaging Templates",
+        title: "Specialist & Imaging Templates",
         what: "Two fixed templates: the Specialist Template is used for every specialist referral you print, and the Imaging Template for every imaging referral. Edit their wording; they fill in the patient's details for you.",
         why: "Every referral comes out the same, with your header, and you never retype patient details.",
         section: "documents",

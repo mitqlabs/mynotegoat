@@ -30,7 +30,7 @@ const PERIOD_OPTIONS: PeriodOption[] = [
     name: "Annual",
     price: "$1,999.99",
     cadence: "/yr",
-    note: "2 months free",
+    note: "2 Months Free",
     highlight: true,
   },
 ];
@@ -132,7 +132,7 @@ export default function SignupPage() {
       <div>
         <span className="text-sm font-semibold text-[var(--text-main)]">Your Plan</span>
         <div className="mt-2 rounded-[14px] border-2 border-[var(--line-strong)] bg-white p-4">
-          <p className="text-lg font-bold text-[var(--text-main)]">Everything included</p>
+          <p className="text-lg font-bold text-[var(--text-main)]">Everything Included</p>
           <p className="mt-0.5 text-sm text-[var(--text-muted)]">
             One plan, full access to the whole app.
           </p>
@@ -264,14 +264,14 @@ export default function SignupPage() {
           disabled={loading || supabaseMissing || !selectedPeriod}
           className="rounded-[14px] bg-[var(--brand-primary)] px-5 py-3 text-base font-semibold text-white disabled:opacity-50"
         >
-          {loading ? "Creating account..." : "Create Account"}
+          {loading ? "Creating Account..." : "Create Account"}
         </button>
       </form>
 
       <p className="text-sm text-[var(--text-muted)]">
         Already signed up?{" "}
         <Link className="font-semibold text-[var(--brand-primary)]" href="/auth/login">
-          Back to sign in
+          Back To Sign In
         </Link>
       </p>
     </div>

@@ -174,7 +174,9 @@ export function SetupWalkthrough({ isTeamMember: isMemberProp }: { isTeamMember:
     return (
       <aside
         aria-label="Setup Walkthrough"
-        className="panel-card fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] p-4 shadow-[0_18px_40px_rgba(0,0,0,0.35)]"
+        className="panel-card fixed bottom-4 right-4 z-[60] w-[min(360px,calc(100vw-2rem))] p-4 text-[var(--text-main)] shadow-[0_18px_40px_rgba(0,0,0,0.35)]"
+        data-brand="blue"
+        data-tone="dark"
         data-testid="setup-walkthrough-docked"
       >
         <p className="text-xs font-semibold text-[var(--text-muted)]">
@@ -365,7 +367,8 @@ export function SetupWalkthrough({ isTeamMember: isMemberProp }: { isTeamMember:
   return (
     <div className="modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/55 px-4 py-8" data-testid="setup-walkthrough">
       <ScrollLock />
-      <div className="panel-card w-full max-w-2xl p-5" role="dialog" aria-modal="true" aria-label="Setup Walkthrough">
+      {/* Always dark NoteGoat Blue, whatever theme the office uses. */}
+      <div className="panel-card w-full max-w-2xl p-5 text-[var(--text-main)]" data-brand="blue" data-tone="dark" role="dialog" aria-modal="true" aria-label="Setup Walkthrough">
         {body}
       </div>
     </div>
