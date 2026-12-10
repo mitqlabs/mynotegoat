@@ -293,3 +293,21 @@ export function titleCaseStatus(value: string): string {
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
 }
+
+/**
+ * Is an office card open on /admin?
+ * - Collapsed by default.
+ * - A pending office starts open so it gets noticed.
+ * - A search match opens its office.
+ * - What the admin chose by hand (clicking the row, Expand All / Collapse All) wins over the default,
+ *   but a search still opens every matching office.
+ */
+export function isOfficeCardOpen(
+  group: Pick<OfficeGroup, "key" | "owner">,
+  choice: Record<string, boolean>,
+  searching: boolean,
+): boolean {
+  if (searching) return true;
+  if (group.key in choice) return choice[group.key];
+  return group.owner?.approval_status === "pending";
+}

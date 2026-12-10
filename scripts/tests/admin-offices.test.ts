@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   countOffices,
   groupAccountsByOffice,
+  isOfficeCardOpen,
   officeMatchesSearch,
   officeMatchesStatus,
   pickOfficeSettings,
@@ -124,6 +125,16 @@ test("team link parsing ignores rows without ids and bad permission shapes", () 
   const l = teamLinkFromRow({ workspace_owner_id: "a", member_user_id: "b", permissions: "oops", email: " X@Y.Z " })!;
   assert.equal(l.email, "x@y.z");
   assert.equal(l.roleTier, "");
+});
+
+test("office cards: collapsed by default, pending starts open, a hand choice wins, a search opens matches", () => {
+  const approved = { key: "office:a", owner: acct("a") };
+  const pending = { key: "office:p", owner: acct("p", { approval_status: "pending" }) };
+  assert.equal(isOfficeCardOpen(approved, {}, false), false);
+  assert.equal(isOfficeCardOpen(pending, {}, false), true);
+  assert.equal(isOfficeCardOpen(pending, { "office:p": false }, false), false);
+  assert.equal(isOfficeCardOpen(approved, { "office:a": true }, false), true);
+  assert.equal(isOfficeCardOpen(approved, { "office:a": false }, true), true);
 });
 
 console.log(`${passed} passed`);

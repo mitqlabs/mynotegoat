@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { CollapsibleSection } from "@/components/collapsible-section";
 import { Button } from "@/components/ui/button";
 import type { ApprovalStatus } from "@/lib/auth-access";
 import {
   adminMatchesSearch,
   countOffices,
+  isOfficeCardOpen,
   groupAccountsByOffice,
   officeMatchesSearch,
   officeMatchesStatus,
@@ -187,81 +189,92 @@ function TeamRow({ user }: { user: TeamUser }) {
 
 function OfficeCard({
   group,
-  forceOpen,
+  open,
   disabled,
+  onToggle,
   onStatus,
   onPlan,
 }: {
   group: OfficeGroup;
-  forceOpen: boolean;
+  open: boolean;
   disabled: boolean;
+  onToggle: (next: boolean) => void;
   onStatus: AdminAccountsViewProps["onStatus"];
   onPlan: AdminAccountsViewProps["onPlan"];
 }) {
-  const [open, setOpen] = useState(true);
   const owner = group.owner!;
-  const showTeam = open || forceOpen;
+  const plan = PLAN_LABELS[owner.plan_tier ?? "complete"] ?? titleCaseStatus(owner.plan_tier ?? "");
+  const teamCount = group.team.length;
+  const testId = `office-${owner.user_id}`;
   return (
-    <article className="overflow-hidden rounded-2xl border border-[var(--line-soft)] bg-white" data-office={owner.user_id}>
-      <div className="p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Main Office</div>
-            <h3 className="text-lg font-semibold text-[var(--text-main)]">{group.officeName}</h3>
-            <div className="mt-0.5 text-sm text-[var(--text-main)]">
-              <span className="text-[var(--text-muted)]">Owner: </span>
-              {group.ownerName ? <span className="font-semibold">{group.ownerName} · </span> : null}
-              <span className="font-semibold">{owner.email}</span>
-            </div>
-            {group.doctorName && (
-              <div className="text-xs text-[var(--text-muted)]">Doctor On File: {group.doctorName}</div>
-            )}
-          </div>
-          <OwnerActions
-            account={owner}
-            label={group.officeName}
-            teamCount={group.team.length}
-            disabled={disabled}
-            onStatus={onStatus}
-            onPlan={onPlan}
-          />
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+    <CollapsibleSection
+      bodyClassName="!p-0"
+      className="bg-white"
+      onToggle={onToggle}
+      open={open}
+      testId={testId}
+      summary={
+        <>
+          <span className="min-w-0 text-base font-semibold text-[var(--text-main)] sm:w-64 sm:truncate">{group.officeName}</span>
+          <span className="min-w-0 text-sm text-[var(--text-muted)] sm:w-72 sm:truncate">{owner.email}</span>
           <StatusChip status={owner.approval_status} />
-          <PaymentChip account={owner} />
-        </div>
-        {/* Add Member Since / Last Paid / Next Bill / VIP here later: one <Fact> each. */}
-        <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2">
-          <Fact label="Signed Up" value={formatDate(owner.created_at)} />
-          <Fact label="Approved" value={formatDate(owner.approved_at)} />
-          <Fact label="Plan" value={PLAN_LABELS[owner.plan_tier ?? "complete"] ?? titleCaseStatus(owner.plan_tier ?? "")} />
-        </dl>
-      </div>
-
-      <div className="border-t border-[var(--line-soft)] bg-[var(--bg-soft)]/60">
-        <div className="flex items-center justify-between px-4 py-2">
-          <div className="text-sm font-semibold text-[var(--text-main)]">
-            Team Users ({group.team.length})
+          <span className="text-sm text-[var(--text-main)] sm:w-36">{plan}</span>
+          <span className="text-sm text-[var(--text-muted)] sm:ml-auto">
+            {teamCount} {teamCount === 1 ? "Team User" : "Team Users"}
+          </span>
+        </>
+      }
+    >
+      <div data-office={owner.user_id}>
+        <div className="p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Main Office</div>
+              <h3 className="text-lg font-semibold text-[var(--text-main)]">{group.officeName}</h3>
+              <div className="mt-0.5 text-sm text-[var(--text-main)]">
+                <span className="text-[var(--text-muted)]">Owner: </span>
+                {group.ownerName ? <span className="font-semibold">{group.ownerName} · </span> : null}
+                <span className="font-semibold">{owner.email}</span>
+              </div>
+              {group.doctorName && (
+                <div className="text-xs text-[var(--text-muted)]">Doctor On File: {group.doctorName}</div>
+              )}
+            </div>
+            <OwnerActions
+              account={owner}
+              label={group.officeName}
+              teamCount={teamCount}
+              disabled={disabled}
+              onStatus={onStatus}
+              onPlan={onPlan}
+            />
           </div>
-          {group.team.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={() => setOpen((v) => !v)} disabled={forceOpen}>
-              {showTeam ? "Hide Team" : "Show Team"}
-            </Button>
-          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <StatusChip status={owner.approval_status} />
+            <PaymentChip account={owner} />
+          </div>
+          {/* Add Member Since / Last Paid / Next Bill / VIP here later: one <Fact> each. */}
+          <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-2">
+            <Fact label="Signed Up" value={formatDate(owner.created_at)} />
+            <Fact label="Approved" value={formatDate(owner.approved_at)} />
+            <Fact label="Plan" value={plan} />
+          </dl>
         </div>
-        {group.team.length === 0 ? (
-          <p className="px-4 pb-3 text-sm text-[var(--text-muted)]">No team users yet.</p>
-        ) : (
-          showTeam && (
+
+        <div className="border-t border-[var(--line-soft)] bg-[var(--bg-soft)]/60">
+          <div className="px-4 py-2 text-sm font-semibold text-[var(--text-main)]">Team Users ({teamCount})</div>
+          {teamCount === 0 ? (
+            <p className="px-4 pb-3 text-sm text-[var(--text-muted)]">No team users yet.</p>
+          ) : (
             <ul className="mx-4 mb-4 divide-y divide-[var(--line-soft)] overflow-hidden rounded-xl border border-[var(--line-soft)] bg-white">
               {group.team.map((user) => (
                 <TeamRow key={user.userId} user={user} />
               ))}
             </ul>
-          )
-        )}
+          )}
+        </div>
       </div>
-    </article>
+    </CollapsibleSection>
   );
 }
 
@@ -332,6 +345,8 @@ export function AdminAccountsView({
 }: AdminAccountsViewProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
+  /** Offices the admin opened or closed by hand (or with Expand All / Collapse All). Page state only. */
+  const [openChoice, setOpenChoice] = useState<Record<string, boolean>>({});
 
   const groups = useMemo(() => groupAccountsByOffice(accounts, directory), [accounts, directory]);
   const counts = useMemo(() => countOffices(groups), [groups]);
@@ -347,6 +362,16 @@ export function AdminAccountsView({
       ? groups.unassigned
       : null;
   const visibleAdmins = statusFilter === "all" ? groups.siteAdmins.filter((a) => adminMatchesSearch(a, search)) : [];
+  // Collapsed by default; a pending office starts open so it gets noticed; a search match opens its office.
+  const isOfficeOpen = (group: OfficeGroup) => isOfficeCardOpen(group, openChoice, searching);
+  const allOpen = visibleOffices.length > 0 && visibleOffices.every(isOfficeOpen);
+  const setAllOpen = (open: boolean) =>
+    setOpenChoice((current) => {
+      const next = { ...current };
+      for (const group of visibleOffices) next[group.key] = open;
+      return next;
+    });
+
   const nothingShown = visibleOffices.length === 0 && !unassigned && visibleAdmins.length === 0;
 
   return (
@@ -395,6 +420,9 @@ export function AdminAccountsView({
               aria-label="Search Offices Or People"
               className="w-72 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
             />
+            <Button disabled={visibleOffices.length === 0 || searching} onClick={() => setAllOpen(!allOpen)}>
+              {allOpen ? "Collapse All" : "Expand All"}
+            </Button>
             <Button disabled={loading} onClick={onRefresh}>
               {loading ? "Loading..." : "Refresh"}
             </Button>
@@ -440,7 +468,8 @@ export function AdminAccountsView({
               <OfficeCard
                 key={group.key}
                 group={group}
-                forceOpen={searching}
+                open={isOfficeOpen(group)}
+                onToggle={(next) => setOpenChoice((current) => ({ ...current, [group.key]: next }))}
                 disabled={actionLoading === group.owner!.user_id}
                 onStatus={onStatus}
                 onPlan={onPlan}
