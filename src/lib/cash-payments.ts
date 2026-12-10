@@ -22,7 +22,7 @@ function createId() {
   return `CASH-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 }
 
-function nowIso() {
+export function nowIso() {
   return new Date().toISOString();
 }
 
@@ -62,6 +62,9 @@ function normalizeEntry(value: unknown): CashPaymentEntry | null {
     paymentType: normalizePaymentType(row.paymentType),
     note: normalizeText(row.note) || undefined,
     createdAt: normalizeText(row.createdAt) || nowIso(),
+    // Keep the edit stamp so the boot/realtime merge can tell a newer edit
+    // from an older copy of the same payment.
+    ...(normalizeText(row.updatedAt) ? { updatedAt: normalizeText(row.updatedAt) } : {}),
   };
 }
 
@@ -117,6 +120,7 @@ export function createCashPayment(input: {
     paymentType: input.paymentType,
     note: input.note?.trim() || undefined,
     createdAt: nowIso(),
+    updatedAt: nowIso(),
   };
 }
 

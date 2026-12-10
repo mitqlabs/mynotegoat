@@ -134,6 +134,10 @@ export interface CashPaymentEntry {
   paymentType: "Cash" | "Venmo" | "Zelle" | "Cash App" | "Credit Card" | "Check" | "Other";
   note?: string;
   createdAt: string;
+  /** When this row was last edited. The boot sync merges cash payments by id
+   *  and keeps the newer copy; without this stamp an edit tied with the older
+   *  cloud copy (same createdAt) and the cloud copy won, undoing the edit. */
+  updatedAt?: string;
 }
 
 export interface AppointmentRecord {
