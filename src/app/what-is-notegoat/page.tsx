@@ -72,7 +72,7 @@ const GOAT_POWERS: Feature[] = [
     body: "The small goat in the bottom-right corner of every page. Ask the way you'd ask a coworker, like \"who's coming in today\" or \"what's John Smith's date of birth\".",
   },
   {
-    title: "G.O.A.T. Mail",
+    title: "G.O.A.T. Mail (Beta)",
     body: "Connect the office Outlook and G.O.A.T. sorts mail into buckets like New Patient Referral, Lien / LOP, R&B and Specialist/Imaging. It only reads mail and never sends, moves or deletes it.",
   },
   {
