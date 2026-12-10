@@ -48,12 +48,46 @@ export function IntakeDeleteButton({ patientId }: { patientId: string }) {
   );
 }
 
-/** Patients with no case info, shown above the Patient List. */
+type IntakeRow = Pick<PatientRecord, "id" | "fullName" | "phone"> &
+  Partial<Pick<PatientRecord, "attorney" | "dateOfLoss" | "matrix">>;
+
+/**
+ * True when a case is already attached to this chart. A case has a date: the
+ * date of injury (which makes the Case #) or the Initial Exam date. The
+ * attorney alone does not count, because a blank attorney is stored as "Self".
+ * Those rows show Open Case instead of + Case.
+ */
+export function intakePatientHasCase(patient: Omit<IntakeRow, "id" | "fullName" | "phone">): boolean {
+  return Boolean((patient.dateOfLoss ?? "").trim() || (patient.matrix?.initialExam ?? "").trim());
+}
+
+/**
+ * The + Case / Open Case button on a New Patient Intake row. No case yet:
+ * + Case opens the case popup. Case already attached: Open Case opens the
+ * patient's case file, the same page the Patient List name link opens.
+ */
+export function IntakeCaseButton({ patient, onAddCase }: { patient: IntakeRow; onAddCase?: (patientId: string) => void }) {
+  if (intakePatientHasCase(patient)) {
+    return (
+      <Link className="btn btn-secondary btn-sm" data-testid="intake-open-case" href={`/patients/${patient.id}`}>
+        Open Case
+      </Link>
+    );
+  }
+  if (!onAddCase) return null;
+  return (
+    <button className="btn btn-secondary btn-sm" data-testid="intake-add-case" onClick={() => onAddCase(patient.id)} type="button">
+      + Case
+    </button>
+  );
+}
+
+/** New patients not seen yet, shown above the Patient List. */
 export function NewPatientIntakeSection({
   patients,
   onAddCase,
 }: {
-  patients: Pick<PatientRecord, "id" | "fullName" | "phone">[];
+  patients: IntakeRow[];
   onAddCase?: (patientId: string) => void;
 }) {
   if (patients.length === 0) return null;
@@ -85,11 +119,7 @@ export function NewPatientIntakeSection({
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
-              {onAddCase && (
-                <button className="btn btn-secondary btn-sm" data-testid="intake-add-case" onClick={() => onAddCase(patient.id)} type="button">
-                  + Case
-                </button>
-              )}
+              <IntakeCaseButton onAddCase={onAddCase} patient={patient} />
               <IntakeDeleteButton patientId={patient.id} />
             </span>
           </li>

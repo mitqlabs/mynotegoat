@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { intakePatientHasNotes } from "../../src/lib/intake-delete";
 import { createPatientRecord, patients, updatePatientRecordById } from "../../src/lib/mock-data";
 import { attorneyInfoIsSet, intakeDeleteReason, isInNewPatientIntake, lacksCaseInfo } from "../../src/lib/patient-list-intake";
+import { intakePatientHasCase } from "../../src/components/new-patient-intake-section";
 
 const visit = (over: { patientId?: string; appointmentType?: string; status?: string; date?: string }) => ({
   patientId: "p1",
@@ -95,6 +96,7 @@ assert.match(dashboard, /isInNewPatientIntake\(patient, intakeVisitIndex\)/);
 const model = readFileSync(new URL("../../src/lib/goat-page-model.ts", import.meta.url), "utf8");
 assert.match(model, /isInNewPatientIntake\(p, intakeIndex\)/);
 assert.doesNotMatch(page, /deletePatientRecord/);
+const section0 = readFileSync(new URL("../../src/components/new-patient-intake-section.tsx", import.meta.url), "utf8");
 const section = readFileSync(new URL("../../src/components/new-patient-intake-section.tsx", import.meta.url), "utf8");
 assert.doesNotMatch(section, /Self counts/, "the explainer subtitle is gone");
 assert.match(section, />\s*Delete\s*</);
@@ -119,5 +121,22 @@ assert.match(guard, /permanentlyDeletePatientRecord/);
 assert.doesNotMatch(guard, /deletePatientRecord/);
 const cloud = readFileSync(new URL("../../src/lib/patients-cloud.ts", import.meta.url), "utf8");
 assert.match(cloud, /on_patient_list/);
+
+// Anna-style case: new patient + case (attorney, date of injury) + Initial Exam 12/14/2026, today 12/10/2026.
+const anna = { id: "anna", fullName: "Bodnar, Anna", attorney: "Sample Law Group", dateOfLoss: "2026-11-29", isCashPatient: false, matrix: { initialExam: "2026-12-14" } };
+const annaVisit = { patientId: "anna", patientName: "Bodnar, Anna", appointmentType: "Personal Injury New Patient", status: "Scheduled", date: "2026-12-14" };
+assert.equal(inIntake(anna, [annaVisit]), true, "future Initial Exam with a case attached, NP visit Scheduled: stays in New Patient Intake");
+assert.equal(inIntake(anna, []), true, "future Initial Exam with a case attached, no visit loaded: stays");
+assert.equal(inIntake(anna, [{ ...annaVisit, status: "Check In" }]), false, "that NP visit Checked In: leaves");
+assert.equal(inIntake(anna, [{ ...annaVisit, status: "Check Out" }]), false, "that NP visit Checked Out: leaves");
+assert.equal(inIntake({ ...anna, matrix: { initialExam: "2026-12-10" } }, [{ ...annaVisit, date: "2026-12-10" }]), true, "Initial Exam today, not checked in: stays");
+assert.equal(inIntake({ ...anna, matrix: { initialExam: "2026-12-09" } }, [{ ...annaVisit, date: "2026-12-09" }]), true, "Initial Exam yesterday, never checked in: stays");
+
+// + Case becomes Open Case once a case (with a date) is attached.
+assert.equal(intakePatientHasCase(anna), true, "case with a date of injury and Initial Exam: Open Case");
+assert.equal(intakePatientHasCase({ dateOfLoss: "", attorney: "Self", matrix: {} }), false, "no case dates (attorney Self): + Case");
+assert.equal(intakePatientHasCase({ dateOfLoss: "", matrix: { initialExam: "2026-12-14" } }), true, "Initial Exam date alone: Open Case");
+assert.match(section0, /data-testid="intake-open-case"[\s\S]{0,80}href=\{`\/patients\/\$\{patient\.id\}`\}/, "Open Case opens the patient's case file");
+assert.match(section0, />\s*Open Case\s*</);
 
 console.log("patient-list-intake ok");
