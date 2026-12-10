@@ -43,6 +43,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.patient-follow-up-overrides.v1": "workspace",
   "casemate.files.v1": "workspace",
   "casemate.billing-macros.v1": "workspace",
+  // Settings → Billing Macro Settings → Price Schedules (dated price lists). Its own key on purpose.
+  "casemate.price-schedules.v1": "workspace",
   "casemate.soap-macros.v1": "workspace",
   "casemate.macro-library.v1": "workspace",
   "casemate.quick-stats-settings.v1": "workspace",

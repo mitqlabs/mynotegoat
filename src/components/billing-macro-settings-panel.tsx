@@ -6,12 +6,10 @@ import { DiagnosisSettingsSection } from "@/components/diagnosis-settings-sectio
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { appConfirm } from "@/components/app-dialog";
 
-// Treatment Macros table: Treatment Name | CPT Code | Mod | Price ($) | Units | Status | Action
-const treatmentTableGrid =
-  "grid min-w-[570px] grid-cols-[minmax(8.5rem,1fr)_5rem_3.25rem_4.75rem_3.25rem_5rem_5.75rem] gap-x-2";
-const treatmentTableRow = "col-span-7 grid grid-cols-subgrid";
-const treatmentColLabel = "text-xs font-semibold text-[var(--text-muted)]";
-const treatmentField = "w-full min-w-0 rounded-lg border border-[var(--line-soft)] bg-white";
+import { PriceSchedulesSection } from "@/components/price-schedules-section";
+import { treatmentColLabel, treatmentField, treatmentTableGrid, treatmentTableRow } from "@/components/treatment-table-grid";
+import { usePriceSchedules } from "@/hooks/use-price-schedules";
+import { priceListLabels } from "@/lib/price-schedules";
 
 type TreatmentSortKey = "name" | "procedureCode" | "unitPrice";
 type SortDir = "asc" | "desc";
@@ -25,6 +23,7 @@ export function BillingMacroSettingsPanel() {
     removeTreatment,
     resetToDefaults,
   } = macros;
+  const { priceSchedules } = usePriceSchedules();
 
   const [treatmentDraft, setTreatmentDraft] = useState({
     name: "",
@@ -108,6 +107,11 @@ export function BillingMacroSettingsPanel() {
           <span className="ml-3 shrink-0 text-xl">{treatmentOpen ? "▾" : "▸"}</span>
         </button>
         {treatmentOpen && <div className="border-t border-[var(--line-soft)] p-4">
+        {priceSchedules.schedules.length > 0 && (
+          <p className="tone-info mb-3 rounded-lg border px-3 py-2 text-xs" data-testid="treatment-macros-base-note">
+            Prices here are the {priceListLabels(priceSchedules)[0].label} list. Newer prices are in Price Schedules below.
+          </p>
+        )}
         <p className="text-xs text-[var(--text-muted)]">
           Default Units are auto-filled when you add this treatment to Billing. Most services are set to 1.
         </p>
@@ -276,6 +280,8 @@ export function BillingMacroSettingsPanel() {
         </div>
       </div>}
       </article>
+
+      <PriceSchedulesSection />
 
       <article className="rounded-xl border border-[var(--line-soft)] bg-white">
         <button

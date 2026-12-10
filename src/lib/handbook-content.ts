@@ -764,6 +764,17 @@ export const handbookChaptersOffice: HandbookChapter[] = [
         watchOut: "These are the choices on the Compliance pill. They have nothing to do with Case Statuses above them, which are a separate list.",
       },
       {
+        heading: "Price Schedules — new prices from a date (for example 2027)",
+        steps: [
+          "Settings → Macros tab → Billing Macro Settings → Price Schedules (click to open).",
+          "Press Add Price Schedule, type the Effective Date (for example 01/01/2027), then press Copy Current Prices.",
+          "The new list opens with today's prices copied in. Change the prices that go up or down. Before ($) and Change show the difference.",
+          "Lists are named by year: your current prices become, for example, 2024–2026, and the new one is 2027–Present. Press View Prices on any list to see it.",
+        ],
+        why: "A charge is priced by the visit's date of service, not today's date. A November 2026 visit you chart in January 2027 gets the 2026 prices; a 2027 visit gets the 2027 prices. A visit ON the Effective Date gets the new prices. Packages are priced by their purchase date.",
+        watchOut: "Charges already saved never change. Treatment Macros keeps the oldest list's prices, so edit newer prices in Price Schedules. Past lists are Read Only.",
+      },
+      {
         heading: "Save to Cloud",
         steps: [
           "Most settings save as you change them.",

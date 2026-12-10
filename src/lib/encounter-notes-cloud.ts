@@ -430,3 +430,35 @@ export async function isEncounterNotesTableReady(): Promise<boolean> {
   }
   return true;
 }
+
+/**
+ * Year of this office's earliest saved visit (read only). Reads just the
+ * date column, 1,000 rows a page. Used once for the Price Schedules label
+ * ("2024–2026"). null when the cloud can't be asked.
+ */
+export async function fetchEarliestEncounterYear(): Promise<number | null> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return null;
+  const workspaceId = getActiveWorkspaceOrNull();
+  if (!workspaceId) return null;
+  const pageSize = 1000;
+  let min: number | null = null;
+  for (let from = 0; from < 200_000; from += pageSize) {
+    const { data, error } = await supabase
+      .from("encounter_notes")
+      .select("encounter_date")
+      .eq("workspace_id", workspaceId)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) return null;
+    const rows = (data ?? []) as Array<{ encounter_date: string | null }>;
+    for (const row of rows) {
+      const date = (row.encounter_date ?? "").trim();
+      const m = date.match(/^(\d{4})-/) ?? date.match(/\/(\d{4})$/);
+      const y = m ? Number(m[1]) : NaN;
+      if (Number.isInteger(y) && y >= 1900 && (min === null || y < min)) min = y;
+    }
+    if (rows.length < pageSize) break;
+  }
+  return min;
+}
