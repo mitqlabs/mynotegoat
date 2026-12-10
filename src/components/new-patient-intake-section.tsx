@@ -5,6 +5,11 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { appConfirm } from "@/components/app-dialog";
 import { SmsSendMenu } from "@/components/sms-send-menu";
 import { deleteIntakePatient, intakeDeleteBlock } from "@/lib/intake-delete";
+import {
+  intakeScheduledLabel,
+  type NewPatientIntakeIndex,
+  type NewPatientIntakeVisit,
+} from "@/lib/patient-list-intake";
 import type { PatientRecord } from "@/lib/mock-data";
 
 /** "Last, First" (or a plain full name) into the same parts the Patient List phone uses. */
@@ -87,9 +92,12 @@ export function IntakeCaseButton({ patient, onAddCase }: { patient: IntakeRow; o
 export function NewPatientIntakeSection({
   patients,
   onAddCase,
+  schedule,
 }: {
   patients: IntakeRow[];
   onAddCase?: (patientId: string) => void;
+  /** The full schedule (or its intake index), to show each row's New Patient visit date and time. */
+  schedule?: NewPatientIntakeVisit[] | NewPatientIntakeIndex;
 }) {
   if (patients.length === 0) return null;
   return (
@@ -120,6 +128,14 @@ export function NewPatientIntakeSection({
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
+              {schedule && (
+                <span
+                  className="min-w-[10.5rem] text-right text-sm tabular-nums text-[var(--text-main)]"
+                  data-testid="intake-scheduled"
+                >
+                  {intakeScheduledLabel(patient, schedule)}
+                </span>
+              )}
               <IntakeCaseButton onAddCase={onAddCase} patient={patient} />
               <IntakeDeleteButton patientId={patient.id} />
             </span>

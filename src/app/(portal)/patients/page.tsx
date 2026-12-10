@@ -2590,7 +2590,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         </div>
       </section>
 
-      <NewPatientIntakeSection onAddCase={(patientId) => openCasePopup({ source: "intake", patientId })} patients={intakePatients} />
+      <NewPatientIntakeSection onAddCase={(patientId) => openCasePopup({ source: "intake", patientId })} patients={intakePatients} schedule={intakeVisitIndex} />
 
       {activeView === "list" && mode === "cases" && section === "cash" && (
         <section className="panel-card overflow-hidden" data-testid="case-list-non-pi-table">

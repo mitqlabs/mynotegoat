@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { intakePatientHasNotes } from "../../src/lib/intake-delete";
 import { createPatientRecord, patients, updatePatientRecordById } from "../../src/lib/mock-data";
-import { attorneyInfoIsSet, intakeDeleteReason, isInNewPatientIntake, lacksCaseInfo } from "../../src/lib/patient-list-intake";
+import { attorneyInfoIsSet, intakeDeleteReason, intakeScheduledLabel, isInNewPatientIntake, lacksCaseInfo } from "../../src/lib/patient-list-intake";
 import { intakePatientHasCase } from "../../src/components/new-patient-intake-section";
 
 const visit = (over: { patientId?: string; appointmentType?: string; status?: string; date?: string }) => ({
@@ -147,5 +147,19 @@ assert.match(caseButton, /<Button[^>]*size="sm" variant="secondary"/, "+ Case us
 assert.doesNotMatch(caseButton, /className=/, "no one-off classes on the case buttons");
 const globals = readFileSync(new URL("../../src/app/globals.css", import.meta.url), "utf8");
 assert.match(globals, /\na\.btn \{\n\s*font: inherit;/, "links styled as buttons inherit the font like real buttons");
+
+// Scheduled date on the Intake row: NP visit date + time, else Initial Exam date, else nothing.
+assert.equal(intakeScheduledLabel(anna, [{ ...annaVisit, startTime: "13:00" }]), "12/14/2026 · 1:00 PM", "Anna: NP visit 12/14/2026 at 1:00 PM");
+assert.equal(intakeScheduledLabel(anna, [annaVisit]), "12/14/2026", "no time on the visit: date only");
+assert.equal(intakeScheduledLabel(anna, []), "12/14/2026", "no NP appointment: falls back to the Initial Exam date");
+assert.equal(intakeScheduledLabel({ ...anna, matrix: { initialExam: "12/14/26" } }, []), "12/14/2026", "Initial Exam shown as MM/DD/YYYY");
+assert.equal(intakeScheduledLabel({ ...anna, matrix: {} }, [{ ...annaVisit, status: "Canceled" }]), "", "canceled NP visit and no Initial Exam: nothing");
+assert.equal(intakeScheduledLabel({ ...pi }, []), "", "no date at all: nothing");
+assert.equal(
+  intakeScheduledLabel(anna, [{ ...annaVisit, date: "2026-12-20", startTime: "09:00" }, { ...annaVisit, startTime: "13:00" }]),
+  "12/14/2026 · 1:00 PM",
+  "earliest New Patient visit wins",
+);
+assert.match(sectionSrc, /data-testid="intake-scheduled"/, "the Intake row shows the scheduled date");
 
 console.log("patient-list-intake ok");

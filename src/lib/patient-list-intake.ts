@@ -18,6 +18,8 @@
 
 import { isNewPatientAppointmentType } from "@/lib/initial-exam-date";
 import { localTodayIso, nameKeys, normalizeName } from "@/lib/discharge-date";
+import { toUsDateCanonical } from "@/lib/follow-up-queue";
+import { to12hLabel } from "@/lib/time-12h";
 /** No date of injury. The New Patient list does not use this. */
 export function lacksCaseInfo(patient: {
   isCashPatient?: boolean;
@@ -39,6 +41,8 @@ export type NewPatientIntakeVisit = {
   appointmentType?: string;
   status?: string;
   date?: string;
+  /** 24h "HH:MM", or "" for a no-time visit. */
+  startTime?: string;
 };
 
 type IntakePatient = {
@@ -54,7 +58,7 @@ type IntakePatient = {
   matrix?: { initialExam?: string };
 };
 
-type VisitLite = { appointmentType: string; status: string; date: string };
+type VisitLite = { appointmentType: string; status: string; date: string; startTime: string };
 
 /** Every schedule visit per patient (by id, or by name when the visit has no id). */
 export type NewPatientIntakeIndex = {
@@ -101,6 +105,7 @@ export function buildNewPatientIntakeIndex(visits: NewPatientIntakeVisit[]): New
       appointmentType: visit.appointmentType ?? "",
       status: visit.status ?? "",
       date: visit.date ?? "",
+      startTime: visit.startTime ?? "",
     };
     if (visit.patientId) push(byId, visit.patientId, entry);
     else {
@@ -151,6 +156,44 @@ export function isInNewPatientIntake(
   const manual = toIso(patient.matrix?.initialExam ?? "");
   if (manual && manual < todayIso) return false; // seen before scheduling existed
   return true;
+}
+
+/**
+ * The scheduled New Patient visit to show on a New Patient Intake row:
+ * the earliest New Patient appointment that is not Canceled / No Show and has
+ * a real date. Returns null when there is none.
+ */
+function scheduledNewPatientVisit(patient: IntakePatient, index: NewPatientIntakeIndex): { date: string; time: string } | null {
+  let best: { date: string; time: string } | null = null;
+  for (const visit of visitsFor(patient, index)) {
+    if (!isNewPatientAppointmentType(visit.appointmentType)) continue;
+    if (NOT_A_VISIT.test(visit.status.trim().toLowerCase())) continue;
+    const iso = toIso(visit.date);
+    if (!iso) continue;
+    const time = (visit.startTime ?? "").trim();
+    if (!best || iso < best.date || (iso === best.date && !best.time && time)) best = { date: iso, time };
+  }
+  return best;
+}
+
+/**
+ * The date (and time, when known) shown on a New Patient Intake row:
+ * "MM/DD/YYYY" or "MM/DD/YYYY · 1:00 PM". The scheduled New Patient visit
+ * wins; otherwise the saved Initial Exam date; otherwise "" (show nothing).
+ */
+export function intakeScheduledLabel(
+  patient: IntakePatient,
+  visits: NewPatientIntakeVisit[] | NewPatientIntakeIndex = [],
+): string {
+  const index = Array.isArray(visits) ? buildNewPatientIntakeIndex(visits) : visits;
+  const visit = scheduledNewPatientVisit(patient, index);
+  if (visit) {
+    const date = toUsDateCanonical(visit.date);
+    const time = visit.time ? to12hLabel(visit.time) : "";
+    return time ? `${date} · ${time}` : date;
+  }
+  const manual = toIso(patient.matrix?.initialExam ?? "");
+  return manual ? toUsDateCanonical(manual) : "";
 }
 
 /**
