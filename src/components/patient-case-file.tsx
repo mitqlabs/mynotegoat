@@ -29,6 +29,7 @@ import { useGoatFiles } from "@/hooks/use-goat-files";
 import { useGoatAnswerPrefs } from "@/hooks/use-goat-answer-prefs";
 import { recFormatFromPrefs } from "@/lib/goat-answer-prefs";
 import { GoatSuggestion } from "@/components/goat-suggestion";
+import { RecommendationsReadView } from "@/components/recommendations-read-view";
 import { applyRecsSuggestion, specialistRecsSuggestion, type SpecialistRecsSuggestion } from "@/lib/specialist-recs-suggestion";
 import { useTreatmentPlans } from "@/hooks/use-treatment-plans";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
@@ -1693,6 +1694,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const [specialistMessage, setSpecialistMessage] = useState("");
   const [contactGap, setContactGap] = useState<ContactGap | null>(null);
   const [editingSpecialist, setEditingSpecialist] = useState<SpecialistReferral | null>(null);
+  // Recommendations read view (bold headings, no dashes) vs. the textarea. Click the view to edit.
+  const [recsEditing, setRecsEditing] = useState(false);
+  const recsTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [imagingPanelsOpen, setImagingPanelsOpen] = useState<Record<ImagingPanelKey, boolean>>({
     xray: false,
     mri: false,
@@ -3538,6 +3542,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const openSpecialistEditor = (entry: SpecialistReferral, event?: MouseEvent<HTMLElement>) => {
     setEditingSpecialist({ ...entry });
+    setRecsEditing(false);
     // Start the editor on the dropdown unless this name isn't in Contacts.
     setEditingSpecialistTyping(false);
     setSpecialistEditorAnchor(event ? getPopupAnchorFromEvent(event) : null);
@@ -9122,24 +9127,39 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 </label>
               </div>
 
-              <label className="grid gap-1 min-w-0">
+              <div className="grid gap-1 min-w-0">
                 <span className="text-sm font-semibold text-[var(--text-muted)]">Recommendations</span>
+                {editingSpecialist.recommendations.trim() && !recsEditing ? (
+                  <RecommendationsReadView
+                    onEdit={() => {
+                      setRecsEditing(true);
+                      requestAnimationFrame(() => recsTextareaRef.current?.focus());
+                    }}
+                    text={editingSpecialist.recommendations}
+                  />
+                ) : (
                 <textarea
+                  aria-label="Recommendations"
+                  onBlur={() => setRecsEditing(false)}
+                  ref={recsTextareaRef}
                   // resize: both lets the user drag wider AND taller. min-w-full
                   // (not w-full) keeps it full-width by default but allows the
                   // browser-applied inline width from the drag handle to grow it
                   // past the parent without being snapped back to 100%.
                   className="min-h-[140px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    // Typing in a box that started empty keeps the textarea (no jump to the read view mid-typing).
+                    setRecsEditing(true);
                     setEditingSpecialist((current) =>
                       current ? { ...current, recommendations: event.target.value } : current,
-                    )
-                  }
+                    );
+                  }}
                   placeholder="Enter specialist recommendations..."
                   style={{ maxHeight: "60vh" }}
                   value={editingSpecialist.recommendations}
                 />
-              </label>
+                )}
+              </div>
 
               <GoatSuggestion
                 currentText={editingSpecialist.recommendations}
