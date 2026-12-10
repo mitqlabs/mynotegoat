@@ -53,16 +53,16 @@ assert.equal(model.greeting, "Good Morning");
 assert.equal(model.dateLabel, "Monday, Nov. 9, 2026");
 assert.equal(model.officeName, "Main Office");
 assert.equal(model.appointments, 3); // canceled excluded from the count
-assert.equal(model.intake.length, 2);
-assert.deepEqual(model.intake.map((row) => row.name).sort(), ["Atty, Ann", "New, Nora"]);
+assert.equal(model.intake.length, 3);
+assert.deepEqual(model.intake.map((row) => row.name).sort(), ["Atty, Ann", "Booked, Bea", "New, Nora"]); // Bea: booked New Patient visit, not checked in yet
 assert.equal(model.schedule.checkedIn, 1);
 assert.equal(model.schedule.noShow, 1);
 assert.equal(model.schedule.newPatients, 1);
 assert.equal(model.schedule.rows.find((r) => r.id === "next")?.badge, "Arriving soon");
 assert.equal(model.schedule.rows.find((r) => r.id === "cx")?.badge, "Canceled");
 assert.equal(model.schedule.rows.some((r) => r.id === "otherday"), false);
-assert.equal(model.snapshot.inIntake, 2);
-assert.equal(model.snapshot.openCases, 3); // Omar + Dana + Bea (booked); Nora and Ann are intake, Pat closed, Cam cash
+assert.equal(model.snapshot.inIntake, 3);
+assert.equal(model.snapshot.openCases, 2); // Omar + Dana; Nora, Ann and Bea (booked, not checked in) are intake, Pat closed, Cam cash
 assert.equal(model.snapshot.awaitingRb, 1);
 assert.equal(model.snapshot.missingLien, 1);
 

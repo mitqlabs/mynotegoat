@@ -25,7 +25,7 @@ import { useCashPayments } from "@/hooks/use-cash-payments";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { buildDischargeIndex, patientDischargeIso } from "@/lib/discharge-date";
 import { buildInitialExamIndex, patientInitialExamIso } from "@/lib/initial-exam-date";
-import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { buildNewPatientIntakeIndex, isInNewPatientIntake } from "@/lib/patient-list-intake";
 import { paidCaseMissingLabel, paidCasePercent, type PaidCaseMoney } from "@/lib/paid-case-percent";
 
 // Legacy single-level sort keys, preserved only for migration to v2.
@@ -375,6 +375,8 @@ export default function DashboardPage() {
   // The date in each patient's Initial Exam box: saved (as stored), else the
   // earliest checked-in/out New Patient visit — lib/initial-exam-date.
   const initialExamIndex = useMemo(() => buildInitialExamIndex(scheduleAppointments), [scheduleAppointments]);
+  // New Patient Intake needs every visit (any checked-in visit means seen).
+  const intakeVisitIndex = useMemo(() => buildNewPatientIntakeIndex(scheduleAppointments), [scheduleAppointments]);
   const initialExamOf = useCallback(
     (patient: PatientRecord) => {
       const saved = patient.matrix?.initialExam ?? "";
@@ -571,7 +573,7 @@ export default function DashboardPage() {
       // Cash cases stay out of the PI statistics. Their own cash numbers are separate.
       if (patient.isCashPatient) return false;
       // Still in New Patient Intake (no attorney, or never seen). Not a case yet.
-      if (isInNewPatientIntake(patient, initialExamIndex)) return false;
+      if (isInNewPatientIntake(patient, intakeVisitIndex)) return false;
       const matchesYear =
         year === "ALL" ||
         (parseFlexibleDate(patient.dateOfLoss)?.year.toString() === year);
@@ -587,7 +589,7 @@ export default function DashboardPage() {
   }, [attorney, initialExamIndex, status, year]);
 
   const locationPatients = useMemo(
-    () => patients.filter((patient) => !patient.deleted && !patient.isCashPatient && !isInNewPatientIntake(patient, initialExamIndex)),
+    () => patients.filter((patient) => !patient.deleted && !patient.isCashPatient && !isInNewPatientIntake(patient, intakeVisitIndex)),
     [initialExamIndex],
   );
 
@@ -876,7 +878,7 @@ export default function DashboardPage() {
   // of a specialist's patients the Year filter (by Date of Loss) is hiding.
   const specialistAllYears = useMemo(() => {
     if (year === "ALL") return null;
-    const list = patients.filter((p) => !p.deleted && !p.isCashPatient && !isInNewPatientIntake(p, initialExamIndex) && (attorney === "ALL" || normalizeAttorneyKey(p.attorney) === normalizeAttorneyKey(attorney)) && (status === "ALL" || p.caseStatus === status));
+    const list = patients.filter((p) => !p.deleted && !p.isCashPatient && !isInNewPatientIntake(p, intakeVisitIndex) && (attorney === "ALL" || normalizeAttorneyKey(p.attorney) === normalizeAttorneyKey(attorney)) && (status === "ALL" || p.caseStatus === status));
     return new Map(buildSpecialistStats(list).map((r) => [r.specialist.toLowerCase(), r.cases]));
   }, [attorney, buildSpecialistStats, initialExamIndex, status, year]);
 
@@ -1591,7 +1593,7 @@ export default function DashboardPage() {
                       className="font-semibold text-[var(--brand-primary)] hover:underline"
                       onClick={() => {
                         setYear("ALL");
-                        const row = buildSpecialistStats(patients.filter((p) => !p.deleted && !p.isCashPatient && !isInNewPatientIntake(p, initialExamIndex) && (attorney === "ALL" || normalizeAttorneyKey(p.attorney) === normalizeAttorneyKey(attorney)) && (status === "ALL" || p.caseStatus === status))).find((r) => r.specialist.toLowerCase() === referralDrill.title.toLowerCase());
+                        const row = buildSpecialistStats(patients.filter((p) => !p.deleted && !p.isCashPatient && !isInNewPatientIntake(p, intakeVisitIndex) && (attorney === "ALL" || normalizeAttorneyKey(p.attorney) === normalizeAttorneyKey(attorney)) && (status === "ALL" || p.caseStatus === status))).find((r) => r.specialist.toLowerCase() === referralDrill.title.toLowerCase());
                         if (row) setReferralDrill({ ...referralDrill, subtitle: `${row.cases} case${row.cases === 1 ? "" : "s"}`, patients: row.patients });
                       }}
                       type="button"

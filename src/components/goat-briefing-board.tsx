@@ -38,8 +38,8 @@ import {
 } from "@/lib/goat-board";
 import { statusDisplayLabel } from "@/lib/case-statuses";
 import { printGoatHandoff } from "@/lib/print-goat-handoff";
-import { buildInitialExamIndex, isNewPatientAppointmentType } from "@/lib/initial-exam-date";
-import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { isNewPatientAppointmentType } from "@/lib/initial-exam-date";
+import { buildNewPatientIntakeIndex, isInNewPatientIntake } from "@/lib/patient-list-intake";
 import type { KeyDateRecord } from "@/lib/key-dates";
 import { buildFollowUpItems } from "@/lib/follow-up-queue";
 import { caseReviewAnswer } from "@/lib/goat-pipeline";
@@ -257,7 +257,7 @@ export function GoatBriefingBoard({
   const officeDay = useMemo(() => nextOpenOfficeDay(todayIso, scheduleSettings, keyDates), [keyDates, scheduleSettings, todayIso]);
   const intakeIndex = useMemo(
     () =>
-      buildInitialExamIndex(
+      buildNewPatientIntakeIndex(
         appointments.map((visit) => ({
           patientId: visit.patientId,
           patientName: visit.patientName,

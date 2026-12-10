@@ -3,10 +3,10 @@
  * patients still in New Patient Intake, and case counts. Mail, questions,
  * and to-dos are passed in later; they start at zero.
  */
-import { buildInitialExamIndex, isNewPatientAppointmentType } from "@/lib/initial-exam-date";
+import { isNewPatientAppointmentType } from "@/lib/initial-exam-date";
 import { goatGreeting, goatGreetingDate, goatWelcomeEmoji } from "@/lib/goat-greeting";
 import { lienFollowUpStage } from "@/lib/follow-up-queue";
-import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { buildNewPatientIntakeIndex, isInNewPatientIntake } from "@/lib/patient-list-intake";
 import { to12hLabel } from "@/lib/time-12h";
 import type { ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
 
@@ -86,7 +86,7 @@ export function buildGoatPageModel(input: {
   const nowMin = input.now.getHours() * 60 + input.now.getMinutes();
   const closed = new Set(input.closedStatuses.map((s) => s.toLowerCase()));
   const livePatients = input.patients.filter((p) => !p.deleted);
-  const intakeIndex = buildInitialExamIndex(input.appointments);
+  const intakeIndex = buildNewPatientIntakeIndex(input.appointments);
   const intake = livePatients.filter((p) => isInNewPatientIntake(p, intakeIndex));
   const day = input.appointments
     .filter((a) => a.date === iso)

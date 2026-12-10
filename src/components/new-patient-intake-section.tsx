@@ -63,9 +63,6 @@ export function NewPatientIntakeSection({
         <h3 className="text-base font-semibold">New Patient Intake</h3>
         <span className="text-sm text-[var(--text-muted)]">{patients.length} still new</span>
       </div>
-      <p className="mt-1 text-sm text-[var(--text-muted)]">
-        They stay here until two things are done: an attorney is set (Self counts), and an Initial Exam date or a booked New Patient visit exists. An attorney with no exam means they were never seen, so they stay here. Delete permanently removes a chart that has no notes and no appointments.
-      </p>
       <ul className="mt-3 divide-y divide-[var(--line-soft)]">
         {patients.map((patient) => (
           <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={patient.id}>

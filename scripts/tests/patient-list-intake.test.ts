@@ -1,6 +1,6 @@
 /**
- * New Patient Intake: a patient stays until an attorney is set (Self counts)
- * AND an Initial Exam date or a booked New Patient visit exists.
+ * New Patient Intake: a patient stays, with or without a case, until their
+ * New Patient visit is Checked In (or any visit is Checked In / Checked Out).
  * Attorney alone does not move them. Nothing is written to the patient row.
  * Delete is permanent, and only for a chart still on that list with no notes or appointments.
  * Run: npx tsx scripts/tests/patient-list-intake.test.ts
@@ -26,21 +26,32 @@ assert.equal(attorneyInfoIsSet(""), false);
 assert.equal(attorneyInfoIsSet("  "), false);
 assert.equal(attorneyInfoIsSet("Self"), true);
 assert.equal(attorneyInfoIsSet("SELF"), true);
-assert.equal(isInNewPatientIntake(pi), true, "no attorney stays in New Patient");
-assert.equal(isInNewPatientIntake({ ...pi, onPatientList: true }), true, "the stored onPatientList flag is not read");
+const TODAY = "2026-12-10";
+const inIntake = (patient: Parameters<typeof isInNewPatientIntake>[0], visits: Parameters<typeof isInNewPatientIntake>[1] = []) =>
+  isInNewPatientIntake(patient, visits, TODAY);
+
+assert.equal(inIntake(pi), true, "no case: stays in New Patient Intake");
+assert.equal(inIntake({ ...pi, onPatientList: true }), true, "the stored onPatientList flag is not read");
 assert.equal(lacksCaseInfo({ dateOfLoss: "2026-02-11", isCashPatient: false }), false);
-assert.equal(isInNewPatientIntake({ ...pi, dateOfLoss: "2026-02-11", attorney: "Ward Law" }), true, "date of injury and attorney, never seen, stays");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "SELF" }), true, "SELF alone stays");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "self", matrix: { initialExam: "11/12/2026" } }), false, "self plus a saved Initial Exam leaves");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law", matrix: { initialExam: "2026-11-12" } }), false, "ISO Initial Exam counts");
-assert.equal(isInNewPatientIntake({ ...pi, matrix: { initialExam: "11/12/2026" } }), true, "an exam with no attorney stays");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law" }, [visit({})]), false, "a booked New Patient visit counts");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Check Out" })]), false);
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Reschedule" })]), false, "a New Patient visit marked Reschedule still counts as booked");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Canceled" })]), true, "a canceled New Patient visit does not count");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "No Show" })]), true, "a no-show does not count");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law" }, [visit({ appointmentType: "Follow-Up Visit" })]), true, "a follow-up is not a New Patient visit");
-assert.equal(isInNewPatientIntake({ ...pi, attorney: "Ward Law" }, [visit({ patientId: "someone-else" })]), true);
+assert.equal(inIntake({ ...pi, dateOfLoss: "2026-02-11", attorney: "Ward Law" }), true, "case added (attorney + date of injury), not checked in: stays");
+assert.equal(inIntake({ ...pi, attorney: "SELF" }), true, "SELF, not checked in: stays");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ date: "2026-12-09" })]), true, "case added + New Patient visit booked but not checked in: stays");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law", matrix: { initialExam: "2026-12-09" } }, [visit({ date: "2026-12-09" })]), true, "booked yesterday, never checked in: stays");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ date: "2026-12-15" })]), true, "upcoming New Patient visit: stays");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Check In" })]), false, "New Patient visit Checked In: leaves");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Checked In" })]), false, "display label Checked In: leaves");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Check Out" })]), false, "Checked Out: leaves");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ appointmentType: "Follow-Up Visit", status: "Check Out" })]), false, "seen on another visit type: leaves");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Reschedule", date: "2026-12-11" })]), true, "Reschedule, not checked in: stays");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "Canceled" })]), true, "a canceled New Patient visit is not a booked visit");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ status: "No Show" })]), true, "a no-show is not a booked visit");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ patientId: "someone-else" })]), true, "someone else's visit does not count");
+// Guards against old charts flooding the list.
+assert.equal(inIntake({ ...pi, attorney: "Ward Law", matrix: { initialExam: "03/02/2025" } }), false, "old patient: saved Initial Exam in the past, no New Patient visit: does not show");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ date: "2025-11-05" })]), false, "old leftover Scheduled New Patient visit (over 90 days ago): does not show");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law" }, [visit({ date: "0000-00-00" })]), true, "undated New Patient visit is not a booked visit");
+assert.equal(inIntake({ ...pi, attorney: "Ward Law", matrix: { initialExam: "2025-11-05" } }, [visit({ date: "0000-00-00" })]), false, "undated visit + past Initial Exam: old, does not show");
+assert.equal(inIntake({ ...pi, matrix: { initialExam: "12/20/2026" } }), true, "future Initial Exam date, not seen: stays");
 assert.equal(isInNewPatientIntake({ dateOfLoss: "", isCashPatient: true }), false);
 assert.equal(isInNewPatientIntake({ dateOfLoss: "", deleted: true }), false);
 assert.equal(isInNewPatientIntake(pi), true, "a new chart with no attorney stays in intake");
@@ -55,13 +66,13 @@ assert.ok(savedWithoutCase);
 assert.equal(savedWithoutCase.onPatientList, undefined);
 assert.equal(savedWithoutCase.attorney, "Self", "a blank attorney is stored as Self, and Self counts");
 const savedRow = () => patients.find((row) => row.id === savedWithoutCase.id)!;
-assert.equal(isInNewPatientIntake(savedRow()), true);
+assert.equal(inIntake(savedRow()), true);
 updatePatientRecordById(savedWithoutCase.id, { dateOfLoss: "2026-02-11" });
-assert.equal(isInNewPatientIntake(savedRow()), true, "adding a date of injury does not leave New Patient");
+assert.equal(inIntake(savedRow()), true, "adding a date of injury does not leave New Patient");
 updatePatientRecordById(savedWithoutCase.id, { attorney: "Ward Law" });
-assert.equal(isInNewPatientIntake(savedRow()), true, "attorney alone does not leave New Patient");
+assert.equal(inIntake(savedRow()), true, "attorney alone does not leave New Patient");
 updatePatientRecordById(savedWithoutCase.id, { matrix: { initialExam: "2026-03-01" } });
-assert.equal(isInNewPatientIntake(savedRow()), false, "attorney plus Initial Exam leaves New Patient");
+assert.equal(inIntake(savedRow()), false, "past Initial Exam and never booked: old, leaves New Patient");
 assert.equal(savedRow().onPatientList, undefined, "leaving the list does not write onPatientList");
 const pageSave = readFileSync(new URL("../../src/app/(portal)/patients/page.tsx", import.meta.url), "utf8");
 assert.doesNotMatch(pageSave.slice(pageSave.indexOf("const createdPatient"), pageSave.indexOf("const createdPatient") + 800), /onPatientList:\s*true/);
@@ -78,15 +89,14 @@ assert.equal(intakePatientHasNotes("preview-only", "Spoke with the attorney."), 
 const page = readFileSync(new URL("../../src/app/(portal)/patients/page.tsx", import.meta.url), "utf8");
 assert.match(page, /NewPatientIntakeSection/);
 assert.match(page, /listedPatients/);
-assert.match(page, /isInNewPatientIntake\(patient, initialExamIndex\)/);
+assert.match(page, /isInNewPatientIntake\(patient, intakeVisitIndex\)/);
 const dashboard = readFileSync(new URL("../../src/app/(portal)/dashboard/page.tsx", import.meta.url), "utf8");
-assert.match(dashboard, /isInNewPatientIntake\(patient, initialExamIndex\)/);
+assert.match(dashboard, /isInNewPatientIntake\(patient, intakeVisitIndex\)/);
 const model = readFileSync(new URL("../../src/lib/goat-page-model.ts", import.meta.url), "utf8");
 assert.match(model, /isInNewPatientIntake\(p, intakeIndex\)/);
 assert.doesNotMatch(page, /deletePatientRecord/);
 const section = readFileSync(new URL("../../src/components/new-patient-intake-section.tsx", import.meta.url), "utf8");
-assert.match(section, /Self counts/);
-assert.match(section, /were never seen/);
+assert.doesNotMatch(section, /Self counts/, "the explainer subtitle is gone");
 assert.match(section, />\s*Delete\s*</);
 assert.match(section, /Delete this patient\? This can't be undone\./);
 assert.match(section, /<p className="text-sm text-\[var\(--text-muted\)\]">\s*<SmsSendMenu/);
