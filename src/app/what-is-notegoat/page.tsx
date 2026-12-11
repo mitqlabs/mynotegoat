@@ -9,7 +9,13 @@ export const metadata: Metadata = {
     "NoteGoat brings patients, SOAP notes, scheduling, Case Flow, billing, reports and the G.O.A.T. assistant together for chiropractic and personal-injury offices.",
 };
 
-type Feature = { title: string; body: string };
+/**
+ * Apple device a feature needs. Texting goes out through Apple's Shortcuts on
+ * the office iPhone (or a Mac as a backup sender), so texting features need one.
+ */
+type AppleDevice = "iPhone" | "iMac" | "iPhone/iMac";
+
+type Feature = { title: string; body: string; device?: AppleDevice };
 
 const FEATURES: Feature[] = [
   {
@@ -31,6 +37,7 @@ const FEATURES: Feature[] = [
   {
     title: "Text Reminders",
     body: "Write your own text messages and attach them to automatic appointment reminders, birthday texts, or one text to many patients.",
+    device: "iPhone/iMac",
   },
   {
     title: "Case Flow",
@@ -86,6 +93,7 @@ const GOAT_POWERS: Feature[] = [
   {
     title: "Book and Text in Plain Words",
     body: "Tell G.O.A.T. to book a visit, add a new patient, add a to-do or set up a text, and it shows one confirm card with exactly what will be saved.",
+    device: "iPhone/iMac",
   },
 ];
 
@@ -141,7 +149,20 @@ function SectionHeading({ id, eyebrow, title, lead }: { id: string; eyebrow: str
   );
 }
 
-function FeatureCard({ title, body, dark = false }: Feature & { dark?: boolean }) {
+/** The ONE device tag used on every feature card that needs an Apple device. */
+function DeviceTag({ device, dark = false }: { device: AppleDevice; dark?: boolean }) {
+  return (
+    <span
+      className={`mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+        dark ? "bg-white/10 text-[#cfe3f1]" : "bg-[var(--bg-soft)] text-[var(--brand-primary)]"
+      }`}
+    >
+      (Compatible With {device})
+    </span>
+  );
+}
+
+function FeatureCard({ title, body, device, dark = false }: Feature & { dark?: boolean }) {
   return (
     <div
       className={
@@ -151,6 +172,11 @@ function FeatureCard({ title, body, dark = false }: Feature & { dark?: boolean }
       }
     >
       <h3 className={`text-lg font-semibold ${dark ? "text-white" : "text-[var(--text-main)]"}`}>{title}</h3>
+      {device ? (
+        <div>
+          <DeviceTag device={device} dark={dark} />
+        </div>
+      ) : null}
       <p className={`mt-2 text-[15px] leading-relaxed ${dark ? "text-[#cfe3f1]" : "text-[var(--text-muted)]"}`}>{body}</p>
     </div>
   );
