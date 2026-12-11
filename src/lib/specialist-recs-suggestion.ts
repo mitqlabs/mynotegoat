@@ -8,7 +8,7 @@
  * The text is the same plain text as G.O.A.T.'s Copy button, so the box and the
  * G.O.A.T. card match. Pure, no I/O, no AI call.
  */
-import { classifyDoc, fileFromDoctor, isImagingReport, pmProviders, recommendationsFromFiles, unreadFilesFromDoctors, type GoatFile, type GoatPerson } from "@/lib/goat-docs";
+import { classifyDoc, fileFromDoctor, isImagingFileName, isImagingReport, isPmPerson, pmProviders, recommendationsFromFiles, unreadFilesFromDoctors, type GoatFile, type GoatPerson } from "@/lib/goat-docs";
 import { parseRegionQuery } from "@/lib/goat-regions";
 import { groupsInQuestion, type GoatTermGroup } from "@/lib/goat-terms";
 import type { RecBlock, RecFormatOptions } from "@/lib/goat-recs";
@@ -22,15 +22,14 @@ export type SpecialistRecsSuggestion =
       file: { id: string; name: string; date: string; dateLabel: "dated" | "uploaded" };
       /** Who G.O.A.T. matched the report to (the specialist), if named. */
       who: string[];
+      /** Picked because the file NAME says "PM REPORT"; the doctor's name isn't in the file. */
+      nameOnly?: boolean;
     }
-  | { status: "no-report"; message: string }
-  | { status: "no-recs"; message: string; file?: { name: string } };
+  | { status: "no-report"; message: string; /** Files in Patient Files not read yet (or being read). */ unread?: number }
+  | { status: "no-recs"; message: string; file?: { name: string }; unread?: number };
 
 const nameKey = (n: string) =>
   (n ?? "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z]+/g, " ").replace(/\b(dr|md|do|dc|np|pa|phd)\b/g, " ").replace(/\s+/g, " ").trim();
-
-/** The file name itself says MRI / X-ray / CT (the same name check that decides which scans are read first). */
-const IMAGING_FILE_NAME = /mri|x[\s_-]?rays?|\bxr\b|radiograph|\bct\b|cat[\s_-]?scan/i;
 
 /**
  * The report is a doctor's report, not an MRI / X-ray / CT (those have their own
@@ -39,8 +38,8 @@ const IMAGING_FILE_NAME = /mri|x[\s_-]?rays?|\bxr\b|radiograph|\bct\b|cat[\s_-]?
  * alone doesn't make it an imaging report: only an imaging file name, or imaging
  * content when the file isn't from this specialist, does.
  */
-const isDoctorReport = (f: GoatFile, specialist: string) =>
-  classifyDoc(f) !== "referral" && !IMAGING_FILE_NAME.test(f.name) && (!isImagingReport(f, []) || (specialist ? fileFromDoctor(f, specialist) : false));
+const isDoctorReport = (f: GoatFile, specialist: string, pm: boolean) =>
+  classifyDoc(f) !== "referral" && !isImagingFileName(f.name) && (!isImagingReport(f, []) || (specialist ? fileFromDoctor(f, specialist, pm) : false));
 
 export function specialistRecsSuggestion(input: {
   files: GoatFile[] | null | undefined;
@@ -52,15 +51,18 @@ export function specialistRecsSuggestion(input: {
 }): SpecialistRecsSuggestion {
   const specialist = (input.specialist ?? "").trim();
   const all = input.files ?? [];
-  const files = all.filter((f) => isDoctorReport(f, specialist));
-  const unread = all.filter((f) => f.status === "unread" || f.status === "needsOcr" || f.status === "reading").length;
-  const unreadBit = unread ? ` ${unread} file${unread === 1 ? " isn't" : "s aren't"} read yet.` : "";
-
   // The specialist is a known person even when they aren't in Contacts yet.
   const people: GoatPerson[] = [...(input.people ?? [])];
   if (specialist && !people.some((p) => nameKey(p.name) === nameKey(specialist))) {
     people.push({ name: specialist, specialty: "", referred: true });
   }
+  const person = specialist ? people.find((p) => nameKey(p.name) === nameKey(specialist)) : undefined;
+  // A file named "PM REPORT" counts as theirs when they are a pain-management doctor
+  // (saved as PM, or a referred specialist with no specialty saved).
+  const pm = person ? isPmPerson(person) : true;
+  const files = all.filter((f) => isDoctorReport(f, specialist, pm));
+  const unread = all.filter((f) => f.status === "unread" || f.status === "needsOcr" || f.status === "reading").length;
+  const unreadBit = unread ? ` ${unread} file${unread === 1 ? " isn't" : "s aren't"} read yet.` : "";
   const groups = input.termGroups ?? [];
   const question = specialist ? `recommendations from ${specialist}` : "PM recommendations";
   const asked = groupsInQuestion(question, groups);
@@ -75,18 +77,19 @@ export function specialistRecsSuggestion(input: {
       blocks: rec.blocks,
       file: { id: rec.file.id, name: rec.file.name, date: rec.file.date, dateLabel: rec.file.dateLabel },
       who: rec.who,
+      ...(rec.nameOnly ? { nameOnly: true } : {}),
     };
   }
   const who = specialist || "the PM";
   // The reader's own note says it checked this doctor's report(s) but found no recommendation sentences.
   if (rec?.notes.some((n) => /no recommendation sentences/i.test(n))) {
-    return { status: "no-recs", message: `No recommendations found in ${who}'s report.${unreadBit}` };
+    return { status: "no-recs", message: `No recommendations found in ${who}'s report.${unreadBit}`, unread };
   }
-  const unreadTheirs = unreadFilesFromDoctors(all, specialist ? [{ name: specialist }] : pmProviders(people));
+  const unreadTheirs = unreadFilesFromDoctors(all, person ? [person] : pmProviders(people));
   if (unreadTheirs.length) {
-    return { status: "no-report", message: `${unreadTheirs[0].name} looks like ${who}'s report but isn't read yet. Use Read files, then check again.` };
+    return { status: "no-report", message: `${unreadTheirs[0].name} looks like ${who}'s report but isn't read yet. Use Read files, then check again.`, unread };
   }
-  return { status: "no-report", message: `No PM report found for ${who} in Patient Files.${unreadBit}` };
+  return { status: "no-report", message: `No PM report found for ${who} in Patient Files.${unreadBit}`, unread };
 }
 
 /** Put the suggestion in the Recommendations box: fill it when empty, add it below when there's already text. */
