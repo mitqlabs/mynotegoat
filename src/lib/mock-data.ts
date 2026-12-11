@@ -461,6 +461,16 @@ function loadPatientsFromStorage(): PatientRecord[] | null {
   }
 }
 
+/**
+ * Another browser tab wrote the patients cache. Re-read it into this tab's
+ * in-memory list (no cloud write) so open pages show the other tab's save.
+ */
+export function reloadPatientsFromOtherTab(): void {
+  const stored = loadPatientsFromStorage();
+  if (stored === null) return;
+  patients.splice(0, patients.length, ...stored);
+}
+
 function loadPatients(): PatientRecord[] {
   const stored = loadPatientsFromStorage();
   if (stored !== null) {
