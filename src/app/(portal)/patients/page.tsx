@@ -65,6 +65,7 @@ import {
 } from "@/lib/compliance";
 import { createPatientRecord, patients, PATIENTS_STORAGE_KEY, updatePatientRecordById, type PatientMatrixField, type PatientRecord } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
+import { newPatientLandingHref } from "@/lib/new-patient-landing";
 import { PatientFolderListPage } from "@/components/patient-folder-live";
 import { useLocationView } from "@/hooks/use-location-view";
 import { locationLabel } from "@/lib/office-settings";
@@ -1023,8 +1024,10 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
 
     setShowNewPatientModal(false);
     setNewPatientMessage("");
-    // ?addContact=1 asks the case file to offer "Add to Contacts?" once.
-    router.push(`/patients/${createdPatient.id}?addContact=1`);
+    // ?addContact=1 asks the page to offer "Add to Contacts?" once. With
+    // patient folders on, Create Patient opens the Patient Profile; with
+    // folders off, the case page as before.
+    router.push(newPatientLandingHref(createdPatient.id, patients, patientFoldersEnabled()));
   };
 
   const newPatientCaseNumberPreview = useMemo(

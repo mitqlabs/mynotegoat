@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
 import { reviewCasePopup, scheduleCaseLabel, type CasePopupConflict } from "@/lib/new-patient-intake";
@@ -24,7 +24,7 @@ import { formatEntryDate, CASE_NOTE_ENTRIES_KEY, addEntry, entriesForPatient, lo
 import { logActivity } from "@/lib/activity-log";
 import { getCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
 import { caseNumberOf } from "@/lib/follow-up-queue";
-import { PATIENTS_STORAGE_KEY, createPatientRecord, patients, updatePatientRecordById, type PatientRecord } from "@/lib/mock-data";
+import { PATIENTS_STORAGE_KEY, createPatientRecord, patients, reloadPatientsFromOtherTab, updatePatientRecordById, type PatientRecord } from "@/lib/mock-data";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { usePlanTier } from "@/lib/plan-context";
@@ -49,6 +49,9 @@ import {
   type FolderGeneralNote,
 } from "@/lib/patient-folder-store";
 import { saveFolderPerson, savePatientPhoto } from "@/lib/patient-folder-runtime";
+import { downloadVCard } from "@/lib/vcard";
+import { ScrollLock } from "@/components/scroll-lock";
+import { splitFullName as splitName } from "@/lib/patient-folders";
 import {
   PatientFolderListView,
   PatientFolderPageView,
@@ -129,7 +132,17 @@ function useFolderTick(): number {
     const stopEarlier = onLocalChange(STORAGE_KEY_CASE_NOTES, bump);
     const stopPackages = onLocalChange(STORAGE_KEY_PATIENT_PACKAGES, bump);
     const stopCash = onLocalChange("casemate.cash-payments.v1", bump);
+    // Another browser tab saved this patient's cases: re-read so the Cases
+    // list shows the real Case # / attorney without a reload.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === PATIENTS_STORAGE_KEY) {
+        reloadPatientsFromOtherTab();
+        bump();
+      }
+    };
+    window.addEventListener("storage", onStorage);
     return () => {
+      window.removeEventListener("storage", onStorage);
       stopCloud();
       stopPatients();
       stopNotes();
@@ -268,6 +281,18 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   const { scheduleAppointments, addAppointments } = useScheduleAppointments();
   const { scheduleSettings } = useScheduleSettings();
   const { appointmentTypes } = useScheduleAppointmentTypes();
+  // ?addContact=1 (Create Patient lands here). Offer "Add to Contacts?" once,
+  // then drop the flag so a refresh won't re-ask. Same prompt as the case page.
+  const [showAddContactPrompt, setShowAddContactPrompt] = useState(
+    () => typeof window !== "undefined" && new URL(window.location.href).searchParams.get("addContact") === "1",
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("addContact") !== "1") return;
+    url.searchParams.delete("addContact");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, []);
   const [addingCase, setAddingCase] = useState(false);
   const [caseMessage, setCaseMessage] = useState("");
   const [caseConflict, setCaseConflict] = useState<CasePopupConflict | null>(null);
@@ -312,6 +337,49 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   if (!folder) {
     return <p className="p-6 text-sm">That patient folder is not in this office.</p>;
   }
+  const contactPrompt = showAddContactPrompt ? (
+    <div className="fixed inset-0 z-50 bg-black/45 p-4" data-testid="profile-add-contact-prompt">
+      <ScrollLock />
+      <div className="relative h-full w-full">
+        <div
+          className="panel-card p-4"
+          style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: "min(560px, calc(100% - 32px))" } as CSSProperties}
+        >
+          <h3 className="text-xl font-semibold">Add to Contacts?</h3>
+          <p className="mt-2 text-sm text-[var(--text-muted)]">
+            Save {[splitName(folder.name).firstName, splitName(folder.name).lastName].filter(Boolean).join(" ") || "this patient"} to your phone or Mac contacts.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              className="rounded-lg border border-[var(--line-soft)] bg-white px-2.5 py-1 text-xs font-semibold transition-all active:scale-[0.97] active:shadow-inner"
+              onClick={() => setShowAddContactPrompt(false)}
+              type="button"
+            >
+              Not now
+            </button>
+            <button
+              className="rounded-lg bg-[var(--brand-primary)] px-2.5 py-1 text-xs font-semibold text-white transition-all active:scale-[0.97] active:brightness-90"
+              onClick={() => {
+                setShowAddContactPrompt(false);
+                const parts = splitName(folder.name);
+                downloadVCard({
+                  firstName: parts.firstName,
+                  lastName: parts.lastName,
+                  phone: folder.phone,
+                  email: folder.email,
+                  dob: folder.dob,
+                  address: folder.address,
+                });
+              }}
+              type="button"
+            >
+              Yes
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : null;
   const names = splitFullName(folder.name);
   const attorneyName = folder.cases.find((row) => row.attorney && row.attorney !== "—" && row.attorney.toLowerCase() !== "self")?.attorney ?? "";
   const attorneys: CaseAttorneyOption[] = [];
@@ -326,6 +394,7 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   const matched = attorneys.find((contact) => contact.name.trim().toLowerCase() === attorneyName.trim().toLowerCase());
   return (
     <>
+      {contactPrompt}
     <PatientFolderPageView
         folder={folder}
         onAddNote={(draft) => {
