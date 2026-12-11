@@ -1,9 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { appConfirm } from "@/components/app-dialog";
 import { SmsSendMenu } from "@/components/sms-send-menu";
 import { deleteIntakePatient, intakeDeleteBlock } from "@/lib/intake-delete";
+import {
+  intakeScheduledLabel,
+  type NewPatientIntakeIndex,
+  type NewPatientIntakeVisit,
+} from "@/lib/patient-list-intake";
 import type { PatientRecord } from "@/lib/mock-data";
 
 /** "Last, First" (or a plain full name) into the same parts the Patient List phone uses. */
@@ -48,13 +54,50 @@ export function IntakeDeleteButton({ patientId }: { patientId: string }) {
   );
 }
 
-/** Patients with no case info, shown above the Patient List. */
+type IntakeRow = Pick<PatientRecord, "id" | "fullName" | "phone"> &
+  Partial<Pick<PatientRecord, "attorney" | "dateOfLoss" | "matrix">>;
+
+/**
+ * True when a case is already attached to this chart. A case has a date: the
+ * date of injury (which makes the Case #) or the Initial Exam date. The
+ * attorney alone does not count, because a blank attorney is stored as "Self".
+ * Those rows show Open Case instead of + Case.
+ */
+export function intakePatientHasCase(patient: Omit<IntakeRow, "id" | "fullName" | "phone">): boolean {
+  return Boolean((patient.dateOfLoss ?? "").trim() || (patient.matrix?.initialExam ?? "").trim());
+}
+
+/**
+ * The + Case / Open Case button on a New Patient Intake row. No case yet:
+ * + Case opens the case popup. Case already attached: Open Case opens the
+ * patient's case file, the same page the Patient List name link opens.
+ */
+export function IntakeCaseButton({ patient, onAddCase }: { patient: IntakeRow; onAddCase?: (patientId: string) => void }) {
+  if (intakePatientHasCase(patient)) {
+    return (
+      <ButtonLink data-testid="intake-open-case" href={`/patients/${patient.id}`} size="sm" variant="secondary">
+        Open Case
+      </ButtonLink>
+    );
+  }
+  if (!onAddCase) return null;
+  return (
+    <Button data-testid="intake-add-case" onClick={() => onAddCase(patient.id)} size="sm" variant="secondary">
+      + Case
+    </Button>
+  );
+}
+
+/** New patients not seen yet, shown above the Patient List. */
 export function NewPatientIntakeSection({
   patients,
   onAddCase,
+  schedule,
 }: {
-  patients: Pick<PatientRecord, "id" | "fullName" | "phone">[];
+  patients: IntakeRow[];
   onAddCase?: (patientId: string) => void;
+  /** The full schedule (or its intake index), to show each row's New Patient visit date and time. */
+  schedule?: NewPatientIntakeVisit[] | NewPatientIntakeIndex;
 }) {
   if (patients.length === 0) return null;
   return (
@@ -63,9 +106,6 @@ export function NewPatientIntakeSection({
         <h3 className="text-base font-semibold">New Patient Intake</h3>
         <span className="text-sm text-[var(--text-muted)]">{patients.length} still new</span>
       </div>
-      <p className="mt-1 text-sm text-[var(--text-muted)]">
-        They stay here until two things are done: an attorney is set (Self counts), and an Initial Exam date or a booked New Patient visit exists. An attorney with no exam means they were never seen, so they stay here. Delete permanently removes a chart that has no notes and no appointments.
-      </p>
       <ul className="mt-3 divide-y divide-[var(--line-soft)]">
         {patients.map((patient) => (
           <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={patient.id}>
@@ -88,11 +128,15 @@ export function NewPatientIntakeSection({
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
-              {onAddCase && (
-                <button className="btn btn-secondary btn-sm" data-testid="intake-add-case" onClick={() => onAddCase(patient.id)} type="button">
-                  + Case
-                </button>
+              {schedule && (
+                <span
+                  className="min-w-[10.5rem] text-right text-sm tabular-nums text-[var(--text-main)]"
+                  data-testid="intake-scheduled"
+                >
+                  {intakeScheduledLabel(patient, schedule)}
+                </span>
               )}
+              <IntakeCaseButton onAddCase={onAddCase} patient={patient} />
               <IntakeDeleteButton patientId={patient.id} />
             </span>
           </li>

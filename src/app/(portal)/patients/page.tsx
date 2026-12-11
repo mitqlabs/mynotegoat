@@ -13,7 +13,7 @@ import { formatCashAmount } from "@/lib/cash-payments";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
 import { isSelfRepresentedAttorney, SELF_ATTORNEY_VALUE } from "@/lib/attorney-picker";
 import { isoToUsDate } from "@/components/us-date-input";
-import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { buildNewPatientIntakeIndex, isInNewPatientIntake } from "@/lib/patient-list-intake";
 import { findDuplicateCases } from "@/lib/patient-duplicate";
 import { DuplicateCaseWarning } from "@/components/duplicate-case-warning";
 import { ReturningPatientBanner } from "@/components/returning-patient-banner";
@@ -627,6 +627,8 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   const dischargeIndex = useMemo(() => buildDischargeIndex(scheduleAppointments), [scheduleAppointments]);
   // Initial Exam dates as the patient page's Initial Exam box shows them.
   const initialExamIndex = useMemo(() => buildInitialExamIndex(scheduleAppointments), [scheduleAppointments]);
+  // New Patient Intake needs every visit (any checked-in visit means seen).
+  const intakeVisitIndex = useMemo(() => buildNewPatientIntakeIndex(scheduleAppointments), [scheduleAppointments]);
   const { contacts, addContact } = useContactDirectory();
   const { dashboardWorkspaceSettings } = useDashboardWorkspaceSettings();
   const { recordsByPatientId: followUpOverridesByPatientId } = usePatientFollowUpOverrides();
@@ -1351,12 +1353,12 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   }, [attorney, searchDraft, status, complianceEnabled, complianceFilter, complianceOf, complianceOptions, reviewFilter, reviewOf, year, fromMon, toMon, sortColumn, sortAsc, section, mode, multiLocation, selectedLocationId, locations, initialExamIndex, officeOverrides, listVersion, visitsByPatientId]);
 
   const intakePatients = useMemo(
-    () => filteredPatients.filter((patient) => isInNewPatientIntake(patient, initialExamIndex)),
-    [filteredPatients, initialExamIndex],
+    () => filteredPatients.filter((patient) => isInNewPatientIntake(patient, intakeVisitIndex)),
+    [filteredPatients, intakeVisitIndex],
   );
   const listedPatients = useMemo(
-    () => filteredPatients.filter((patient) => !isInNewPatientIntake(patient, initialExamIndex)),
-    [filteredPatients, initialExamIndex],
+    () => filteredPatients.filter((patient) => !isInNewPatientIntake(patient, intakeVisitIndex)),
+    [filteredPatients, intakeVisitIndex],
   );
   const caseAttorneyOptions = useMemo<CaseAttorneyOption[]>(
     () =>
@@ -2588,7 +2590,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         </div>
       </section>
 
-      <NewPatientIntakeSection onAddCase={(patientId) => openCasePopup({ source: "intake", patientId })} patients={intakePatients} />
+      <NewPatientIntakeSection onAddCase={(patientId) => openCasePopup({ source: "intake", patientId })} patients={intakePatients} schedule={intakeVisitIndex} />
 
       {activeView === "list" && mode === "cases" && section === "cash" && (
         <section className="panel-card overflow-hidden" data-testid="case-list-non-pi-table">
