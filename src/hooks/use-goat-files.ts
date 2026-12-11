@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { loadFileManagerState } from "@/lib/file-manager";
 import { getSignedUrl } from "@/lib/file-storage";
 import { onLocalChange } from "@/lib/local-sync";
-import type { GoatFile } from "@/lib/goat-docs";
+import { isImagingFileName, type GoatFile } from "@/lib/goat-docs";
 import {
   cancelGoatReading,
   goatFileFor,
@@ -20,7 +20,6 @@ import {
 
 const FILES_KEY = "casemate.files.v1";
 /** File names that look like an imaging report (read with OCR automatically). */
-const IMAGING_REPORT_NAME = /mri|x[\s_-]?rays?|\bxr\b|radiograph|\bct\b|cat[\s_-]?scan/i;
 const NOT_A_REPORT_NAME = /refer|order|request|\brx\b/i;
 
 export interface GoatFilesController {
@@ -78,7 +77,7 @@ export function useGoatFiles(patientId: string | undefined, enabled: boolean): G
           if (!alive) return;
           // Imaging reports (MRI / X-ray / CT) are read in full right away, scans included,
           // so G.O.A.T. never answers "MRI results" without them. Other scans wait for Read Files.
-          const imaging = list.filter((f) => IMAGING_REPORT_NAME.test(f.name) && !NOT_A_REPORT_NAME.test(f.name));
+          const imaging = list.filter((f) => isImagingFileName(f.name) && !NOT_A_REPORT_NAME.test(f.name));
           readGoatFiles(list.filter((f) => !imaging.includes(f)), { ocr: false });
           if (imaging.length) readGoatFiles(imaging, { ocr: true });
         },
@@ -93,12 +92,12 @@ export function useGoatFiles(patientId: string | undefined, enabled: boolean): G
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, pathsKey]);
 
-  const readingName = reader.running ? reader.current?.fileName : undefined;
+  const readingPath = reader.running ? reader.current?.path : undefined;
   // Stable between progress ticks so G.O.A.T. only re-answers when text changes.
   const files = useMemo(
     () => records.map((r) => goatFileFor(r.file, r.folder)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [records, textVersion, readingName],
+    [records, textVersion, readingPath],
   );
   // Facts per file: loaded from / saved to this browser's IndexedDB (re-extracted when a file changes).
   useEffect(() => {

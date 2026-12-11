@@ -3,6 +3,7 @@
 import type { CaseStatusConfig } from "@/lib/case-statuses";
 import type { PatientRecord } from "@/lib/mock-data";
 import { caseNumberOf, toUsDateCanonical } from "@/lib/follow-up-queue";
+import { notifyChange } from "@/lib/local-sync";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -121,6 +122,9 @@ export function loadFileManagerState(): FileManagerState {
 export function saveFileManagerState(state: FileManagerState) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  // Tell the other readers of the file list on this page (G.O.A.T.'s file reader, folders, photo cropper)
+  // right away: a rename, move or delete shows up in G.O.A.T. at once, with the new name.
+  notifyChange(STORAGE_KEY);
   void syncFileManagerStateToCloud(state);
 }
 

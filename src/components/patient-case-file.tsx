@@ -9190,6 +9190,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     current ? { ...current, recommendations: applyRecsSuggestion(current.recommendations, specialistGoatSuggestion.status === "found" ? specialistGoatSuggestion.text : "") } : current,
                   )
                 }
+                onReadFiles={goatFiles.readAll}
+                reading={goatFiles.reader.running}
                 suggestion={specialistGoatSuggestion}
                 suggestionText={specialistGoatSuggestion.status === "found" ? specialistGoatSuggestion.text : ""}
               />

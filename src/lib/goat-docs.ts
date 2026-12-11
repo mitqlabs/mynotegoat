@@ -308,12 +308,45 @@ function nameForMatch(fileName: string): string {
  * text (letterhead, "Provider:" line) names them. Works for files not read yet
  * (name only).
  */
-export function fileFromDoctor(file: Pick<GoatFile, "name" | "pages">, doctor: string): boolean {
+export function fileFromDoctor(file: Pick<GoatFile, "name" | "pages">, doctor: string, pm = false): boolean {
   const m = doctorMatcher(doctor);
   if (!m.terms.length) return false;
   if (m.test(nameForMatch(file.name))) return true;
   const text = (file.pages ?? []).join("\n");
-  return text.length > 0 && m.test(text);
+  if (text.length > 0 && m.test(text)) return true;
+  // A file the office named "PM REPORT" is the pain-management doctor's report even when
+  // the doctor's name can't be confirmed in it (a scan read with OCR, a letterhead without a name).
+  return pm && isPmReportName(file.name);
+}
+
+/**
+ * The file NAME says it is a pain-management report: "020526GUAN Gumrikyan, Ani - PM REPORT.pdf",
+ * "Pain Management Consult", "PM_Follow_Up". Needs both a PM word and a report word, and never
+ * a referral / order, an imaging study, or the office's own discharge / narrative.
+ */
+const PM_WORD_NAME = /(?<![a-z0-9])(?:pm|pain[\s-]*(?:management|mgmt|medicine)|interventional(?:[\s-]+pain)?)(?![a-z])/i;
+const PM_REPORT_WORD_NAME = /report|consult\w*|eval\w*|progress|follow[\s-]?up|visit|procedure|findings|recommend\w*|\bplan\b/i;
+export function isPmReportName(fileName: string): boolean {
+  const name = nameForMatch(fileName);
+  return (
+    PM_WORD_NAME.test(name) &&
+    PM_REPORT_WORD_NAME.test(name) &&
+    !REFERRAL_NAME.test(name) &&
+    !OFFICE_DOC_NAME.test(name) &&
+    !isImagingFileName(name)
+  );
+}
+
+/**
+ * The file NAME says MRI / X-ray / CT. Whole words only: a patient's surname
+ * ("Gu-mri-kyan", "Pa-ct-on") must not make every one of their files an "MRI". Also
+ * "LumbarMRI" and "MRIReport", where capitals mark the word.
+ */
+const IMAGING_NAME_WORD = /(?<![a-z])(?:mri|x[\s-]?rays?|xr|radiographs?|ct|cat[\s-]?scan)(?![a-z])/i;
+const IMAGING_NAME_CAPS = /[a-z]MRI(?![A-Za-z])|(?<![A-Za-z])MRI(?=[A-Z][a-z])/;
+export function isImagingFileName(fileName: string): boolean {
+  const name = nameForMatch(fileName).replace(/[_]+/g, " ");
+  return IMAGING_NAME_WORD.test(name) || IMAGING_NAME_CAPS.test(name);
 }
 
 const isPending = (f: Pick<GoatFile, "status">) => f.status === "unread" || f.status === "needsOcr" || f.status === "reading";
@@ -322,10 +355,13 @@ const isPending = (f: Pick<GoatFile, "status">) => f.status === "unread" || f.st
  * Files not read yet whose NAME is this doctor / provider's (e.g. a scanned
  * "Dr. Haroutunian Report"). Their text can't be quoted, but the file is there.
  */
-export function unreadFilesFromDoctors(files: GoatFile[] | null | undefined, doctors: Array<Pick<GoatPerson, "name">>): GoatFile[] {
+export function unreadFilesFromDoctors(files: GoatFile[] | null | undefined, doctors: Array<Pick<GoatPerson, "name"> & Partial<Pick<GoatPerson, "specialty" | "referred">>>): GoatFile[] {
   if (!doctors.length) return [];
   return (files ?? []).filter(
-    (f) => isPending(f) && !REFERRAL_NAME.test(f.name) && doctors.some((d) => doctorMatcher(d.name).terms.length > 0 && doctorMatcher(d.name).test(nameForMatch(f.name))),
+    (f) =>
+      isPending(f) &&
+      !REFERRAL_NAME.test(f.name) &&
+      doctors.some((d) => (doctorMatcher(d.name).terms.length > 0 && doctorMatcher(d.name).test(nameForMatch(f.name))) || (isPmPerson(d) && isPmReportName(f.name))),
   );
 }
 
@@ -345,18 +381,20 @@ const OFFICE_DOC_NAME = /discharge|narrative|personal[\s_-]*injury|\bPI\b|initia
  * in the text ("referred to Dr. …"); 3 = only mentioned, and it's the office's own
  * discharge / narrative / PI document. Never matched → null.
  */
-export function doctorFileRank(file: Pick<GoatFile, "name" | "pages">, doctor: string): 0 | 1 | 2 | 3 | null {
+export function doctorFileRank(file: Pick<GoatFile, "name" | "pages">, doctor: string, pm = false): 0 | 1 | 2 | 3 | null {
   const m = doctorMatcher(doctor);
   if (!m.terms.length) return null;
+  // The name says "PM REPORT" and this is a pain-management doctor: their report, even unconfirmed (rank 1).
+  const pmNamed = pm && isPmReportName(file.name);
   if (m.test(nameForMatch(file.name))) return 0;
   const text = (file.pages ?? []).join("\n");
-  if (!text || !m.test(text)) return null;
+  if (!text || !m.test(text)) return pmNamed ? 1 : null;
   const top = text.slice(0, 600);
   const tail = text.slice(-700);
   const signed = /(?:signed by|sincerely|dictated by|electronically signed|provider|physician|examined by|prepared by)[^\n]{0,120}/gi;
   const near = (t: string) => [...t.matchAll(signed)].some((x) => m.test(x[0]));
   if (m.test(top) || near(tail) || near(text)) return OFFICE_DOC_NAME.test(file.name) ? 3 : 1;
-  return OFFICE_DOC_NAME.test(file.name) ? 3 : 2;
+  return pmNamed ? 1 : OFFICE_DOC_NAME.test(file.name) ? 3 : 2;
 }
 
 const PM_SPECIALTY_RE = /\b(pain|pm|interventional|anesthesi\w*|physiatr\w*)\b/i;
@@ -366,14 +404,18 @@ const PM_SPECIALTY_RE = /\b(pain|pm|interventional|anesthesi\w*|physiatr\w*)\b/i
  * the specialist on the case's specialist (PM) referral, plus every
  * pain-management specialist or contact the office has saved.
  */
+/** A pain-management specialist (by saved specialty), or the patient's referred specialist with no specialty saved. */
+export function isPmPerson(p: Partial<Pick<GoatPerson, "specialty" | "referred">>): boolean {
+  return PM_SPECIALTY_RE.test(p.specialty ?? "") || Boolean(p.referred && !(p.specialty ?? "").trim());
+}
+
 export function pmProviders(people: GoatPerson[] | null | undefined): GoatPerson[] {
   const list = people ?? [];
   const out: GoatPerson[] = [];
   const seen = new Set<string>();
   for (const p of list) {
     if (!p.name?.trim()) continue;
-    const pm = PM_SPECIALTY_RE.test(p.specialty ?? "") || (p.referred && !(p.specialty ?? "").trim());
-    if (!pm) continue;
+    if (!isPmPerson(p)) continue;
     const key = providerNameCore(p.name).toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -599,13 +641,13 @@ function splitInlineLabel(line: string): string[] {
  * dated or uploaded on/after `afterUs` (MM/DD/YYYY). Matches the doctor's full
  * name or surname in the file name or text.
  */
-export function reportFromDoctor(files: GoatFile[], doctor: string, afterUs = ""): { fileId: string; name: string; date: string; dateLabel: "dated" | "uploaded" } | null {
+export function reportFromDoctor(files: GoatFile[], doctor: string, afterUs = "", pm = false): { fileId: string; name: string; date: string; dateLabel: "dated" | "uploaded" } | null {
   if (!doctorMatcher(doctor).terms.length) return null;
   const after = afterUs ? stamp(afterUs) : 0;
   let best: { fileId: string; name: string; date: string; dateLabel: "dated" | "uploaded"; ts: number } | null = null;
   for (const f of files) {
     if (f.status !== "read" || !f.pages) continue;
-    if (!fileFromDoctor(f, doctor)) continue;
+    if (!fileFromDoctor(f, doctor, pm)) continue;
     if (classifyDoc(f) === "referral") continue;
     const { date, label } = docDate(f);
     const ts = stamp(date);
@@ -991,7 +1033,7 @@ export function answerFromFiles(files: GoatFile[], q: FilesQuery): GoatFilesResu
 
   for (const f of readFiles) {
     const text = (f.pages ?? []).join("\n");
-    const whoNames = whoMatchers.filter(({ person }) => fileFromDoctor(f, person.name)).map(({ person }) => person.name);
+    const whoNames = whoMatchers.filter(({ person }) => fileFromDoctor(f, person.name, isPmPerson(person))).map(({ person }) => person.name);
     const whoScore = whoNames.length ? 2 : hasWho && specialtyMatcher.terms.length && (specialtyMatcher.test(text) || specialtyMatcher.test(f.name)) ? 1 : 0;
     const docType = classifyDoc(f);
     const units = docUnits(f);
@@ -1260,7 +1302,7 @@ export function romFromFiles(files: GoatFile[], q: FilesQuery): GoatRomAnswer | 
   let theirFiles = 0;
   for (const f of readFiles) {
     const text = (f.pages ?? []).join("\n");
-    const names = whoMatchers.filter(({ person }) => fileFromDoctor(f, person.name)).map(({ person }) => person.name);
+    const names = whoMatchers.filter(({ person }) => fileFromDoctor(f, person.name, isPmPerson(person))).map(({ person }) => person.name);
     const bySpecialty = !names.length && !who.people.length && specialtyMatcher.terms.length > 0 && (specialtyMatcher.test(text) || specialtyMatcher.test(f.name));
     if (hasWho && !names.length && !bySpecialty) continue;
     theirFiles += 1;
@@ -1336,6 +1378,8 @@ export interface GoatRecsAnswer {
   blocks: RecBlock[];
   /** Plain text in the same shape, for Copy (and the Specialist box). */
   text: string;
+  /** The file was picked because its NAME says it is a PM report; the doctor's name isn't in the file. */
+  nameOnly?: boolean;
   notes: string[];
   /** Sentences the items came from (for highlighting). */
   quotes: string[];
@@ -1354,24 +1398,26 @@ export function recommendationsFromFiles(files: GoatFile[], q: FilesQuery, opts:
   const whoLabel = whoLabelOf(who);
   const notes: string[] = [];
   const pending = files.filter((f) => f.status === "unread" || f.status === "needsOcr" || f.status === "reading").length;
-  type Found = { file: GoatFile; names: string[]; recs: Recommendations; ts: number; date: string; label: "dated" | "uploaded"; docType: GoatDocType };
+  type Found = { file: GoatFile; names: string[]; recs: Recommendations; ts: number; date: string; label: "dated" | "uploaded"; docType: GoatDocType; nameOnly: boolean };
   const found: Found[] = [];
   let theirFiles = 0;
   const checked: GoatFile[] = [];
   // Whose file is it? A file with the doctor's name in its name (or on its letterhead / signature)
   // beats one that only mentions them ("referred to Dr. …" in the office's own discharge).
-  type Cand = { f: GoatFile; names: string[]; rank: number; text: string; docType: GoatDocType };
+  type Cand = { f: GoatFile; names: string[]; rank: number; text: string; docType: GoatDocType; nameOnly: boolean };
   const cands: Cand[] = [];
   for (const f of files.filter((x) => x.status === "read" && x.pages)) {
     const text = (f.pages ?? []).join("\n");
-    const ranked = whoMatchers.map(({ person }) => ({ person, rank: doctorFileRank(f, person.name) })).filter((x): x is { person: GoatPerson; rank: 0 | 1 | 2 | 3 } => x.rank !== null);
+    const ranked = whoMatchers.map(({ person }) => ({ person, rank: doctorFileRank(f, person.name, isPmPerson(person)) })).filter((x): x is { person: GoatPerson; rank: 0 | 1 | 2 | 3 } => x.rank !== null);
     const names = ranked.map((x) => x.person.name);
     const bySpecialty = !names.length && !who.people.length && specialtyMatcher.terms.length > 0 && (specialtyMatcher.test(text) || specialtyMatcher.test(f.name));
     if (hasWho && !names.length && !bySpecialty) continue;
     theirFiles += 1;
     const docType = classifyDoc(f);
     if (docType === "referral") continue;
-    cands.push({ f, names, rank: ranked.length ? Math.min(...ranked.map((x) => x.rank)) : 2, text, docType });
+    // Picked only because the file name says "PM REPORT" (the doctor isn't named in it).
+    const nameOnly = ranked.length > 0 && ranked.every((x) => doctorFileRank(f, x.person.name) === null);
+    cands.push({ f, names, rank: ranked.length ? Math.min(...ranked.map((x) => x.rank)) : 2, text, docType, nameOnly });
   }
   const bestRank = cands.length ? Math.min(...cands.map((c) => c.rank)) : 2;
   // Their report is in Patient Files but hasn't been read yet: say so rather than use a weaker file.
@@ -1382,12 +1428,12 @@ export function recommendationsFromFiles(files: GoatFile[], q: FilesQuery, opts:
       return { who: who.people.map((p) => p.name), recs: null, blocks: [], text: "", notes, quotes: [] };
     }
   }
-  for (const { f, names, text, docType } of cands.filter((c) => !who.people.length || c.rank === bestRank)) {
+  for (const { f, names, text, docType, nameOnly } of cands.filter((c) => !who.people.length || c.rank === bestRank)) {
     checked.push(f);
     const recs = extractRecommendations(text);
     if (!recs.interventions.length && !recs.alternatives.length) continue;
     const { date, label } = docDate(f);
-    found.push({ file: f, names, recs, ts: stamp(date), date, label, docType });
+    found.push({ file: f, names, recs, ts: stamp(date), date, label, docType, nameOnly });
   }
   if (!found.length) {
     if (!hasWho) return null;
@@ -1423,6 +1469,7 @@ export function recommendationsFromFiles(files: GoatFile[], q: FilesQuery, opts:
     recs: best.recs,
     blocks,
     text: recommendationsText(blocks),
+    ...(best.nameOnly ? { nameOnly: true } : {}),
     notes,
     quotes: [...best.recs.interventions.map((i) => i.quote), ...best.recs.alternatives.map((a) => a.quote)],
   };
