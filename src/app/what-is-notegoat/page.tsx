@@ -138,7 +138,7 @@ function GoatLogo({ size = 56 }: { size?: number }) {
 
 function SectionHeading({ id, eyebrow, title, lead }: { id: string; eyebrow: string; title: string; lead?: string }) {
   return (
-    <div className="mx-auto max-w-2xl text-center">
+    <div className="mx-auto max-w-3xl text-center">
       <p className="text-sm font-semibold uppercase tracking-wide text-[var(--brand-primary)]">{eyebrow}</p>
       <h2 id={id} className="mt-2 text-3xl font-semibold text-[var(--text-main)] sm:text-4xl">
         {title}
@@ -216,11 +216,14 @@ export default function WhatIsNoteGoatPage() {
               For Chiropractic and Personal-Injury Offices
             </p>
             <h1 className="mt-3 text-4xl font-semibold leading-tight sm:text-5xl">What Is NoteGoat?</h1>
-            <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[#d5ebf8] sm:text-xl">
-              NoteGoat is the all-in-one office system for chiropractic and personal-injury practices. Patients,
-              SOAP notes, scheduling, Case Flow, billing and reports live in one place, with G.O.A.T., your office
-              assistant, ready to help in plain words.
-            </p>
+            {/* Centered with a wrapper: the site-wide `p { margin: 0 }` rule beats mx-auto on a <p>. */}
+            <div className="mx-auto mt-5 max-w-2xl">
+              <p className="text-lg leading-relaxed text-[#d5ebf8] sm:text-xl">
+                NoteGoat is the all-in-one office system for chiropractic and personal-injury practices. Patients,
+                SOAP notes, scheduling, Case Flow, billing and reports live in one place, with G.O.A.T., your office
+                assistant, ready to help in plain words.
+              </p>
+            </div>
             <div className="mt-8 flex justify-center">
               <WhatIsNoteGoatActions tone="dark" />
             </div>
@@ -287,9 +290,11 @@ export default function WhatIsNoteGoatPage() {
             <h2 id="cta-title" className="mt-5 text-3xl font-semibold">
               See NoteGoat for Yourself
             </h2>
-            <p className="mx-auto mt-3 max-w-xl text-[17px] leading-relaxed text-[var(--text-muted)]">
-              Try the demo office, or create your account and set up your office your way.
-            </p>
+            <div className="mx-auto mt-3 max-w-xl">
+              <p className="text-[17px] leading-relaxed text-[var(--text-muted)]">
+                Try the demo office, or create your account and set up your office your way.
+              </p>
+            </div>
             <div className="mt-7 flex justify-center">
               <WhatIsNoteGoatActions tone="light" />
             </div>
