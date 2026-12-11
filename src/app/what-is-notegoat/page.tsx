@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 /**
- * Apple device a feature needs. Texting goes out through Apple's Shortcuts on
+ * Apple device a feature needs. Automatic texting goes out through Apple's Shortcuts on
  * the office iPhone (or a Mac as a backup sender), so texting features need one.
  */
 type AppleDevice = "iPhone" | "iMac" | "iPhone/iMac";
@@ -93,7 +93,6 @@ const GOAT_POWERS: Feature[] = [
   {
     title: "Book and Text in Plain Words",
     body: "Tell G.O.A.T. to book a visit, add a new patient, add a to-do or set up a text, and it shows one confirm card with exactly what will be saved.",
-    device: "iPhone/iMac",
   },
 ];
 
