@@ -1,0 +1,118 @@
+/**
+ * Shared loading for the case tools: patients (folder names applied), the
+ * schedule, Case Flow rows built with the SAME rules as Patient List → Case
+ * Flow, to-dos, and billing visibility. Read-only.
+ */
+import { buildFollowUpItems, type FollowUpItem } from "@/lib/follow-up-queue";
+import { caseFlowOptions } from "@/lib/case-flow-options";
+import { normalizeDashboardWorkspaceSettings } from "@/lib/dashboard-workspace-settings";
+import { buildInitialExamIndex, patientInitialExamIso, type InitialExamIndex } from "@/lib/initial-exam-date";
+import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { loadKv, loadPatientData, type PatientData } from "@/lib/mcp/data";
+import type { McpCaller } from "@/lib/mcp/session";
+import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
+import { KEYS, normalizeClearedIds, normalizeOverrides, normalizeTasks, toPatientRecord, type TaskLite } from "@/lib/mcp/records";
+
+/** Billing figures: Billing page access AND the Additional Details + Billing Figures panels not hidden (same as the patient page). */
+export function canSeeMoney(caller: McpCaller): boolean {
+  return caller.access.canView("billing") && !caller.access.sectionHidden("additionalDetails") && !caller.access.sectionHidden("billingFigures");
+}
+
+export const MONEY_HIDDEN = "Billing figures are hidden for your NoteGoat role, so G.O.A.T. can't share amounts.";
+
+export function isClosed(caller: McpCaller, status: string): boolean {
+  const s = (status || "Active").trim().toLowerCase();
+  return caller.closedStatuses.some((c) => c.trim().toLowerCase() === s);
+}
+
+export function intakeIndexOf(appts: AppointmentRowLite[]): InitialExamIndex {
+  return buildInitialExamIndex(appts.map((a) => ({ patientId: a.patient_id, patientName: a.patient_name, appointmentType: a.appointment_type || "", status: a.status, date: a.date })));
+}
+
+export function inIntake(p: PatientRowLite, index: InitialExamIndex): boolean {
+  return isInNewPatientIntake({ id: p.id, fullName: p.full_name, attorney: p.attorney, isCashPatient: p.is_cash_patient === true, matrix: p.matrix ?? undefined }, index);
+}
+
+/** Open PI case: not cash, not a closed status, not still in New Patient Intake. */
+export function isOpenCase(caller: McpCaller, p: PatientRowLite, index: InitialExamIndex): boolean {
+  return !p.is_cash_patient && !isClosed(caller, p.case_status) && !inIntake(p, index);
+}
+
+export interface CaseWorld {
+  data: PatientData;
+  patients: PatientRowLite[];
+  appts: AppointmentRowLite[] | null;
+  kv: Map<string, unknown>;
+}
+
+/** null = couldn't read the patient list or office records. */
+export async function loadCaseWorld(caller: McpCaller, opts: { appointments: boolean; patientIds?: string[] }): Promise<CaseWorld | null> {
+  const [data, kv] = await Promise.all([loadPatientData(caller), loadKv(caller, [KEYS.tasks, KEYS.cleared, KEYS.overrides, KEYS.dashboard, KEYS.caseNotes, KEYS.billing])]);
+  if (!data || !kv) return null;
+  let appts: AppointmentRowLite[] | null = null;
+  if (opts.appointments && caller.access.canView("appointments")) {
+    const res = await caller.reader.appointments(caller.workspaceId, opts.patientIds ? { patientIds: opts.patientIds } : {});
+    appts = res.ok ? res.data : null;
+  }
+  return { data, patients: data.patients, appts, kv };
+}
+
+/** Case Flow rows, cleared ones left out, same options as the Case Flow screen. */
+export function caseFlowItems(caller: McpCaller, world: CaseWorld, patients: PatientRowLite[]): FollowUpItem[] {
+  const fu = normalizeDashboardWorkspaceSettings(world.kv.get(KEYS.dashboard)).patientFollowUp;
+  const overrides = normalizeOverrides(world.kv.get(KEYS.overrides));
+  const clearedIds = normalizeClearedIds(world.kv.get(KEYS.cleared));
+  const appts = world.appts;
+  let patientIdsWithVisit: Set<string> | undefined;
+  let index: InitialExamIndex | null = null;
+  if (appts) {
+    patientIdsWithVisit = new Set();
+    const names = new Set<string>();
+    const norm = (v: string) => v.trim().toLowerCase().replace(/\s+/g, " ");
+    for (const a of appts) {
+      if (a.status === "Canceled" || a.status === "No Show") continue;
+      if (a.patient_id) patientIdsWithVisit.add(a.patient_id);
+      else if (a.patient_name) names.add(norm(a.patient_name));
+    }
+    for (const p of world.patients) if (names.has(norm(p.full_name))) patientIdsWithVisit.add(p.id);
+    index = intakeIndexOf(appts);
+  }
+  const records = patients.filter((p) => !p.is_cash_patient).map(toPatientRecord);
+  return buildFollowUpItems(records, {
+    ...caseFlowOptions(fu, caller.closedStatuses, overrides),
+    patientIdsWithVisit,
+    effectiveInitialExam: index ? (p) => ((p.matrix?.initialExam ?? "").trim() ? p.matrix?.initialExam ?? "" : patientInitialExamIso(p, index!)) : undefined,
+    clearedIds,
+  });
+}
+
+export function caseFlowLine(i: FollowUpItem) {
+  return {
+    patient_id: i.patientId,
+    category: i.category,
+    stage: i.stage,
+    since: i.anchorDate,
+    days: i.daysFromAnchor,
+    note: i.note,
+  };
+}
+
+/** Open to-dos (not done, not cleared). Folder to-dos count for every case in the folder. */
+export function openTasks(world: CaseWorld): TaskLite[] {
+  const cleared = normalizeClearedIds(world.kv.get(KEYS.cleared));
+  const tasks = normalizeTasks(world.kv.get(KEYS.tasks)).filter((t) => !cleared.has(`task:${t.id}`));
+  const folderTasks: TaskLite[] = world.data.folders.todos
+    .filter((t) => !t.deleted)
+    .map((t) => {
+      const caseId = [...world.data.folderOf.entries()].find(([, f]) => f === t.folderId)?.[0] ?? "";
+      const p = world.patients.find((x) => x.id === caseId);
+      return { id: t.id, title: t.title, priority: "Medium", done: t.done, dueDate: t.dueDate.slice(0, 10), patientId: caseId, patientName: p?.full_name ?? "", assignee: "" };
+    });
+  return [...tasks, ...folderTasks];
+}
+
+export function sameFolder(world: CaseWorld, a: string, b: string): boolean {
+  if (a === b) return true;
+  const fa = world.data.folderOf.get(a);
+  return Boolean(fa && fa === world.data.folderOf.get(b));
+}

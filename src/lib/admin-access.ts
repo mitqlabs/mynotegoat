@@ -1,7 +1,7 @@
-"use client";
-
 /**
  * Roles & Permissions (formerly Admin Access) — who can do what.
+ * Plain functions, no browser-only code: the G.O.A.T. Connector server
+ * (/api/mcp) uses the same role rules as the screens.
  *
  * Roles:
  *   owner   the account the office was created under. Not a role anyone is
