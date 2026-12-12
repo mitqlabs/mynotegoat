@@ -22,6 +22,7 @@ import {
 } from "@/lib/document-html-layout";
 import type { OfficeSettings } from "@/lib/office-settings";
 import { appConfirm } from "@/components/app-dialog";
+import { isBlankOffice } from "@/lib/office-starter";
 
 const demoPatientContext: Record<string, string> = {
   TODAY_DATE: "03/16/2026",
@@ -131,6 +132,11 @@ export function DocumentTemplateSettingsPanel({
     }
     return [...list, ...letterTemplates];
   }, [imagingTemplate, letterTemplates, specialistTemplate]);
+
+  // A new office: the Specialist and Imaging templates show once, under
+  // Fixed Templates, not again in the list below (office-starter.ts).
+  const [blankOffice] = useState(() => isBlankOffice());
+  const listedTemplates = blankOffice ? letterTemplates : editorTemplateList;
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(() => {
     if (preferredScope) {
@@ -420,7 +426,7 @@ export function DocumentTemplateSettingsPanel({
             </div>
 
             <div className="space-y-2">
-              {editorTemplateList.map((template) => (
+              {listedTemplates.map((template) => (
                 <button
                   key={template.id}
                   className={`w-full rounded-xl border px-3 py-2 text-left ${
@@ -435,9 +441,9 @@ export function DocumentTemplateSettingsPanel({
                   <p className="text-xs text-[var(--text-muted)]">{getTemplateTypeLabel(template.scope)}</p>
                 </button>
               ))}
-              {editorTemplateList.length === 0 ? (
+              {listedTemplates.length === 0 ? (
                 <p className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm text-[var(--text-muted)]">
-                  No templates available.
+                  {blankOffice ? "No letter templates yet." : "No templates available."}
                 </p>
               ) : null}
             </div>

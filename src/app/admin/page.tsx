@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import type { ApprovalStatus } from "@/lib/auth-access";
+import type { SignupProfile } from "@/lib/signup-profile";
 
 interface AccountRow {
   user_id: string;
@@ -40,6 +41,24 @@ export default function AdminAccountsPage() {
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  // Full Name / Practice Name from sign-up, by user id. Older accounts have none.
+  const [names, setNames] = useState<Record<string, SignupProfile>>({});
+
+  const loadNames = useCallback(async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    try {
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) return;
+      const res = await fetch("/api/admin/account-names", { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const body = (await res.json()) as { names?: Record<string, SignupProfile> };
+      setNames(body.names ?? {});
+    } catch {
+      // Names are a nice-to-have; the list still works without them.
+    }
+  }, []);
 
   const loadAccounts = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
@@ -65,7 +84,8 @@ export default function AdminAccountsPage() {
 
   useEffect(() => {
     void loadAccounts();
-  }, [loadAccounts]);
+    void loadNames();
+  }, [loadAccounts, loadNames]);
 
   const updateAccountStatus = async (
     userId: string,
@@ -228,7 +248,10 @@ export default function AdminAccountsPage() {
 
           <button
             type="button"
-            onClick={() => void loadAccounts()}
+            onClick={() => {
+              void loadAccounts();
+              void loadNames();
+            }}
             disabled={loading}
             className="btn btn-secondary disabled:opacity-50"
           >
@@ -269,6 +292,11 @@ export default function AdminAccountsPage() {
                         </span>
                       )}
                     </div>
+                    {(names[account.user_id]?.fullName || names[account.user_id]?.practiceName) && (
+                      <div className="mt-0.5 text-sm text-[var(--text-main)]" data-testid="admin-account-names">
+                        {[names[account.user_id]?.fullName, names[account.user_id]?.practiceName].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
                       <span
                         className={`rounded-full px-2 py-0.5 text-xs font-semibold ${

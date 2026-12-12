@@ -17,7 +17,7 @@
 import { CLAIM_MINUTES, localNow, splitPatientName, withOptOutLine } from "@/lib/reminder-automation";
 import { plainResult } from "@/lib/reminder-format";
 import { expandTokens } from "@/lib/sms-render";
-import { BIRTHDAY_MESSAGE_MAX, DEFAULT_BIRTHDAY_MESSAGE } from "@/lib/sms-reminders";
+import { BIRTHDAY_MESSAGE_MAX, DEFAULT_BIRTHDAY_MESSAGE, defaultBirthdayMessage } from "@/lib/sms-reminders";
 
 export { DEFAULT_BIRTHDAY_MESSAGE, BIRTHDAY_MESSAGE_MAX };
 
@@ -103,7 +103,7 @@ export function renderBirthdayText(
   fullName: string,
   office?: { officeName?: string; doctorName?: string; phone?: string },
 ): string {
-  const body = (template ?? "").trim() || DEFAULT_BIRTHDAY_MESSAGE;
+  const body = (template ?? "").trim() || defaultBirthdayMessage();
   const { lastName } = splitPatientName(fullName);
   const first = birthdayFirstName(fullName);
   return expandTokens(body, {

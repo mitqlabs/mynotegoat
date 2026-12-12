@@ -816,6 +816,18 @@ export async function prepareCloudStateBeforeMount() {
     } catch (entityErr) {
       console.error("[Cloud Sync] Phase-1 entity bootstrap failed:", entityErr);
     }
+    // New-office signal (office-starter.ts). An office with no patients yet
+    // skips the workspace_kv pull above, so a brand-new office settles its
+    // marker here with one small read of that single row. Offices whose
+    // pull ran already settled it there (no extra request).
+    if (!officeStarterSettled) {
+      try {
+        const starter = await import("@/lib/office-starter");
+        await starter.settleOfficeStarterFromCloud(getActiveWorkspaceId() ?? "");
+      } catch (starterErr) {
+        console.error("[Cloud Sync] office starter check failed (office left on today's defaults):", starterErr);
+      }
+    }
   }
 }
 
@@ -892,7 +904,11 @@ async function loadEncounterNotesForBoot(
  * legacy blob has patients, every patient is pushed up to the table in one
  * bulk upsert. Subsequent boots simply pull from the table.
  */
+/** Set when the workspace_kv pull below already settled the new-office marker this boot. */
+let officeStarterSettled = false;
+
 async function bootstrapTableBackedEntities() {
+  officeStarterSettled = false;
   if (typeof window === "undefined") return;
 
   // Lazy imports to avoid pulling Supabase tables into the cold-path and
@@ -1205,6 +1221,8 @@ async function bootstrapTableBackedEntities() {
           "casemate.team-settings.v1",
           "casemate.team-member-order.v1",
           "casemate.onboarding.v1",
+          // Setup Walkthrough progress (owner of a new office). Saved in the cloud.
+          "casemate.setup-walkthrough.v1",
         ],
       };
 
@@ -1223,6 +1241,19 @@ async function bootstrapTableBackedEntities() {
         ? new Map(Array.from(remoteKvRows, ([key, row]) => [key, row.value] as const))
         : null;
       if (remoteKv !== null && kvRes) {
+        // New-office signal (office-starter.ts). Decided before anything
+        // mounts and reads built-in defaults. Existing offices: no-op.
+        try {
+          const starter = await import("@/lib/office-starter");
+          officeStarterSettled = true;
+          await starter.settleOfficeStarter({
+            workspaceId: getActiveWorkspaceId(),
+            cloudKeys: kvRes.meta.map((row) => row.key),
+            cloudMarker: remoteKv.get(starter.OFFICE_STARTER_KEY),
+          });
+        } catch (starterErr) {
+          console.error("[Cloud Sync] office starter check failed (office left on today's defaults):", starterErr);
+        }
         if (kvRes.skipped > 0) {
           console.info(`[Cloud Sync] workspace_kv: ${kvRes.skipped} unchanged key(s) skipped, ${remoteKv.size} downloaded.`);
         }

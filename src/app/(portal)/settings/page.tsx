@@ -31,6 +31,9 @@ import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settin
 import { AutoNotesSettingsPanel } from "@/components/auto-notes-settings-panel";
 import { SettingsSection } from "@/components/settings-section";
 import { SetupChecklist } from "@/components/setup-checklist";
+import { SetupWalkthroughCard } from "@/components/setup-walkthrough-card";
+import { isBlankOffice } from "@/lib/office-starter";
+import { OPEN_SETTINGS_SECTION_EVENT } from "@/components/setup-walkthrough";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
 import { statusDisplayLabel } from "@/lib/case-statuses";
@@ -2863,6 +2866,8 @@ export default function SettingsPage() {
     }
   };
   const activeTabDef = SETTINGS_TABS.find((tab) => tab.id === activeTab) ?? SETTINGS_TABS[0];
+  // New office (office-starter.ts): Security Baseline is hidden for now (Mike's new-office spec).
+  const [blankOffice] = useState(() => isBlankOffice());
   const showSection = (key: SettingsSectionKey): boolean => {
     if (searchMatchKeys) return searchMatchKeys.has(key);
     if (activeTabDef.id === "all") return true;
@@ -2908,6 +2913,57 @@ export default function SettingsPage() {
       window.setTimeout(() => document.getElementById("settings-sms-templates")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
     };
   });
+  // Setup Walkthrough → "Set Up …": open that section (and the card around
+  // it) on its tab, then scroll to it. Also runs once for a ?section=…&walk=1
+  // link. Only the walkthrough sends either, so nothing else changes.
+  const openSectionRef = useRef<(key: string, heading: string) => void>(() => {});
+  useEffect(() => {
+    openSectionRef.current = (key, heading) => {
+      if (!isSettingsSectionKey(key)) return;
+      selectTab(settingsTabForSection(key) ?? "all");
+      const path = settingsOpenPath(key);
+      setTouchedSections((current) => {
+        const next = new Set(current);
+        path.forEach((k) => next.delete(k));
+        return next;
+      });
+      setExpandedSections((current) => {
+        const next = { ...current };
+        path.forEach((k) => {
+          next[k] = true;
+        });
+        return next;
+      });
+      if (heading) {
+        // Twice: a page change scrolls to the top once it settles.
+        const scroll = () => {
+          const target = Array.from(document.querySelectorAll("h3")).find(
+            (el) => el.textContent?.trim() === heading && !el.closest("[data-testid^='setup-walkthrough']"),
+          );
+          target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        };
+        window.setTimeout(scroll, 150);
+        window.setTimeout(scroll, 800);
+      }
+    };
+  });
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const detail = (event as CustomEvent<{ section?: string; heading?: string }>).detail;
+      if (detail?.section) openSectionRef.current(detail.section, detail.heading ?? "");
+    };
+    window.addEventListener(OPEN_SETTINGS_SECTION_EVENT, onOpen);
+    const params = new URLSearchParams(window.location.search);
+    const walkSection = params.get("walk") === "1" ? params.get("section") : null;
+    if (walkSection) {
+      import("@/lib/setup-walkthrough").then(({ WALKTHROUGH_SECTIONS }) => {
+        const heading = WALKTHROUGH_SECTIONS.flatMap((s) => s.items).find((i) => i.section === walkSection)?.heading ?? "";
+        openSectionRef.current(walkSection, heading);
+      });
+    }
+    return () => window.removeEventListener(OPEN_SETTINGS_SECTION_EVENT, onOpen);
+  }, []);
+
   useEffect(() => {
     const open = () => openSmsTemplatesRef.current();
     window.addEventListener("notegoat:open-sms-templates", open);
@@ -3350,6 +3406,7 @@ export default function SettingsPage() {
         </p>
       )}
 
+      <SetupWalkthroughCard />
       <SetupChecklist />
 
       {/* Settings tabs. Search (above) looks across every tab. */}
@@ -5140,7 +5197,7 @@ export default function SettingsPage() {
       </SettingsSection>
 
       <SettingsSection
-        hidden={!showSection("security")}
+        hidden={!showSection("security") || blankOffice}
         isOpen={sectionIsOpen("security")}
         onToggle={() => toggleSection("security")}
         title="Security Baseline (Pre-PHI Checklist)"

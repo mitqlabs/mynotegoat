@@ -1,3 +1,5 @@
+import { isBlankOffice } from "@/lib/office-starter";
+
 export interface TreatmentMacro {
   id: string;
   name: string;
@@ -166,6 +168,21 @@ function createBundle(id: string, name: string, diagnosisIds: string[]): Diagnos
 }
 
 export function getDefaultBillingMacroLibrary(): BillingMacroLibraryConfig {
+  // A new office (office-starter.ts) gets the same treatment names and codes
+  // with NO prices, every diagnosis code, and no bundles or packages.
+  if (isBlankOffice()) {
+    const built = builtInBillingMacroLibrary();
+    return {
+      ...built,
+      treatments: built.treatments.map((t) => ({ ...t, unitPrice: 0 })),
+      bundles: [],
+      packages: [],
+    };
+  }
+  return builtInBillingMacroLibrary();
+}
+
+function builtInBillingMacroLibrary(): BillingMacroLibraryConfig {
   const diagnoses = [
     createDiagnosis("dx-cervical-sprain", "S13.4XXA", "Sprain of ligaments of cervical spine, initial encounter"),
     createDiagnosis("dx-cervical-strain", "S16.1XXA", "Strain of muscle, fascia and tendon at neck level, initial encounter"),

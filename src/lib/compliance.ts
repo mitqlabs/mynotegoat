@@ -10,6 +10,7 @@
 
 import { softPillStyle } from "@/lib/color-utils";
 import { unionMerge } from "@/lib/kv-merge";
+import { isBlankOffice } from "@/lib/office-starter";
 
 /** Default option labels. A default's stable id IS its original label, so values already saved on patients keep working. */
 export const COMPLIANCE_OPTIONS = ["New Patient", "Yes", "No", "DNS ATM", "Non-Compliant"] as const;
@@ -58,6 +59,8 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const NEW_OPTION_COLORS = ["#5f75ff", "#80e74b", "#f4e526", "#0d79bf", "#1f9d60", "#f0a43f", "#c9423a"];
 
 export function getDefaultComplianceOptions(): ComplianceOption[] {
+  // A new office starts with no compliance choices; it adds its own (office-starter.ts).
+  if (isBlankOffice()) return [];
   return COMPLIANCE_OPTIONS.map((label, i) => ({
     id: label,
     label,

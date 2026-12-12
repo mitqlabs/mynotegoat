@@ -58,10 +58,10 @@ const DraftRecoveryBanner = dynamic(
     })),
   { ssr: false },
 );
-const OnboardingModal = dynamic(
+const SetupWalkthrough = dynamic(
   () =>
-    import("@/components/onboarding-modal").then((m) => ({
-      default: m.OnboardingModal,
+    import("@/components/setup-walkthrough").then((m) => ({
+      default: m.SetupWalkthrough,
     })),
   { ssr: false },
 );
@@ -732,7 +732,7 @@ export default function PortalLayout({
         <DraftRecoveryBanner />
         {/* Onboarding is the OWNER's one-time office setup. A team member
             logs into an already-configured office — never show it to them. */}
-        {!membership?.isMember && <OnboardingModal />}
+        {!membership?.isMember && <SetupWalkthrough isTeamMember={false} />}
         {/* Realtime listeners — propagate cross-device changes from
             Supabase to local React hooks within seconds. KV one
             covers every workspace_kv-backed entity (cash payments,

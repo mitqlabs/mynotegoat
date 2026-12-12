@@ -103,6 +103,10 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.team-settings.v1": "workspace",
   "casemate.team-member-order.v1": "workspace",
   "casemate.onboarding.v1": "workspace",
+  // New-office marker: { starter: "blank", workspaceId }. Written once on a new office's first boot. See office-starter.ts.
+  "casemate.office-starter.v1": "workspace",
+  // Setup Walkthrough progress for a new office's owner.
+  "casemate.setup-walkthrough.v1": "workspace",
   // Bumped when the demo office is reseeded so this browser drops yesterday's edits.
   "casemate.demo-generation.v1": "workspace",
   "casemate.admin-access.v1": "workspace",

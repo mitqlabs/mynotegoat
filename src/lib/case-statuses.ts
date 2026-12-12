@@ -1,4 +1,8 @@
 import { statusOptions } from "@/lib/mock-data";
+import { isBlankOffice } from "@/lib/office-starter";
+
+/** A new office's starting statuses (office-starter.ts, Mike's new-office spec). */
+const BLANK_OFFICE_STATUSES = ["Active", "Discharged", "Submitted", "Dropped", "Paid"] as const;
 
 export interface CaseStatusConfig {
   /** Stable key. This is the original status value stored on cases (`case_status`). Never rename this. */
@@ -69,7 +73,7 @@ function normalizeLienLabel(value: unknown): LienLabel {
 
 function normalizeLienOptions(value: unknown): string[] {
   if (!Array.isArray(value)) {
-    return [...defaultLienOptions];
+    return getDefaultLienOptions();
   }
 
   const seen = new Set<string>();
@@ -85,7 +89,7 @@ function normalizeLienOptions(value: unknown): string[] {
       return true;
     });
 
-  return options.length ? options : [...defaultLienOptions];
+  return options.length ? options : getDefaultLienOptions();
 }
 
 function normalizeReviewOptions(value: unknown): string[] {
@@ -129,7 +133,8 @@ function getDefaultColorForStatus(name: string, index: number) {
 const defaultAutoFolderNames = new Set(["dropped", "paid"]);
 
 export function getDefaultCaseStatuses(): CaseStatusConfig[] {
-  return statusOptions.map((name, index) => ({
+  const names: readonly string[] = isBlankOffice() ? BLANK_OFFICE_STATUSES : statusOptions;
+  return names.map((name, index) => ({
     name,
     label: name,
     showOnDashboard: true,
@@ -140,6 +145,8 @@ export function getDefaultCaseStatuses(): CaseStatusConfig[] {
 }
 
 export function getDefaultLienOptions() {
+  // A new office starts with no Lien / LOP options (office-starter.ts).
+  if (isBlankOffice()) return [];
   return [...defaultLienOptions];
 }
 
