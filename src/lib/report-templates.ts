@@ -1,4 +1,5 @@
 import { documentFontOptions } from "@/lib/document-templates";
+import { isBlankStarterWorkspace } from "@/lib/workspace-starter";
 
 /** Which earlier answer reveals this question. Office-configured, not hard-coded. */
 export interface NarrativePromptShowWhen {
@@ -269,6 +270,7 @@ export function normalizeLibrary(value: unknown): NarrativeReportLibrary {
 }
 
 export function getDefaultNarrativeReportLibrary(): NarrativeReportLibrary {
+  if (isBlankStarterWorkspace()) return { templates: [] };
   return {
     templates: [createDefaultTemplate()],
   };
