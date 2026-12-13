@@ -10,6 +10,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { SkeletonCaseFile, SkeletonNote, SkeletonRows, SkeletonSchedule } from "@/components/ui/skeleton";
 import dynamic from "next/dynamic";
 import { AppShell } from "@/components/app-shell";
+import { IdleLogout } from "@/components/idle-logout";
 import { GoatCheckIn } from "@/components/goat-check-in";
 import {
   buildWorkspaceIdForUser,
@@ -741,6 +742,8 @@ export default function PortalLayout({
             own per-hook realtime listeners). */}
         <GlobalKvRealtime />
         <GlobalRecordRealtime />
+        {/* Idle auto sign-out (office timeout, default 15 minutes). */}
+        <IdleLogout />
         {children}
       </AppShell>
       </>

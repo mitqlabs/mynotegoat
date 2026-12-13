@@ -7,7 +7,7 @@ import { isGoatAppPath } from "@/lib/goat-app";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { wipeLocalWorkspaceForSignOut } from "@/lib/cloud-state";
+import { signOutAndClearBrowser } from "@/lib/sign-out";
 import { getVisiblePortalNavItems, type PlanTier } from "@/lib/plan-access";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { ReadOnlyContentGuard } from "@/components/read-only-content-guard";
@@ -216,19 +216,8 @@ export function AppShell({
   }, []);
 
   const handleSignOut = async () => {
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) {
-      window.location.href = "/auth/login";
-      return;
-    }
-
     setSigningOut(true);
-    await supabase.auth.signOut();
-    // Wipe every casemate.* key so the next user to use this browser
-    // starts with a truly empty slate. Defense-in-depth: the portal
-    // bootstrap also re-checks on mount.
-    wipeLocalWorkspaceForSignOut();
-    window.location.href = "/auth/login";
+    await signOutAndClearBrowser();
   };
 
   // The G.O.A.T. home-screen app (/goat): only the chat, full screen — no sidebar or top nav.

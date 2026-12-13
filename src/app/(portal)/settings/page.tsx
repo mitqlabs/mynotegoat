@@ -17,6 +17,7 @@ import { ThemesSection } from "@/components/themes-section";
 import { SidebarOrderSection } from "@/components/sidebar-order-section";
 import { AdminAccessSection } from "@/components/admin-access-section";
 import { DeletePasswordField } from "@/components/delete-password-field";
+import { IdleTimeoutSetting } from "@/components/idle-timeout-setting";
 import { OfficeLocationsDoctorsSection } from "@/components/office-locations-doctors-section";
 import { ScheduleOfficeHoursCard } from "@/components/schedule-office-hours-card";
 import { PackageBuilderSettingsPanel } from "@/components/package-builder-settings-panel";
@@ -3506,6 +3507,7 @@ export default function SettingsPage() {
               3-col on md+. Change Account Password is collapsed by
               default to keep the office panel visually clean. */}
           <div className="sm:col-span-2 grid gap-3 md:grid-cols-3">
+            <IdleTimeoutSetting />
             <div className="rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3">
               <p className="text-sm font-semibold text-[var(--text-muted)]">Logo Preview</p>
               {officeSettings.logoDataUrl ? (

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState, useSyncExternalStore } from "react";
+import { IDLE_NOTICE_KEY } from "@/lib/idle-logout";
 import { resolveAuthAccessState } from "@/lib/auth-access";
 import { DemoPasscodeDialog } from "@/components/demo-passcode-box";
 import { AuthPageButton } from "@/components/auth/auth-page-button";
@@ -26,6 +27,13 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
   const [loading, setLoading] = useState(false);
   const [showRecovery, setShowRecovery] = useState(false);
   const [showDemoPasscode, setShowDemoPasscode] = useState(false);
+  // Signed out for inactivity: the flag is kept in this browser, so every
+  // tab shows it even if another redirect drops the ?idle=1 from the address.
+  const idleNotice = useSyncExternalStore(
+    () => () => {},
+    readIdleNotice,
+    () => false,
+  );
 
   const supabaseMissing = useMemo(() => !getSupabaseBrowserClient(), []);
 
@@ -55,6 +63,13 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
 
     const access = await resolveAuthAccessState();
     setLoading(false);
+    if (access.state === "access-granted") {
+      try {
+        window.localStorage.removeItem(IDLE_NOTICE_KEY);
+      } catch {
+        // ignore
+      }
+    }
 
     if (access.state === "access-granted" && access.isAdmin) {
       router.replace("/admin");
@@ -158,6 +173,12 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
       {verifyNotice ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           Verify your email first, then sign in.
+        </div>
+      ) : null}
+
+      {idleNotice ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm font-semibold text-amber-900">
+          Signed Out After Inactivity
         </div>
       ) : null}
 
@@ -300,4 +321,14 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
       {showDemoPasscode ? <DemoPasscodeDialog onCancel={() => setShowDemoPasscode(false)} /> : null}
     </div>
   );
+}
+
+function readIdleNotice(): boolean {
+  const fromUrl = new URLSearchParams(window.location.search).get("idle") === "1";
+  try {
+    if (fromUrl) window.localStorage.setItem(IDLE_NOTICE_KEY, "1");
+    return fromUrl || window.localStorage.getItem(IDLE_NOTICE_KEY) === "1";
+  } catch {
+    return fromUrl;
+  }
 }
