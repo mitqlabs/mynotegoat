@@ -5,6 +5,7 @@ import { displayFileName, downloadFileName, withRealFileExtension } from "@/lib/
 import { matchesSearchQuery } from "@/lib/search-match";
 import { caseNamePrefixFor } from "@/lib/file-storage";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
+import { logPatientFileAccess } from "@/lib/activity-log";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFileManager } from "@/hooks/use-file-manager";
@@ -326,6 +327,7 @@ export default function MyFilesPage() {
   };
 
   const handleDownload = (file: FileRecord) => {
+    logPatientFileAccess("file.downloaded", file);
     downloadFile(file.storagePath, file.name);
   };
 
@@ -417,6 +419,7 @@ export default function MyFilesPage() {
       const body = encodeURIComponent(renderEmailTemplate(settings.bodyTemplate, ctx));
 
       // Wait for the download to actually complete before opening mailto
+      logPatientFileAccess("file.downloaded", file);
       await downloadFile(file.storagePath, file.name);
 
       // Show toast pointing to downloads
@@ -454,6 +457,7 @@ export default function MyFilesPage() {
       }
 
       // Fetch the file as a blob so we can share it natively
+      logPatientFileAccess("file.downloaded", file);
       const response = await fetch(url);
       const blob = await response.blob();
       const shareFile = new File([blob], downloadFileName(file.name, file.storagePath), { type: file.mimeType });
@@ -483,6 +487,7 @@ export default function MyFilesPage() {
   };
 
   const handlePreview = async (file: FileRecord) => {
+    logPatientFileAccess("file.viewed", file);
     setPreviewFile(file);
     setPreviewLoading(true);
     setPreviewUrl("");

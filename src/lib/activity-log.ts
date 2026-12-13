@@ -18,6 +18,13 @@ import { getActiveWorkspaceIdSync } from "@/lib/workspace-storage";
 import { getCurrentMembershipSync } from "@/lib/workspace-membership";
 import { roleTierOf } from "@/lib/admin-access";
 import { loadOfficeSettings } from "@/lib/office-settings";
+import {
+  ACCESS_EVENTS,
+  dedupeKey,
+  shouldLogAccessEvent,
+  type AccessEventAction,
+  type DedupeStore,
+} from "@/lib/activity-access-events";
 
 export const ACTIVITY_CATEGORIES = [
   { key: "appointments", label: "Appointments" },
@@ -30,6 +37,7 @@ export const ACTIVITY_CATEGORIES = [
   { key: "keyDates", label: "Key Dates" },
   { key: "messages", label: "Messages" },
   { key: "team", label: "Team" },
+  { key: "access", label: "Access" },
   { key: "log", label: "Log" },
 ] as const;
 
@@ -88,6 +96,176 @@ export function actorLabel(): string {
   } catch {
     return "Owner";
   }
+}
+
+/**
+ * Access events (views, downloads, prints, sign-ins). Same table, same
+ * helper as every other entry. Small on purpose: ids only, no names or text.
+ * `keepalive` lets a sign-out entry finish even as the page navigates away.
+ */
+export async function logAccessEvent(
+  action: AccessEventAction,
+  ids: { patientId?: string; fileId?: string } = {},
+  options: { dedupeAlreadyChecked?: boolean; keepalive?: boolean } = {},
+): Promise<void> {
+  try {
+    if (typeof window === "undefined") return;
+    const supabase = getSupabaseBrowserClient();
+    const workspaceId = getActiveWorkspaceIdSync();
+    if (!supabase || !workspaceId) return;
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+    const user = session?.user;
+    if (!user) return;
+    if (
+      !options.dedupeAlreadyChecked &&
+      !checkAndRecordDedupe(
+        dedupeKey({ workspaceId, userId: user.id, action, patientId: ids.patientId, fileId: ids.fileId }),
+        action,
+      )
+    ) {
+      return;
+    }
+    const meta = ACCESS_EVENTS[action];
+    const row = {
+      workspace_id: workspaceId,
+      actor_user_id: user.id,
+      actor_email: user.email ?? "",
+      actor_label: actorLabel(),
+      actor_role: roleTierOf(getCurrentMembershipSync()),
+      category: meta.category,
+      action,
+      target: meta.label,
+      patient_id: ids.patientId ?? "",
+      patient_name: "",
+      details: ids.fileId ? { fileId: ids.fileId } : {},
+    };
+    if (options.keepalive) {
+      await insertKeepalive(row, session?.access_token ?? "");
+      return;
+    }
+    await supabase.from("audit_log").insert(row);
+  } catch {
+    // Logging must never surface an error into the action being logged.
+  }
+}
+
+async function insertKeepalive(row: Record<string, unknown>, accessToken: string): Promise<void> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anon || !accessToken) {
+    const supabase = getSupabaseBrowserClient();
+    await supabase?.from("audit_log").insert(row);
+    return;
+  }
+  await fetch(`${url.replace(/\/$/, "")}/rest/v1/audit_log`, {
+    method: "POST",
+    keepalive: true,
+    headers: {
+      "content-type": "application/json",
+      apikey: anon,
+      authorization: `Bearer ${accessToken}`,
+      prefer: "return=minimal",
+    },
+    body: JSON.stringify(row),
+  });
+}
+
+const DEDUPE_STORAGE_KEY = "notegoat.activity-access-dedupe.v1";
+
+/**
+ * Dedupe check, shared across tabs of the same browser (localStorage), so a
+ * reload or tab focus doesn't repeat an entry. Returns true if it should log.
+ */
+function checkAndRecordDedupe(key: string, action: AccessEventAction): boolean {
+  let store: DedupeStore = {};
+  try {
+    const raw = window.localStorage.getItem(DEDUPE_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    if (parsed && typeof parsed === "object") {
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === "number") store[k] = v;
+      }
+    }
+  } catch {
+    store = {};
+  }
+  const ok = shouldLogAccessEvent(store, key, action, Date.now());
+  try {
+    window.localStorage.setItem(DEDUPE_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // storage full/blocked: still log, just without cross-reload dedupe
+  }
+  return ok;
+}
+
+/**
+ * "Viewed File" / "Downloaded File" for a Patient File. Only files that sit
+ * in a patient's folder are logged (office-wide files have no patient).
+ * Stores ids only — never the file name.
+ */
+export function logPatientFileAccess(
+  kind: "file.viewed" | "file.downloaded",
+  file: { id: string; folderId: string },
+): void {
+  void (async () => {
+    try {
+      const [{ loadFileManagerState }, { patientIdForFolder }] = await Promise.all([
+        import("@/lib/file-manager"),
+        import("@/lib/file-naming"),
+      ]);
+      const patientId = patientIdForFolder(loadFileManagerState().folders, file.folderId);
+      if (!patientId) return;
+      await logAccessEvent(kind, { patientId, fileId: file.id });
+    } catch {
+      // never throw from logging
+    }
+  })();
+}
+
+/** "Printed Note" for a patient's note / PDF print-out. */
+export function logNotePrinted(patientId: string | null | undefined): void {
+  void logAccessEvent("note.printed", { patientId: patientId ?? "" });
+}
+
+const PENDING_SIGN_IN_KEY = "notegoat.activity-pending-sign-in.v1";
+
+/**
+ * Called right after a successful sign-in. The office workspace isn't known
+ * yet at that moment, so the sign-in is remembered and written once the
+ * portal has loaded the workspace (flushPendingSignIn).
+ */
+export function markSignInPending(): void {
+  try {
+    window.sessionStorage.setItem(PENDING_SIGN_IN_KEY, String(Date.now()));
+  } catch {
+    // ignore
+  }
+}
+
+export function flushPendingSignIn(): void {
+  try {
+    if (typeof window === "undefined") return;
+    const pending = window.sessionStorage.getItem(PENDING_SIGN_IN_KEY);
+    if (!pending) return;
+    if (!getActiveWorkspaceIdSync()) return;
+    window.sessionStorage.removeItem(PENDING_SIGN_IN_KEY);
+    void logAccessEvent("auth.signed_in");
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Record a sign-out BEFORE supabase.auth.signOut() clears the session.
+ * Auto sign-out (idle timeout) calls this with "auth.auto_signed_out".
+ */
+export async function logSignOut(kind: "auth.signed_out" | "auth.auto_signed_out" = "auth.signed_out"): Promise<void> {
+  await Promise.race([
+    logAccessEvent(kind, {}, { keepalive: true }),
+    new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+  ]);
 }
 
 /** Record an activity. Safe to call from anywhere; never throws or awaits. */
@@ -176,26 +354,4 @@ export async function fetchActivity(options: {
   const { data, error } = await query;
   if (error) return null;
   return (data ?? []).map((row) => rowToEntry(row as Record<string, unknown>));
-}
-
-/**
- * Delete entries older than `olderThanIso` (or all, when omitted). The
- * database refuses to delete "log.cleared" entries. Records the clearing
- * itself when `recordClear` is set.
- */
-export async function clearActivity(options: {
-  olderThanIso?: string;
-  recordClear?: { summary: string };
-}): Promise<boolean> {
-  const supabase = getSupabaseBrowserClient();
-  const workspaceId = getActiveWorkspaceIdSync();
-  if (!supabase || !workspaceId) return false;
-  let query = supabase.from("audit_log").delete().eq("workspace_id", workspaceId).neq("action", "log.cleared");
-  if (options.olderThanIso) query = query.lt("created_at", options.olderThanIso);
-  const { error } = await query;
-  if (error) return false;
-  if (options.recordClear) {
-    logActivity({ category: "log", action: "log.cleared", summary: options.recordClear.summary });
-  }
-  return true;
 }

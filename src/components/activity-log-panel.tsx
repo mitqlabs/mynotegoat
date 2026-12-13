@@ -6,24 +6,27 @@ import { matchesSearchQuery } from "@/lib/search-match";
 import { isAdminTier } from "@/lib/admin-access";
 import {
   ACTIVITY_CATEGORIES,
-  clearActivity,
   fetchActivity,
   type ActivityEntry,
 } from "@/lib/activity-log";
 import { buildPersonOptions, entryMatchesPerson } from "@/lib/activity-people";
 import { useWorkspacePeople } from "@/hooks/use-workspace-people";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
+import {
+  ACCESS_FILTERS,
+  accessEventLabel,
+  isAccessEventAction,
+  matchesAccessFilter,
+  type AccessFilter,
+} from "@/lib/activity-access-events";
 
 /**
  * Dashboard Activity Log: who did what. Filter by category (e.g. Billing
  * only), time period, person and patient. Admins can clear the log, and old
- * entries auto-delete after the retention period (default 120 days). The
- * "log cleared" entries themselves are never deleted.
+ * entries are kept: the log can't be cleared or auto-deleted (HIPAA audit
+ * trail). Views, downloads, prints and sign-ins are logged alongside changes.
  */
 
-const SETTINGS_KEY = "casemate.activity-log-settings.v1";
-const DEFAULT_RETENTION_DAYS = 120;
-const RETENTION_CHOICES = [30, 60, 90, 120, 180, 365, 0]; // 0 = never
 const PERIOD_CHOICES = [
   { days: 1, label: "Today" },
   { days: 7, label: "Last 7 days" },
@@ -60,9 +63,7 @@ export function ActivityLogPanel() {
   const [periodDays, setPeriodDays] = useState(7);
   const [person, setPerson] = useState("ALL");
   const [patientQuery, setPatientQuery] = useState("");
-  const [retentionDays, setRetentionDays] = useState<number>(DEFAULT_RETENTION_DAYS);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [accessFilter, setAccessFilter] = useState<AccessFilter>("all");
 
   const load = useCallback(async () => {
     const sinceIso = periodDays > 0 ? new Date(Date.now() - periodDays * DAY_MS).toISOString() : undefined;
@@ -75,26 +76,6 @@ export function ActivityLogPanel() {
     setLoadError(false);
     setEntries(rows);
   }, [periodDays, categories]);
-
-  // Retention: read the setting, then quietly delete anything older.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const { fetchKvValue } = await import("@/lib/kv-cloud");
-      const saved = await fetchKvValue<{ retentionDays?: number }>(SETTINGS_KEY);
-      const days =
-        typeof saved?.retentionDays === "number" ? saved.retentionDays : DEFAULT_RETENTION_DAYS;
-      if (cancelled) return;
-      setRetentionDays(days);
-      // Only admins may delete log rows, so only they run the sweep.
-      if (days > 0 && isAdmin) {
-        await clearActivity({ olderThanIso: new Date(Date.now() - days * DAY_MS).toISOString() });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin]);
 
   useEffect(() => {
     // Fetching is async; state is only set after the await resolves.
@@ -112,9 +93,10 @@ export function ActivityLogPanel() {
       (e) =>
         (isAdmin || e.actorRole === "manager" || e.actorRole === "staff") &&
         (!selectedPerson || entryMatchesPerson(e, selectedPerson)) &&
-        matchesSearchQuery(patientQuery, [e.patientName, e.summary]),
+        matchesSearchQuery(patientQuery, [e.patientName, e.summary, accessEventLabel(e.action) ?? ""]) &&
+        matchesAccessFilter(e.action, accessFilter),
     );
-  }, [entries, selectedPerson, patientQuery, isAdmin]);
+  }, [entries, selectedPerson, patientQuery, isAdmin, accessFilter]);
 
   const toggleCategory = (key: string) =>
     setCategories((current) => {
@@ -123,28 +105,6 @@ export function ActivityLogPanel() {
       else next.add(key);
       return next;
     });
-
-  const saveRetention = async (days: number) => {
-    setRetentionDays(days);
-    try {
-      const { upsertKvValue } = await import("@/lib/kv-cloud");
-      await upsertKvValue(SETTINGS_KEY, { retentionDays: days });
-      if (days > 0) {
-        await clearActivity({ olderThanIso: new Date(Date.now() - days * DAY_MS).toISOString() });
-      }
-      setNotice(days > 0 ? `Entries now auto-delete after ${days} days.` : "Entries are kept until you clear them.");
-    } catch {
-      setNotice("Couldn't save the auto-delete setting. Try again.");
-    }
-    void load();
-  };
-
-  const handleClear = async () => {
-    setConfirmClear(false);
-    const ok = await clearActivity({ recordClear: { summary: "Cleared the activity log" } });
-    setNotice(ok ? "Activity log cleared." : "Couldn't clear the log.");
-    void load();
-  };
 
   return (
     <div className="space-y-3">
@@ -215,51 +175,21 @@ export function ActivityLogPanel() {
             value={patientQuery}
           />
         </label>
-        {isAdmin && (
         <label className="grid gap-1 text-xs font-semibold text-[var(--text-muted)]">
-          Auto-delete after
+          Activity Type
           <select
             className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm font-normal text-[var(--text-primary)]"
-            onChange={(e) => void saveRetention(Number(e.target.value))}
-            value={retentionDays}
+            onChange={(e) => setAccessFilter(e.target.value as AccessFilter)}
+            value={accessFilter}
           >
-            {RETENTION_CHOICES.map((d) => (
-              <option key={d} value={d}>
-                {d === 0 ? "Never" : `${d} days`}
+            {ACCESS_FILTERS.map((f) => (
+              <option key={f.key} value={f.key}>
+                {f.label}
               </option>
             ))}
           </select>
         </label>
-        )}
-        {!isAdmin ? null : confirmClear ? (
-          <span className="inline-flex gap-1">
-            <button
-              className="rounded-lg bg-[#b43b34] px-3 py-1.5 text-sm font-semibold text-white"
-              onClick={() => void handleClear()}
-              type="button"
-            >
-              Confirm clear all
-            </button>
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={() => setConfirmClear(false)}
-              type="button"
-            >
-              Keep
-            </button>
-          </span>
-        ) : (
-          <button
-            className="rounded-lg border border-[rgba(201,66,58,0.4)] bg-[rgba(201,66,58,0.08)] px-3 py-1.5 text-sm font-semibold text-[#b43b34]"
-            onClick={() => setConfirmClear(true)}
-            type="button"
-          >
-            Clear log
-          </button>
-        )}
       </div>
-
-      {notice && <p className="text-xs font-semibold text-[var(--brand-primary)]">{notice}</p>}
 
       {loadError && (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -300,14 +230,18 @@ export function ActivityLogPanel() {
                   <td className="whitespace-nowrap px-3 py-2 font-semibold">{e.actorLabel}</td>
                   <td className="whitespace-nowrap px-3 py-2">{categoryLabel(e.category)}</td>
                   <td className="px-3 py-2">
-                    {e.summary}
+                    {accessEventLabel(e.action) ?? e.summary}
                     {typeof e.details.copy === "string" && e.details.copy && (
                       <div className="mt-1 rounded-md bg-[var(--bg-soft)] px-2 py-1 text-xs text-[var(--text-muted)]">
                         “{e.details.copy}”
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-2">{e.patientName}</td>
+                  <td className="px-3 py-2">
+                    {e.patientName || (isAccessEventAction(e.action) && e.patientId ? (
+                      <span className="font-mono text-xs text-[var(--text-muted)]" title="Patient ID">{e.patientId}</span>
+                    ) : null)}
+                  </td>
                 </tr>
               ))
             )}
@@ -316,9 +250,7 @@ export function ActivityLogPanel() {
       </div>
       <p className="text-[11px] text-[var(--text-muted)]">
         Showing {visible.length} entr{visible.length === 1 ? "y" : "ies"}.{" "}
-        {isAdmin
-          ? "“Cleared the activity log” entries are always kept."
-          : "What an owner or admin did isn’t shown here."}
+        {isAdmin ? "" : "What an owner or admin did isn’t shown here."}
       </p>
     </div>
   );

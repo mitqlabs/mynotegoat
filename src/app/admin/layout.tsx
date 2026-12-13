@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { logSignOut } from "@/lib/activity-log";
 import { useRouter } from "next/navigation";
 import { resolveAuthAccessState } from "@/lib/auth-access";
 import { isDemoPrincipal } from "@/lib/demo-office";
@@ -50,6 +51,7 @@ export default function AdminLayout({
       return;
     }
     setSigningOut(true);
+    await logSignOut();
     await supabase.auth.signOut();
     window.location.href = "/auth/login";
   };

@@ -4,6 +4,7 @@ import { syncPatientFacts } from "@/lib/goat-facts-store";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { loadFileManagerState } from "@/lib/file-manager";
 import { getSignedUrl } from "@/lib/file-storage";
+import { logPatientFileAccess } from "@/lib/activity-log";
 import { onLocalChange } from "@/lib/local-sync";
 import { isImagingFileName, type GoatFile } from "@/lib/goat-docs";
 import {
@@ -134,6 +135,7 @@ export function useGoatFiles(patientId: string | undefined, enabled: boolean): G
     (fileId: string, page?: number) => {
       const rec = records.find((r) => r.file.id === fileId)?.file;
       if (!rec) return;
+      logPatientFileAccess("file.viewed", rec);
       void getSignedUrl(rec.storagePath).then(({ url, error }) => {
         if (error || !url) {
           console.warn("[goat-files] couldn't open file:", error);

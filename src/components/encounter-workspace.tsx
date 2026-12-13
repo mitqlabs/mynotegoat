@@ -27,7 +27,7 @@ import {
   type ImportPlan,
 } from "@/lib/chirotouch-import";
 import { QuestionnaireInsertBanner } from "@/components/questionnaire-insert-banner";
-import { logActivity } from "@/lib/activity-log";
+import { logActivity, logNotePrinted } from "@/lib/activity-log";
 import { refreshFormRequests } from "@/hooks/use-form-requests";
 import { answersToMacroFills, answersToPatientInfo, customAnswersHtml, findMacroByName, findSectionMacro, patientInfoPatch, PATIENT_INFO_FIELDS } from "@/lib/patient-forms";
 import { manageFormRequest, type FormRequestRow } from "@/lib/patient-forms-client";
@@ -3420,6 +3420,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         })),
     });
     const opened = printHtmlWithIframeFallback(printableHtml);
+    if (opened) logNotePrinted(filteredEncounterPatientId);
     if (!opened) {
       setMessage("Could not open print view. Check popup/browser settings and try again.");
       return;

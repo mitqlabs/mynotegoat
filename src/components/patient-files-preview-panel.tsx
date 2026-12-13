@@ -23,6 +23,7 @@ import {
   type FileRecord,
 } from "@/lib/file-manager";
 import { formatFileSize, getSignedUrl } from "@/lib/file-storage";
+import { logPatientFileAccess } from "@/lib/activity-log";
 import { useFileManager } from "@/hooks/use-file-manager";
 import { patients } from "@/lib/mock-data";
 
@@ -35,6 +36,7 @@ export function PatientFilesPreviewPanel({ patientId }: { patientId: string }) {
   // Preview opens the file in a NEW TAB (same as the patient page), not a
   // popup modal — signs a fresh URL then opens it.
   const handlePreview = async (file: FileRecord) => {
+    logPatientFileAccess("file.viewed", file);
     const { url, error } = await getSignedUrl(file.storagePath);
     if (!error && url) window.open(url, "_blank");
   };
