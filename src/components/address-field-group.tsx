@@ -22,6 +22,8 @@ type Props = {
   tight?: boolean;
   /** Address 1 and Address 2 share one row. Used on the patient page. */
   pairStreet?: boolean;
+  /** Missing Info: which must-have address boxes get the amber outline. */
+  missing?: { address1?: boolean; city?: boolean; state?: boolean; zip?: boolean };
 };
 
 /**
@@ -40,6 +42,7 @@ export function AddressFieldGroup({
   embedded,
   tight,
   pairStreet,
+  missing,
 }: Props) {
   const [parts, setParts] = useState<AddressParts>(() => parseAddressString(value));
   // Track the LAST string we emitted so we can ignore the echo when the
@@ -81,6 +84,7 @@ export function AddressFieldGroup({
   const streetCls = pairStreet ? "col-span-3" : "";
   const cityCls = pairStreet ? "col-span-3" : "";
   const stateCls = pairStreet ? "col-span-1" : "";
+  const miss = (on?: boolean) => (on ? " missing-info-field" : "");
   const zipCls = pairStreet ? "col-span-2" : "";
 
   return (
@@ -93,7 +97,7 @@ export function AddressFieldGroup({
       <label className={`grid min-w-0 flex-[2_1_180px] ${streetCls} ${stackGap}`}>
         <span className={labelCls}>Address 1</span>
         <input
-          className={`${inputCls} min-w-0`}
+          className={`${inputCls} min-w-0${miss(missing?.address1)}`}
           onChange={(event) =>
             emit({ ...parts, address1: event.target.value })
           }
@@ -115,7 +119,7 @@ export function AddressFieldGroup({
       <label className={`grid min-w-0 flex-[1_1_130px] ${cityCls} ${stackGap}`}>
         <span className={labelCls}>City</span>
         <input
-          className={`${inputCls} min-w-0`}
+          className={`${inputCls} min-w-0${miss(missing?.city)}`}
           onChange={(event) =>
             emit({ ...parts, city: event.target.value })
           }
@@ -126,7 +130,7 @@ export function AddressFieldGroup({
       <label className={`grid shrink-0 ${pairStreet ? "" : "w-[60px]"} ${stateCls} ${stackGap}`}>
         <span className={labelCls}>State</span>
         <input
-          className={`${inputCls} min-w-0 uppercase`}
+          className={`${inputCls} min-w-0 uppercase${miss(missing?.state)}`}
           maxLength={2}
           onChange={(event) =>
             emit({
@@ -141,7 +145,7 @@ export function AddressFieldGroup({
       <label className={`grid shrink-0 ${pairStreet ? "" : "w-[96px]"} ${zipCls} ${stackGap}`}>
         <span className={labelCls}>ZIP</span>
         <input
-          className={`${inputCls} min-w-0`}
+          className={`${inputCls} min-w-0${miss(missing?.zip)}`}
           inputMode="numeric"
           maxLength={10}
           onChange={(event) =>

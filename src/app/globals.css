@@ -1346,3 +1346,10 @@ button.bg-white {
 :root[data-tone="dark"] .qg-done {
   color: #34d399 !important;
 }
+
+/* Missing Info: subtle amber outline on a blank must-have field (display only). */
+.missing-info-field {
+  outline: 1.5px solid color-mix(in srgb, var(--status-warning, #f0a43f) 70%, transparent);
+  outline-offset: -1.5px;
+  border-color: color-mix(in srgb, var(--status-warning, #f0a43f) 60%, var(--line-soft)) !important;
+}
