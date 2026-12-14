@@ -32,6 +32,7 @@ import {
 } from "@/lib/mcp/tools/shared";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import { loadPatients } from "@/lib/mcp/data";
+import { newPatientsForDay } from "@/lib/mcp/new-patients";
 
 export const LIST_CAP = 50;
 
@@ -288,9 +289,11 @@ const scheduleInput = z.object({
 
 export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
   name: "goat_schedule_day",
-  title: "Schedule For A Day",
+  title: "Schedule And New Patients For A Day",
   description:
-    "The schedule for one day: time, patient, visit type, status, provider, room, and location, plus counts by status. \"Who hasn't checked in\" means visits still Scheduled that day.",
+    "The schedule for one day: time, patient, visit type, status, provider, room, and location, plus counts by status. \"Who hasn't checked in\" means visits still Scheduled that day. " +
+    "For any new-patient question (\"who do I have left for new patients today\", \"new patients today\", \"new patient intake\"), use this tool and answer from its new_patients part: " +
+    "new patients means BOTH the new-patient visits booked that day (Booked Today) AND everyone still in New Patient Intake, including people not booked yet and people with no case. Always list both groups.",
   kind: "read",
   area: "appointments",
   input: scheduleInput,
@@ -311,9 +314,17 @@ export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
       const s = apptStatus(a.status);
       counts[s] = (counts[s] ?? 0) + 1;
     }
+    let newPatients: unknown = { available: false, why: "Your NoteGoat role can't open the Patient List, so G.O.A.T. can't check New Patient Intake." };
+    if (caller.access.canView("patients")) {
+      const all = await caller.reader.appointments(caller.workspaceId, {});
+      newPatients = all.ok
+        ? newPatientsForDay({ caller, scope: loc.scope, day, today, patients, appts: all.data })
+        : { available: false, why: "New Patient Intake couldn't be read just now." };
+    }
     return {
       ok: true,
       data: {
+        new_patients: newPatients,
         date: usDate(day),
         weekday: weekdayName(day),
         is_today: day === today,

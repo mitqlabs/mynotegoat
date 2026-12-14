@@ -1275,6 +1275,45 @@ test("no write calls and no service-role key in connector code", () => {
     assert.doesNotMatch(src, /localStorage/, `localStorage in ${f}`);
   }
 });
+test("new patients include New Patient Intake, split into booked and not booked", async () => {
+  resetWrites();
+  // Sam: booked NP today. Mher: intake, no case, no appointment. Lena: intake, NP booked another day.
+  extraPatients.push(
+    pat("np1", "Wambaa, Sam", { attorney: "", matrix: {} }),
+    pat("np2", "Grigoryan, Mher", { attorney: "", matrix: {}, date_of_loss: "" }),
+    pat("np3", "Later, Lena", { attorney: "", matrix: {} }),
+  );
+  extraAppts.push(
+    ap("npa1", "np1", "2026-12-08", "Scheduled", "PI New Patient", "13:00"),
+    ap("npa2", "np3", "2026-12-10", "Scheduled", "PI New Patient", "10:00"),
+  );
+  try {
+    const c = await callerFor("tok-owner");
+    const d = data(await run(scheduleDayTool as unknown as ToolDef, c, { date: "today" }));
+    const np = d.new_patients;
+    assert.deepEqual(np.booked.patients.map((x: { name: string }) => x.name), ["Sam Wambaa"]);
+    assert.equal(np.booked.label, "Booked Today");
+    assert.equal(np.booked.patients[0].time, "1:00 PM");
+    const notBooked = np.in_new_patient_intake_not_booked.patients.map((x: { name: string }) => x.name);
+    assert.ok(notBooked.includes("Mher Grigoryan"), "intake not booked: " + notBooked);
+    assert.ok(!notBooked.includes("Sam Wambaa"));
+    assert.equal(np.in_new_patient_intake_not_booked.label, "In New Patient Intake, Not Booked");
+    assert.deepEqual(np.in_new_patient_intake_booked_another_day.patients.map((x: { name: string; scheduled_new_patient_visit: string }) => [x.name, x.scheduled_new_patient_visit]), [["Lena Later", "12/10/2026 · 10:00 AM"]]);
+    // Same intake list as the G.O.A.T. Page briefing.
+    const b = data(await run(dailyBriefingTool as unknown as ToolDef, c, {}));
+    const briefIntake = b.new_patient_intake.patients.map((x: { name: string }) => x.name).sort();
+    const split = [...notBooked, ...np.in_new_patient_intake_booked_another_day.patients.map((x: { name: string }) => x.name), ...np.booked.patients.filter((x: { in_new_patient_intake: boolean }) => x.in_new_patient_intake).map((x: { name: string }) => x.name)].sort();
+    assert.deepEqual(split, briefIntake);
+    assert.deepEqual(b.new_patients.in_new_patient_intake_not_booked.patients.map((x: { name: string }) => x.name).sort(), [...notBooked].sort());
+    assert.match(scheduleDayTool.description, /New Patient Intake/);
+    assert.match(MCP_INSTRUCTIONS, /New Patient Intake/);
+    const att = data(await run(attentionTodayTool as unknown as ToolDef, c, {}));
+    assert.ok(att.needs_attention.some((l: string) => /New Patient Intake.*Mher Grigoryan/.test(l)), JSON.stringify(att.needs_attention));
+    assert.deepEqual(writerLog, []);
+  } finally {
+    resetWrites();
+  }
+});
 test("tools only used the reader's read methods", () => {
   assert.deepEqual(writes.filter((w) => !["then", "constructor"].includes(w)), []);
 });
