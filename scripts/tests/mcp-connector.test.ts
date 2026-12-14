@@ -20,6 +20,7 @@ import { safeNextPath } from "../../src/lib/goat-app";
 import { groupPatientCases } from "../../src/lib/patient-folders";
 import { ENCOUNTER_COLUMNS } from "../../src/lib/mcp/reader";
 import { createElement } from "react";
+import { inIntake as inIntakeCtx, intakeIndexOf as intakeCtxOf } from "../../src/lib/mcp/tools/case-context";
 import { renderToStaticMarkup } from "react-dom/server";
 import { McpConnectorSettingsView } from "../../src/components/mcp-connector-settings";
 import { canChangeConnector, connectedAppsFrom, connectedOnLabel, nextConnectorSwitch, timezoneChoices } from "../../src/lib/mcp/connector-settings";
@@ -648,6 +649,13 @@ test("office clock follows the office timezone", () => {
 });
 
 // ---- Phase 1C: G.O.A.T. Connector settings ---------------------------------
+test("New Patient Intake follows the app rule: stays until a visit is Checked In", () => {
+  const patient = { id: "pX", full_name: "Fable, Nikolai", attorney: "Self", is_cash_patient: false } as never;
+  const visit = (status: string, type = "New Patient") => ({ id: "v", patient_id: "pX", patient_name: "Fable, Nikolai", provider: "", location: "", appointment_type: type, room: "", date: "12/14/2026", start_time: "09:00", duration_min: 30, status });
+  assert.equal(inIntakeCtx(patient, intakeCtxOf([visit("Scheduled")] as never, "2026-12-14")), true, "booked only: still in intake, even with an attorney");
+  assert.equal(inIntakeCtx(patient, intakeCtxOf([visit("Checked In")] as never, "2026-12-14")), false, "checked in: done");
+  assert.equal(inIntakeCtx(patient, intakeCtxOf([visit("Scheduled"), visit("Checked Out", "Re-Exam")] as never, "2026-12-14")), false, "any seen visit counts");
+});
 test("settings: owner switch and timezone save shape; SOAP sharing stays off", () => {
   assert.deepEqual(nextConnectorSwitch(undefined, { enabled: true }), { enabled: true, timezone: "America/Los_Angeles", soapText: false });
   assert.deepEqual(nextConnectorSwitch({ enabled: true, soapText: true }, { timezone: "America/Chicago" }), { enabled: true, timezone: "America/Chicago", soapText: false });

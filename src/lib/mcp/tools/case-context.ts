@@ -7,7 +7,7 @@ import { buildFollowUpItems, type FollowUpItem } from "@/lib/follow-up-queue";
 import { caseFlowOptions } from "@/lib/case-flow-options";
 import { normalizeDashboardWorkspaceSettings } from "@/lib/dashboard-workspace-settings";
 import { buildInitialExamIndex, patientInitialExamIso, type InitialExamIndex } from "@/lib/initial-exam-date";
-import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { buildNewPatientIntakeIndex, isInNewPatientIntake, type NewPatientIntakeIndex } from "@/lib/patient-list-intake";
 import { loadKv, loadPatientData, type PatientData } from "@/lib/mcp/data";
 import type { McpCaller } from "@/lib/mcp/session";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
@@ -25,17 +25,28 @@ export function isClosed(caller: McpCaller, status: string): boolean {
   return caller.closedStatuses.some((c) => c.trim().toLowerCase() === s);
 }
 
-export function intakeIndexOf(appts: AppointmentRowLite[]): InitialExamIndex {
-  return buildInitialExamIndex(appts.map((a) => ({ patientId: a.patient_id, patientName: a.patient_name, appointmentType: a.appointment_type || "", status: a.status, date: a.date })));
+/** Who is still in New Patient Intake: the schedule index plus "today" in the office time zone (YYYY-MM-DD). */
+export interface IntakeContext {
+  index: NewPatientIntakeIndex;
+  todayIso: string;
 }
 
-export function inIntake(p: PatientRowLite, index: InitialExamIndex): boolean {
-  return isInNewPatientIntake({ id: p.id, fullName: p.full_name, attorney: p.attorney, isCashPatient: p.is_cash_patient === true, matrix: p.matrix ?? undefined }, index);
+export function intakeIndexOf(appts: AppointmentRowLite[], todayIso: string): IntakeContext {
+  return {
+    index: buildNewPatientIntakeIndex(
+      appts.map((a) => ({ patientId: a.patient_id, patientName: a.patient_name, appointmentType: a.appointment_type || "", status: a.status, date: a.date, startTime: a.start_time || "" })),
+    ),
+    todayIso,
+  };
+}
+
+export function inIntake(p: PatientRowLite, ctx: IntakeContext): boolean {
+  return isInNewPatientIntake({ id: p.id, fullName: p.full_name, attorney: p.attorney, isCashPatient: p.is_cash_patient === true, matrix: p.matrix ?? undefined }, ctx.index, ctx.todayIso);
 }
 
 /** Open PI case: not cash, not a closed status, not still in New Patient Intake. */
-export function isOpenCase(caller: McpCaller, p: PatientRowLite, index: InitialExamIndex): boolean {
-  return !p.is_cash_patient && !isClosed(caller, p.case_status) && !inIntake(p, index);
+export function isOpenCase(caller: McpCaller, p: PatientRowLite, ctx: IntakeContext): boolean {
+  return !p.is_cash_patient && !isClosed(caller, p.case_status) && !inIntake(p, ctx);
 }
 
 export interface CaseWorld {
@@ -75,7 +86,7 @@ export function caseFlowItems(caller: McpCaller, world: CaseWorld, patients: Pat
       else if (a.patient_name) names.add(norm(a.patient_name));
     }
     for (const p of world.patients) if (names.has(norm(p.full_name))) patientIdsWithVisit.add(p.id);
-    index = intakeIndexOf(appts);
+    index = buildInitialExamIndex(appts.map((a) => ({ patientId: a.patient_id, patientName: a.patient_name, appointmentType: a.appointment_type || "", status: a.status, date: a.date })));
   }
   const records = patients.filter((p) => !p.is_cash_patient).map(toPatientRecord);
   return buildFollowUpItems(records, {

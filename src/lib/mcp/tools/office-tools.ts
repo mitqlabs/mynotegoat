@@ -79,7 +79,7 @@ function attentionItems({ caller, world, scope, today, nowHHMM }: AttentionInput
     if (late.length) out.push(`${late.length} visit${late.length === 1 ? "" : "s"} today past start time and not checked in: ${late.slice(0, 8).map((a) => `${displayName(byId.get(a.patient_id)?.full_name ?? a.patient_name)} (${time12(a.start_time)})`).join(", ")}.`);
     const noShow = day.filter((a) => apptStatus(a.status) === "No Show");
     if (noShow.length) out.push(`${noShow.length} no-show${noShow.length === 1 ? "" : "s"} today to rebook: ${noShow.slice(0, 8).map((a) => displayName(byId.get(a.patient_id)?.full_name ?? a.patient_name)).join(", ")}.`);
-    const index = intakeIndexOf(world.appts);
+    const index = intakeIndexOf(world.appts, today);
     const intake = patients.filter((p) => !p.is_cash_patient && inIntake(p, index));
     if (intake.length) out.push(`${intake.length} patient${intake.length === 1 ? "" : "s"} in New Patient Intake.`);
   }
@@ -256,7 +256,7 @@ export const dailyBriefingTool: ToolDef<typeof scopeInput> = {
       const biz = quickBiz(brief).text;
       data.quick_biz = money ? biz : biz.split("\n").filter((l) => !/collected/i.test(l)).join("\n");
       if (!caller.access.sectionHidden("reExam")) {
-        const index = intakeIndexOf(world.appts ?? []);
+        const index = intakeIndexOf(world.appts ?? [], today);
         const items = caseFlowItems(caller, world, patients.filter((p) => isOpenCase(caller, p, index)));
         data.case_review = caseReviewAnswer(
           { mode: "summary" },

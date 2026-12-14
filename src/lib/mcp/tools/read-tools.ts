@@ -251,7 +251,8 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
     const next = visits.find((v) => apptStatus(v.status) === "Scheduled" && v.date >= today);
     const intake = isInNewPatientIntake(
       { id: p.id, fullName: p.full_name, attorney: p.attorney, isCashPatient: p.is_cash_patient === true, matrix: { initialExam: m.initialExam } },
-      visits.map((v) => ({ patientId: v.patient_id, patientName: v.patient_name, appointmentType: v.appointment_type, status: v.status, date: v.date })),
+      visits.map((v) => ({ patientId: v.patient_id, patientName: v.patient_name, appointmentType: v.appointment_type, status: v.status, date: v.date, startTime: v.start_time })),
+      today,
     );
     return {
       ok: true,

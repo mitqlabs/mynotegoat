@@ -261,7 +261,7 @@ export const listCasesTool: ToolDef<typeof casesInput> = {
     if (!world || (needsSchedule && !world.appts)) return { ok: false, refusal: CANT_VERIFY };
     const today = isoDateInZone(now, caller.timezone);
     const appts = world.appts ?? [];
-    const index = intakeIndexOf(appts);
+    const index = intakeIndexOf(appts, today);
     const atty = (args.attorney ?? "").trim().toLowerCase();
     const scoped = world.patients.filter((p) => inScope(caller, loc.scope, p.location_id));
     const open = scoped.filter((p) => isOpenCase(caller, p, index));
