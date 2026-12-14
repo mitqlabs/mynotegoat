@@ -32,6 +32,7 @@ import {
 } from "@/lib/mcp/tools/shared";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import { loadPatients } from "@/lib/mcp/data";
+import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { newPatientsForDay } from "@/lib/mcp/new-patients";
 
 export const LIST_CAP = 50;
@@ -210,7 +211,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
   name: "goat_get_patient",
   title: "Patient Details",
   description:
-    "One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, key case dates, and their last checked-out and next scheduled visit when this person can open the Schedule. No SOAP text and no billing figures.",
+    "One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
   kind: "read",
   area: "patients",
   input: getPatientInput,
@@ -265,6 +266,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
         address: p.address || "",
         alerts: (p.alerts ?? []).filter((a) => typeof a === "string" && a.trim()),
         in_new_patient_intake: intake,
+        billing_summary: await billingSummaryFor(caller, p),
         case_dates: caseDates,
         related_cases: hidden("relatedCases") ? [] : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
         visits: !canSchedule

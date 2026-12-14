@@ -496,7 +496,7 @@ test("goat_case_read: notes, Case Flow, to-dos, imaging, marks, details, extra D
   assert.equal(d.details.discharge, "12/01/2026");
   assert.equal(d.details.lien, "10/06/2026");
   assert.deepEqual(d.additional_dates_of_injury, ["11/15/2026"]);
-  assert.doesNotMatch(JSON.stringify(d), /soap|billed|paid/i);
+  assert.doesNotMatch(JSON.stringify(d), /soap/i);
 });
 test("goat_case_read: a member's hidden panel stays hidden", async () => {
   const d = (await ok(caseReadTool, await callerFor("tok-staff"), { patient: "p1" })).data;
@@ -1313,6 +1313,33 @@ test("new patients include New Patient Intake, split into booked and not booked"
   } finally {
     resetWrites();
   }
+});
+test("patient and case lookups include the billing summary (same figures as goat_billing_for_patient)", async () => {
+  const c = await callerFor("tok-owner");
+  for (const pid of ["p1", "p6"]) {
+    const bill = (await ok(billingForPatientTool, c, { patient: pid })).data;
+    for (const tool of [getPatientTool, caseReadTool]) {
+      const d = data(await run(tool as unknown as ToolDef, c, { patient: pid }));
+      const b = d.billing_summary;
+      assert.equal(b.available, true);
+      assert.deepEqual([b.total_billed, b.total_paid, b.balance_owed], [bill.billed, bill.paid, bill.owed]);
+      assert.equal(b.visits_with_charges, bill.encounters_with_charges);
+      assert.equal(b.last_payment_date, bill.paid_date || "No payment on file");
+    }
+  }
+  const p1 = data(await run(getPatientTool as unknown as ToolDef, c, { patient: "p1" })).billing_summary;
+  assert.equal(p1.total_billed, "$500.00");
+  assert.equal(p1.visits_with_charges, 2);
+  assert.equal(data(await run(caseReadTool as unknown as ToolDef, c, { patient: "p6" })).billing_summary.last_payment_date, "12/02/2026");
+  // Staff without billing: no figures.
+  const staff = data(await run(caseReadTool as unknown as ToolDef, await callerFor("tok-staff"), { patient: "p1" })).billing_summary;
+  assert.equal(staff.available, false);
+  assert.ok(!JSON.stringify(staff).includes("$"));
+  const staffP = data(await run(getPatientTool as unknown as ToolDef, await callerFor("tok-staff"), { patient: "p1" })).billing_summary;
+  assert.equal(staffP.available, false);
+  assert.match(caseReadTool.description, /billing_summary/);
+  assert.match(getPatientTool.description, /billing_summary/);
+  assert.match(MCP_INSTRUCTIONS, /billing summary/);
 });
 test("tools only used the reader's read methods", () => {
   assert.deepEqual(writes.filter((w) => !["then", "constructor"].includes(w)), []);
