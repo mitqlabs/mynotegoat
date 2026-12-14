@@ -24,6 +24,7 @@ import {
   findSectionMacro,
   friendlyOptionLabel,
   isCustomSection,
+  isOfficeVitalQuestion,
   isStaffOnlyOption,
   liveForms,
   macroNameKey,
@@ -488,7 +489,7 @@ function MacroQuestionsEditor({ section: s, macro, macros, patch }: { section: F
   return (
     <div className="space-y-2">
       <p className="text-xs text-[var(--text-muted)]">Choose which of this macro&apos;s questions patients answer. Hover an option box to see the exact words that go in the note.</p>
-      {macro.questions.map((q) => {
+      {macro.questions.filter((q) => !isOfficeVitalQuestion(macro.buttonName, q.label)).map((q) => {
         const o = s.questions?.[q.id] ?? {};
         const onlyKeys = (s.onlyQuestions ?? []).map((k) => k.toLowerCase().trim());
         const inOnly = !onlyKeys.length || onlyKeys.includes(q.id.toLowerCase()) || onlyKeys.includes(q.label.toLowerCase().trim());

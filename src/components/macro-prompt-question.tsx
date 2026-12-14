@@ -8,6 +8,8 @@ import {
   toggleAllMacroCheckboxes,
   toggleMacroCheckbox,
 } from "@/lib/macro-multiselect";
+import { MedicationInput } from "@/components/medication-input";
+import { isMedicationLabel } from "@/lib/medication-suggest";
 import { macroAnswerTiedOption } from "@/lib/macro-show-if";
 import type { MacroAnswerMap, MacroQuestion } from "@/lib/macro-templates";
 import { isDecompressionSinglePick } from "@/lib/treatment-plans";
@@ -33,6 +35,7 @@ export function MacroPromptQuestion({
     .map((option) => option.trim())
     .filter((option): option is string => Boolean(option));
   const answerValue = answers[question.id];
+  const isMedication = isMedicationLabel(question.label) && !question.dateInput;
   // Decompression "Targeted Segment" / "Which program": one pick
   // per section even if the saved macro question is multi-select.
   const singlePick =
@@ -179,21 +182,40 @@ export function MacroPromptQuestion({
               <span className="pt-1 text-xs font-semibold text-[var(--text-muted)]">
                 Other / edit:
               </span>
-              <textarea
-                className="flex-1 resize-y rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
-                onChange={(event) =>
-                  setAnswers((current) => ({
-                    ...current,
-                    [question.id]: event.target.value,
-                  }))
-                }
-                placeholder="Pick an option above to start, or type your own"
-                rows={1}
-                value={freeTextEditableValue}
-              />
+              {isMedication ? (
+                <MedicationInput
+                  className="w-full resize-y rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
+                  multiline
+                  onChange={(next) => setAnswers((current) => ({ ...current, [question.id]: next }))}
+                  placeholder="Pick an option above to start, or type your own"
+                  rows={1}
+                  value={freeTextEditableValue}
+                  wrapperClassName="flex-1"
+                />
+              ) : (
+                <textarea
+                  className="flex-1 resize-y rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
+                  onChange={(event) =>
+                    setAnswers((current) => ({
+                      ...current,
+                      [question.id]: event.target.value,
+                    }))
+                  }
+                  placeholder="Pick an option above to start, or type your own"
+                  rows={1}
+                  value={freeTextEditableValue}
+                />
+              )}
             </label>
           </div>
         </>
+      ) : isMedication ? (
+        <MedicationInput
+          className="w-full rounded-xl border border-[var(--line-soft)] px-3 py-2"
+          onChange={(next) => setAnswers((current) => ({ ...current, [question.id]: next }))}
+          value={freeTextValue}
+          wrapperClassName="mt-2"
+        />
       ) : (
         <input
           className="mt-2 w-full rounded-xl border border-[var(--line-soft)] px-3 py-2"
