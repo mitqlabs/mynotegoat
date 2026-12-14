@@ -15,10 +15,12 @@ import { appConfirm } from "@/components/app-dialog";
 import { fetchKvValue, upsertKvValue } from "@/lib/kv-cloud";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
+import { demoOfficeActive } from "@/lib/demo-client";
 import { MCP_CONNECTOR_KEY, normalizeConnectorSwitch, type OfficeConnectorSwitch } from "@/lib/mcp/config";
 import {
   CONNECTOR_PROBE_PATH,
   canChangeConnector,
+  showConnectorPanel,
   connectedAppsFrom,
   connectedOnLabel,
   nextConnectorSwitch,
@@ -34,6 +36,7 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
   const { roleTier } = useWorkspaceAccess();
   const owner = canChangeConnector(roleTier);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [demoOnly, setDemoOnly] = useState(true);
   const [address, setAddress] = useState("");
   const [office, setOffice] = useState<OfficeConnectorSwitch | null>(null);
   const [saving, setSaving] = useState(false);
@@ -47,8 +50,9 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
       .then(async (res) => {
         if (!live) return;
         if (!res.ok) return setAvailable(false);
-        const meta = (await res.json().catch(() => ({}))) as { resource?: unknown };
+        const meta = (await res.json().catch(() => ({}))) as { resource?: unknown; goat_demo_only?: unknown };
         setAddress(typeof meta.resource === "string" ? meta.resource : "");
+        setDemoOnly(meta.goat_demo_only !== false);
         setAvailable(true);
       })
       .catch(() => live && setAvailable(false));
@@ -64,11 +68,14 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
     setApps(error ? { state: "error" } : { state: "ready", apps: connectedAppsFrom(data) });
   }, []);
 
+  // Real offices see nothing while G.O.A.T.+ is Demo-only (same Demo Office check the rest of the app uses).
+  const visible = showConnectorPanel({ available: available === true, demoOnly, demoOffice: demoOfficeActive() });
+
   useEffect(() => {
-    if (!available) return;
+    if (!visible) return;
     void fetchKvValue(MCP_CONNECTOR_KEY).then((value) => setOffice(normalizeConnectorSwitch(value)));
     void loadApps();
-  }, [available, loadApps]);
+  }, [visible, loadApps]);
 
   const save = async (patch: Partial<Pick<OfficeConnectorSwitch, "enabled" | "timezone">>) => {
     if (!owner || !office) return;
@@ -97,7 +104,7 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
     await loadApps();
   };
 
-  if (!available) return null;
+  if (!visible) return null;
 
   return (
     <McpConnectorSettingsView

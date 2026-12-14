@@ -71,3 +71,14 @@ export function connectedOnLabel(iso: string, timeZone: string = DEFAULT_OFFICE_
 }
 
 export const CONNECTOR_PROBE_PATH = "/.well-known/oauth-protected-resource/api/mcp";
+
+/**
+ * Whether Settings → G.O.A.T. shows the G.O.A.T.+ panel. Hidden while the
+ * connector is off here, and while it is Demo-only unless this is the Demo
+ * Office, so real offices see no change. Fails closed: an unknown answer
+ * (no flag in the reply) is treated as Demo-only.
+ */
+export function showConnectorPanel(opts: { available: boolean; demoOnly: boolean; demoOffice: boolean }): boolean {
+  if (!opts.available) return false;
+  return opts.demoOnly ? opts.demoOffice : true;
+}

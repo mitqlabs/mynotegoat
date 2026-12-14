@@ -27,7 +27,7 @@ import { createElement } from "react";
 import { inIntake as inIntakeCtx, intakeIndexOf as intakeCtxOf } from "../../src/lib/mcp/tools/case-context";
 import { renderToStaticMarkup } from "react-dom/server";
 import { McpConnectorSettingsView } from "../../src/components/mcp-connector-settings";
-import { canChangeConnector, connectedAppsFrom, connectedOnLabel, nextConnectorSwitch, timezoneChoices } from "../../src/lib/mcp/connector-settings";
+import { canChangeConnector, connectedAppsFrom, connectedOnLabel, nextConnectorSwitch, showConnectorPanel, timezoneChoices } from "../../src/lib/mcp/connector-settings";
 import { registerGoatServer, registeredTools, runTool } from "../../src/lib/mcp/server";
 import { getPatientTool, scheduleDayTool, searchPatientsTool, visitsTool, whoamiTool } from "../../src/lib/mcp/tools/read-tools";
 import { isoDateInZone, parseDateInput } from "../../src/lib/mcp/tools/shared";
@@ -747,11 +747,40 @@ test("settings screen: Title Case labels, Disconnect per app, owner-only control
   const none = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: true, apps: { state: "ready", apps: [] } }));
   assert.match(none, /No Connected Apps/);
 });
+test("settings panel: while Demo-only, real offices see nothing; Demo Office and connector-off behave", async () => {
+  assert.equal(showConnectorPanel({ available: true, demoOnly: true, demoOffice: true }), true, "Demo Office sees it");
+  assert.equal(showConnectorPanel({ available: true, demoOnly: true, demoOffice: false }), false, "a real office sees nothing while Demo-only");
+  assert.equal(showConnectorPanel({ available: false, demoOnly: true, demoOffice: true }), false, "connector off: hidden everywhere");
+  assert.equal(showConnectorPanel({ available: false, demoOnly: false, demoOffice: false }), false, "connector off: hidden everywhere");
+  assert.equal(showConnectorPanel({ available: true, demoOnly: false, demoOffice: false }), true, "once Demo-only is lifted, real offices can see it");
+  // The address the panel asks tells it whether Demo-only is on, and fails closed if the answer is missing.
+  const comp = readFileSync(join(__dirname, "../../src/components/mcp-connector-settings.tsx"), "utf8");
+  assert.match(comp, /useState\(true\)/, "Demo-only assumed until the server says otherwise");
+  assert.match(comp, /goat_demo_only !== false/);
+  const { GET } = await import("../../src/app/.well-known/oauth-protected-resource/[[...path]]/route");
+  const saved = { ...process.env };
+  try {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.MCP_CONNECTOR_ENABLED = "true";
+    delete process.env.MCP_CONNECTOR_DEMO_ONLY;
+    const on = await GET(new Request("https://www.example.com/.well-known/oauth-protected-resource/api/mcp"));
+    assert.equal(on.status, 200);
+    assert.equal(((await on.json()) as { goat_demo_only: boolean }).goat_demo_only, true, "Demo-only is the default");
+    process.env.MCP_CONNECTOR_DEMO_ONLY = "0";
+    assert.equal(((await (await GET(new Request("https://www.example.com/x"))).json()) as { goat_demo_only: boolean }).goat_demo_only, false);
+    delete process.env.MCP_CONNECTOR_ENABLED;
+    assert.equal((await GET(new Request("https://www.example.com/x"))).status, 404, "connector off: 404, nothing changes");
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  }
+});
 test("settings page and Handbook wire in the connector section", () => {
   const root = join(__dirname, "../../src");
   assert.match(readFileSync(join(root, "app/(portal)/settings/goat/page.tsx"), "utf8"), /<McpConnectorSettings \/>/);
   const comp = readFileSync(join(root, "components/mcp-connector-settings.tsx"), "utf8");
-  assert.match(comp, /if \(!available\) return null;/, "hidden while the connector is off");
+  assert.match(comp, /if \(!visible\) return null;/, "hidden while the connector is off or the office is not the Demo Office");
+  assert.match(comp, /demoOfficeActive\(\)/, "reuses the app's existing Demo Office check");
   assert.doesNotMatch(comp, /localStorage/);
   assert.match(readFileSync(join(root, "lib/handbook-goat.ts"), "utf8"), /G\.O\.A\.T\.\+ \(AI apps/);
 });
