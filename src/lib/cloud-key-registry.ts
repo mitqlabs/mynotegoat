@@ -23,6 +23,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.key-dates.v1": "workspace",
   "casemate.schedule-settings.v1": "workspace",
   "casemate.sms-templates.v1": "workspace",
+  // Settings → Templates → Attorney / Patient Email Templates (one list, each marked attorney or patient).
+  "casemate.email-templates.v1": "workspace",
   "casemate.patient-forms.v1": "workspace",
   "casemate.sms-reminders.v1": "workspace",
   // Per-shortcut last run. The queue writes this. The Text Reminders page reads it.
@@ -43,6 +45,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.patient-follow-up-overrides.v1": "workspace",
   "casemate.files.v1": "workspace",
   "casemate.billing-macros.v1": "workspace",
+  // Settings → Billing Macro Settings → Price Schedules (dated price lists). Its own key on purpose.
+  "casemate.price-schedules.v1": "workspace",
   "casemate.soap-macros.v1": "workspace",
   "casemate.macro-library.v1": "workspace",
   "casemate.quick-stats-settings.v1": "workspace",

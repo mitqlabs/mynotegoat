@@ -16,7 +16,7 @@ import { caseStatusLabel, loadCaseStatuses } from "@/lib/case-statuses";
  *           → "What should it say?" → a Send card (nothing is queued before Send)
  */
 import { isEverydayWord } from "@/lib/goat-name-guard";
-import { matchesSearchQuery } from "@/lib/search-match";
+import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { matchPatientsByName } from "@/lib/goat-notes";
 import { findNameAnywhere } from "@/lib/goat-commands";
 import { CHIPS, detectBrief, parseTodo } from "@/lib/goat-briefs";
@@ -108,7 +108,7 @@ export function searchPatients(query: string, patients: FlowPatient[], limit = 8
   const q = query.trim();
   if (!q) return [];
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (p: FlowPatient) => matchesSearchQuery(query, [p.fullName, p.caseNumber, p.phone]);
+  const hit = (p: FlowPatient) => matchesPatientListQuery(query, [p.fullName, p.caseNumber, p.phone]);
   let found = patients.filter(hit);
   if (!found.length) found = matchPatientsByName(query, patients);
   const first = (p: FlowPatient) => (words[0] && nameParts(p.fullName).some((x) => x === words[0]) ? 0 : 1);

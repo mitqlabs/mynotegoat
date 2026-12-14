@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CashPaymentEntry } from "@/lib/mock-data";
 import { loadCashPayments, saveCashPayments } from "@/lib/cash-payments";
-import { notifyChange, onLocalChange } from "@/lib/local-sync";
+import { markLocalWrite, notifyChange, onLocalChange } from "@/lib/local-sync";
 import { logActivity } from "@/lib/activity-log";
 import { patients as patientDirectory } from "@/lib/mock-data";
 
@@ -60,6 +60,7 @@ export function useCashPayments() {
         if (next.length === 0) {
           delete merged[patientId];
         }
+        markLocalWrite(SYNC_KEY);
         saveCashPayments(merged);
         selfWriteCountRef.current++;
         notifyChange(SYNC_KEY);

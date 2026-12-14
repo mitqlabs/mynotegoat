@@ -12,7 +12,7 @@
  */
 
 import type { GoatContext } from "@/lib/goat";
-import { classifyDoc, docDate, fileFromDoctor, isImagingReport, resolveWho, type GoatDocType, type GoatFile } from "@/lib/goat-docs";
+import { classifyDoc, docDate, isPmPerson, fileFromDoctor, isImagingReport, resolveWho, type GoatDocType, type GoatFile } from "@/lib/goat-docs";
 import { groupsInQuestion, makeMatcher } from "@/lib/goat-terms";
 
 export interface ReportPick {
@@ -54,14 +54,14 @@ export function pickReport(ctx: GoatContext, question: string, ruleFileId?: stri
     const parts = p.name.replace(/\(.*?\)/g, " ").split(/[^A-Za-z'-]+/).filter((w) => w.length >= 4 && !/^(doctor|clinic|center|centre|medical|group|health|care|associates|solutions|institute|pain|spine)$/i.test(w));
     if (parts.some((w) => new RegExp(`\\b${w.replace(/[^A-Za-z'-]/g, "")}\\b`, "i").test(question))) who.people.push(p);
   }
-  const whoMatchers = who.people.map((p) => ({ name: p.name }));
+  const whoMatchers = who.people.map((p) => ({ name: p.name, pm: isPmPerson(p) }));
   const specialty = makeMatcher(who.specialtyGroups.flatMap((g) => g.terms).filter((t) => t.length > 3));
   const wantsReferral = /\b(referral|referred|order form|authori[sz]ation)\b/i.test(question);
 
   type Cand = { file: GoatFile; type: GoatDocType; who: string[]; whoScore: number; ts: number; date: string; label: "dated" | "uploaded"; signal: number };
   const cands: Cand[] = files.map((file) => {
     const text = fullText(file);
-    const names = whoMatchers.filter(({ name }) => fileFromDoctor(file, name)).map(({ name }) => name);
+    const names = whoMatchers.filter(({ name, pm }) => fileFromDoctor(file, name, pm)).map(({ name }) => name);
     const whoScore = names.length ? 2 : specialty.terms.length && (specialty.test(text) || specialty.test(file.name)) ? 1 : 0;
     const { date, label } = docDate(file);
     const [mm, dd, yy] = date.split("/").map(Number);

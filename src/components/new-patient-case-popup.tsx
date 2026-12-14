@@ -24,8 +24,8 @@ const emptyDraft: CasePopupDraft = { attorney: "", attorneyPhone: "", dateOfLoss
  * all optional. Picking a firm fills the phone. SELF is self-represented:
  * the attorney is SELF and the phone stays blank. A date of injury fills
  * the case number. Save is the parent's job (book the visit and store the
- * exam date). The chart leaves New Patient Intake only when an attorney is
- * set (SELF counts) and that exam is booked or an Initial Exam date is saved.
+ * exam date). The chart leaves New Patient Intake only when its New Patient visit is
+ * Checked In (or it was already seen).
  */
 export function NewPatientCasePopup({
   initial,
@@ -275,8 +275,8 @@ export function NewPatientCasePopup({
           {!showPatientPicker && !askKind && (
           <p className="text-xs text-[var(--text-muted)]">
             {purpose === "intake"
-              ? "Save writes this onto the chart. An Initial Exam date books the New Patient visit, with the time if you add one. They leave New Patient Intake only when an attorney is set (Self counts) and that visit is booked."
-              : "Save keeps this with the new patient. Create Patient books the New Patient visit if you enter an Initial Exam date, with the time if you add one. They stay in New Patient Intake until an attorney is set (Self counts) and that visit is booked."}
+              ? "Save writes this onto the chart. An Initial Exam date books the New Patient visit, with the time if you add one. They stay in New Patient Intake until that visit is Checked In."
+              : "Save keeps this with the new patient. Create Patient books the New Patient visit if you enter an Initial Exam date, with the time if you add one. They stay in New Patient Intake until that visit is Checked In."}
           </p>
           )}
           {message && !conflict && (

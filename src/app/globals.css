@@ -129,6 +129,12 @@ button {
   font: inherit;
 }
 
+/* A link styled as a shared button (.btn) must match real <button>s exactly.
+   Unlayered like the rule above, so it beats .btn in @layer components. */
+a.btn {
+  font: inherit;
+}
+
 input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
 select,
 textarea {

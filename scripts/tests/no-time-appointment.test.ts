@@ -42,6 +42,6 @@ assert.equal(to12h("13:05"), "1:05 PM");
 const index = buildInitialExamIndex(loaded.filter((a) => a.id === "a1").map((a) => ({ ...a })));
 const patient = { id: "p1", fullName: "Doe, Jane", attorney: "Ward Law", matrix: {} };
 assert.equal(patientInitialExamInfo(patient, index, "2026-12-07").date, "11/12/2026");
-assert.equal(isInNewPatientIntake(patient, index), false, "attorney + no-time New Patient visit leaves New Patient Intake");
+assert.equal(isInNewPatientIntake(patient, [loaded.find((a) => a.id === "a1")!], "2026-11-13"), true, "attorney + no-time New Patient visit not checked in stays in New Patient Intake");
 
 console.log("no-time-appointment ok");

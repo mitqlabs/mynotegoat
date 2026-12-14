@@ -3,6 +3,8 @@
 import { NumberInput } from "@/components/number-input";
 import { useMemo, useState } from "react";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
+import { usePriceSchedules } from "@/hooks/use-price-schedules";
+import { packagePriceFor, priceFor } from "@/lib/price-schedules";
 import type { TreatmentPackage } from "@/lib/billing-macros";
 import { appConfirm } from "@/components/app-dialog";
 
@@ -78,6 +80,10 @@ export function PackageBuilderSettingsPanel() {
     reorderPackageTreatments,
     shiftPackageTreatment,
   } = useBillingMacros();
+  // Retail totals use the price list in effect today (Price Schedules).
+  const { priceSchedules } = usePriceSchedules();
+  const todayPrice = (treatment: { id: string; unitPrice: number }) =>
+    priceFor(treatment.id, "", billingMacros, priceSchedules) ?? treatment.unitPrice;
 
   // Per-family draft for the inline "Add Tier" form. Keyed by family
   // key so each family has its own scratch.
@@ -432,12 +438,12 @@ export function PackageBuilderSettingsPanel() {
                         if (!treatment) return sum;
                         return (
                           sum +
-                          treatment.unitPrice * treatment.defaultUnits * item.visits
+                          todayPrice(treatment) * treatment.defaultUnits * item.visits
                         );
                       }, 0);
                       const discountAmount = Math.max(
                         0,
-                        retailTotal - entry.discountedPrice,
+                        retailTotal - packagePriceFor(entry, "", priceSchedules),
                       );
                       const discountPercent =
                         retailTotal > 0 ? (discountAmount / retailTotal) * 100 : 0;
@@ -767,7 +773,7 @@ export function PackageBuilderSettingsPanel() {
                                     />
                                     <p className="text-sm font-semibold">
                                       {toCurrency(
-                                        treatment.unitPrice *
+                                        todayPrice(treatment) *
                                           treatment.defaultUnits *
                                           item.visits,
                                       )}

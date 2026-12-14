@@ -54,3 +54,39 @@ assert.match(readFileSync("src/components/patient-case-file.tsx", "utf8"), /matc
 assert.doesNotMatch(folderList, /toLowerCase\(\)\.includes\(q\)/);
 
 console.log("patient-list-search ok");
+
+// "martirosyan art": "art" is inside "Martirosyan" but does not start a name word,
+// so only Artur matches. Each typed word must start a DIFFERENT name word.
+{
+  const family = ["Martirosyan, Tatevik", "Martirosyan, Khatun", "Martirosyan, Mihran", "Martirosyan, Lili", "Martirosyan, Artur"];
+  const hits = (query: string) => family.filter((name) => matchesPatientListQuery(query, [name]));
+  assert.deepEqual(hits("martirosyan art"), ["Martirosyan, Artur"]);
+  assert.deepEqual(hits("art martirosyan"), ["Martirosyan, Artur"], "order does not matter");
+  assert.deepEqual(hits("Martirosyan, Art"), ["Martirosyan, Artur"], "comma between words");
+  assert.deepEqual(hits("MARTIROSYAN AR"), ["Martirosyan, Artur"], "case does not matter");
+  assert.deepEqual(hits("martirosyan"), family, "last name alone still finds the whole family");
+  assert.deepEqual(hits("art"), ["Martirosyan, Artur"], "a single word matches the start of any name word");
+  assert.deepEqual(hits("irosyan"), [], "middle of a name word is not a match");
+  assert.deepEqual(hits("martirosyan martirosyan"), [], "the same name word cannot satisfy two typed words");
+  assert.deepEqual(hits("tatevik"), ["Martirosyan, Tatevik"]);
+}
+// Middle names and hyphenated names are separate name words.
+assert.equal(matchesPatientListQuery("ann smith", ["Smith-Jones, Mary Ann"]), true);
+assert.equal(matchesPatientListQuery("jones mary", ["Smith-Jones, Mary Ann"]), true);
+// Phone, DOB and case number keep matching inside the digits / without punctuation.
+assert.equal(matchesPatientListQuery("2965447", ["Gevorgyan, Aram", "747-296-5447"]), true, "phone digits inside");
+assert.equal(matchesPatientListQuery("7472965447", ["Gevorgyan, Aram", "747-296-5447"]), true, "full phone digits");
+assert.equal(matchesPatientListQuery("ts020326", ["Tyler Smith", "TS-020326-3"]), true, "case number without hyphens");
+assert.equal(matchesPatientListQuery("martirosyan 10/11/2023", ["Martirosyan, Artur", "2023-10-11", "10/11/2023"]), true, "name + DOI");
+
+for (const f of [
+  "src/components/encounter-workspace.tsx",
+  "src/app/(portal)/billing/page.tsx",
+  "src/lib/goat-slash-flow.ts",
+  "src/lib/reminder-automation.ts",
+]) {
+  const src = readFileSync(f, "utf8");
+  assert.match(src, /matchesPatientListQuery\(/, `${f} uses the shared patient matcher`);
+}
+
+console.log("patient-list-search martirosyan ok");

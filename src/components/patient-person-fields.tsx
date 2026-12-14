@@ -2,6 +2,8 @@
 
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { SmsSendMenu } from "@/components/sms-send-menu";
+import { CopyEmailButton } from "@/components/copy-email-button";
+import { EmailTemplateMenu } from "@/components/email-template-menu";
 import { maritalStatusOptions, type MaritalStatus } from "@/lib/marital-status";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { downloadVCard } from "@/lib/vcard";
@@ -62,6 +64,30 @@ export function usDateToIso(value: string) {
     return "";
   }
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Next to the patient's email: the P email button (pick a Patient Email Template and
+ * your mail app opens, filled in) and Copy. Same square icon buttons as the phone row.
+ */
+function PatientEmailButtons({ value, className }: { value: PatientPersonDraft; className: string }) {
+  const email = value.email.trim();
+  if (!email) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5" data-testid="patient-email-buttons">
+      {email.includes("@") && (
+        <EmailTemplateMenu
+          align="right"
+          className={className}
+          patient={{ firstName: value.firstName, lastName: value.lastName, dob: value.dob }}
+          testId="patient-email-menu"
+          to={email}
+          variant="P"
+        />
+      )}
+      <CopyEmailButton className={className} testId="patient-email-copy" value={email} />
+    </span>
+  );
 }
 
 type IdentityProps = {
@@ -222,15 +248,22 @@ export function PatientIdentityFields({
           {value.maritalStatus === "Other" && <option value="Other">Other</option>}
         </select>
       </label>
-      <label className={`grid gap-1 ${emailClassName ?? ""}`}>
+      <div className={`grid gap-1 ${emailClassName ?? ""}`}>
         <span className="text-sm font-semibold text-[var(--text-muted)]">Patient Email</span>
-        <input
-          className="min-w-0 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
-          onChange={(event) => set({ email: event.target.value })}
-          type="email"
-          value={value.email}
-        />
-      </label>
+        <div className="flex items-center gap-2">
+          <input
+            aria-label="Patient Email"
+            className="min-w-0 flex-1 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2"
+            onChange={(event) => set({ email: event.target.value })}
+            type="email"
+            value={value.email}
+          />
+          <PatientEmailButtons
+            className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
+            value={value}
+          />
+        </div>
+      </div>
     </>
   );
 }
@@ -407,15 +440,19 @@ export function PatientCaseHeaderFields({
         </label>
       </div>
       <div className="flex flex-wrap items-end gap-x-2 gap-y-1.5">
-        <label className="grid min-w-[12rem] flex-[1_1_14rem] gap-0.5">
+        <div className="grid min-w-[16rem] flex-[1_1_18rem] gap-0.5">
           <span className={caseLabel}>Email</span>
-          <input
-            className={caseInput}
-            onChange={(event) => set({ email: event.target.value })}
-            type="email"
-            value={value.email}
-          />
-        </label>
+          <div className="flex items-center gap-1.5">
+            <input
+              aria-label="Email"
+              className={caseInput}
+              onChange={(event) => set({ email: event.target.value })}
+              type="email"
+              value={value.email}
+            />
+            <PatientEmailButtons className={caseIconBtn} value={value} />
+          </div>
+        </div>
         <AddressFieldGroup
           embedded
           onChange={(address) => set({ address })}

@@ -7,7 +7,7 @@ import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { caseNumberOf } from "@/lib/follow-up-queue";
-import { matchesSearchQuery } from "@/lib/search-match";
+import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { patients as seedPatients } from "@/lib/mock-data";
 import { loadPatientDiagnosesMap, type PatientDiagnosisEntry } from "@/lib/patient-diagnoses";
 
@@ -520,7 +520,7 @@ export default function BillingPage() {
     if (lockedName && rawQuery === lockedName) return [];
     return patientRows
       .filter((entry) =>
-        matchesSearchQuery(patientSearch, [
+        matchesPatientListQuery(patientSearch, [
           entry.fullName,
           entry.phone,
           entry.attorney,

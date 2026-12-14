@@ -12,6 +12,7 @@ import {
   carryoverDates,
   cloneTreatmentPlanContent,
   isDecompressionMacroName,
+  newPlanFormDefaults,
   pickCarryoverSourcePlan,
   type WeekdayRegion,
   type DecompressionProgression,
@@ -158,14 +159,14 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
     return rows.sort((x, y) => x.iso.localeCompare(y.iso));
   }, [appointments]);
 
-  // New plans start from the patient's LAST plan (latest end date): same
-  // weekday regions / treatments / decompression settings, starting on the
-  // first weekday of its pattern after it ends (see carryoverDates) and
-  // running the same length. "Start blank" opts
-  // out. Nothing is written until Create Plan.
+  // "+ Treatment Plan" starts a BLANK plan: start date = today, end date
+  // empty, no weekday regions / treatments / decompression from the last
+  // plan (owner request, Dec 9 2026 — clearing a copied plan was annoying).
+  // Copying the last plan is opt-in only, via the "Copy last plan" link in
+  // the add form. Nothing is written until Create Plan.
   const carryoverSource = useMemo(() => pickCarryoverSourcePlan(plans), [plans]);
-  const [startBlank, setStartBlank] = useState(false);
-  const copyingFrom = startBlank ? null : carryoverSource;
+  const [copyLastPlan, setCopyLastPlan] = useState(false);
+  const copyingFrom = copyLastPlan ? carryoverSource : null;
 
   const resetAddDrafts = (source: typeof carryoverSource) => {
     const suggested = source ? carryoverDates(source, openDays) : null;
@@ -174,8 +175,10 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
   };
 
   const openAddForm = () => {
-    setStartBlank(false);
-    resetAddDrafts(carryoverSource);
+    const defaults = newPlanFormDefaults(getTodayUsDate());
+    setCopyLastPlan(defaults.copyLastPlan);
+    setStartDraft(defaults.startDate);
+    setEndDraft(defaults.endDate);
     setShowAdd(true);
   };
 
@@ -189,7 +192,7 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
         : {}),
     });
     setShowAdd(false);
-    setStartBlank(false);
+    setCopyLastPlan(false);
     setStartDraft(getTodayUsDate());
     setEndDraft("");
     if (plan) setExpandedPlanId(plan.id);
@@ -945,7 +948,7 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                       <button
                         className="font-semibold text-[var(--brand-primary)] underline-offset-2 hover:underline"
                         onClick={() => {
-                          setStartBlank(true);
+                          setCopyLastPlan(false);
                           resetAddDrafts(null);
                         }}
                         type="button"
@@ -955,11 +958,10 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                     </>
                   ) : (
                     <>
-                      <span>Starting blank.</span>
                       <button
                         className="font-semibold text-[var(--brand-primary)] underline-offset-2 hover:underline"
                         onClick={() => {
-                          setStartBlank(false);
+                          setCopyLastPlan(true);
                           resetAddDrafts(carryoverSource);
                         }}
                         type="button"

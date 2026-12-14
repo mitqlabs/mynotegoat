@@ -6,7 +6,7 @@
  * talks to a network, a database or a phone.
  */
 import type { PatientRecord } from "@/lib/mock-data";
-import { matchesSearchQuery } from "@/lib/search-match";
+import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import type { ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
 import { expandTokens } from "@/lib/sms-render";
 import {
@@ -794,7 +794,7 @@ export function searchPatientsToOptOut<T extends { id: string; fullName: string;
   const out: T[] = [];
   for (const patient of patients) {
     if (!patient.id || seen.has(patient.id) || patient.deleted || patient.textRemindersOff) continue;
-    if (!matchesSearchQuery(query, [patient.fullName, patient.phone])) continue;
+    if (!matchesPatientListQuery(query, [patient.fullName, patient.phone])) continue;
     seen.add(patient.id);
     out.push(patient);
     if (out.length === 8) break;

@@ -29,12 +29,14 @@ import { useGoatFiles } from "@/hooks/use-goat-files";
 import { useGoatAnswerPrefs } from "@/hooks/use-goat-answer-prefs";
 import { recFormatFromPrefs } from "@/lib/goat-answer-prefs";
 import { GoatSuggestion } from "@/components/goat-suggestion";
+import { RecommendationsReadView } from "@/components/recommendations-read-view";
 import { applyRecsSuggestion, specialistRecsSuggestion, type SpecialistRecsSuggestion } from "@/lib/specialist-recs-suggestion";
 import { useTreatmentPlans } from "@/hooks/use-treatment-plans";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { normalizeReviewStatus, reviewSelectOptionsFor, reviewStatusTone } from "@/lib/review-status";
 import { downloadVCard } from "@/lib/vcard";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
+import { crossesPriceCutover, loadPriceSchedules, priceForCharge, priceListLabelFor } from "@/lib/price-schedules";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
 import {
   complianceAccess,
@@ -1412,7 +1414,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     () => tasks.filter((task) => task.patientId === patient.id),
     [tasks, patient.id],
   );
-  const { encountersByNewest, updateEncounter, setSoapSection, addMacroRun, addCharge, deleteEncounter, setSignedAndConfirm, putEncounterRecords, syncEncounterTypeForAppointment } = useEncounterNotes();
+  const { encountersByNewest, updateEncounter, setSoapSection, addMacroRun, addCharge, updateCharge, deleteEncounter, setSignedAndConfirm, putEncounterRecords, syncEncounterTypeForAppointment } = useEncounterNotes();
   const { guardCheckout, checkoutNoteDialog } = useCheckoutNoteGuard();
   const { isFeatureEnabled } = useModuleVisibility();
   // Pulled in so encounter deletes cascade to the linked cash payment
@@ -1693,6 +1695,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const [specialistMessage, setSpecialistMessage] = useState("");
   const [contactGap, setContactGap] = useState<ContactGap | null>(null);
   const [editingSpecialist, setEditingSpecialist] = useState<SpecialistReferral | null>(null);
+  // Recommendations read view (bold headings, no dashes) vs. the textarea. Click the view to edit.
+  const [recsEditing, setRecsEditing] = useState(false);
+  const recsTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [imagingPanelsOpen, setImagingPanelsOpen] = useState<Record<ImagingPanelKey, boolean>>({
     xray: false,
     mri: false,
@@ -3538,6 +3543,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const openSpecialistEditor = (entry: SpecialistReferral, event?: MouseEvent<HTMLElement>) => {
     setEditingSpecialist({ ...entry });
+    setRecsEditing(false);
     // Start the editor on the dropdown unless this name isn't in Contacts.
     setEditingSpecialistTyping(false);
     setSpecialistEditorAnchor(event ? getPopupAnchorFromEvent(event) : null);
@@ -4749,6 +4755,20 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const proceed = (await appConfirm(`Merge this encounter (your note${chargeNote}) into the ${dateUs} ${appointment.appointmentType} appointment so they become one?${dateNote}${mergeNote}`));
     if (!proceed) return;
 
+    // Price Schedules: the date move crosses onto a different price list.
+    // Ask, defaulting to No. Saved charges keep their prices unless Yes.
+    const priceSchedules = loadPriceSchedules();
+    let repriceTo: string | null = null;
+    if (note.charges.length > 0 && crossesPriceCutover(note.encounterDate, dateUs, priceSchedules)) {
+      const fromLabel = priceListLabelFor(note.encounterDate, priceSchedules);
+      const toLabel = priceListLabelFor(dateUs, priceSchedules);
+      const reprice = await appConfirm(
+        `This visit moves from the ${fromLabel} price list to the ${toLabel} price list.\n\nReprice its ${note.charges.length} charge${note.charges.length === 1 ? "" : "s"} to ${toLabel} prices? No keeps the prices it has now.`,
+        { title: "Reprice This Visit's Charges?", confirmLabel: "Yes, Reprice", cancelLabel: "No, Keep Prices", defaultCancel: true },
+      );
+      if (reprice) repriceTo = dateUs;
+    }
+
     // 1) Point the note encounter at the appointment (durable link + aligned
     //    date/type) so it becomes the appointment's encounter.
     updateEncounter(note.id, {
@@ -4756,6 +4776,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       encounterDate: dateUs,
       appointmentType: appointment.appointmentType,
     });
+    if (repriceTo) {
+      for (const charge of note.charges) {
+        updateCharge(note.id, charge.id, {
+          unitPrice: priceForCharge(charge, repriceTo, charge.unitPrice, billingMacros, priceSchedules),
+        });
+      }
+    }
 
     // 2) Fold the occupant's content in, then delete it.
     if (merging) {
@@ -5507,7 +5534,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           {showCaseFields && (
             <div className="grid min-w-0 gap-1 self-start @min-[21rem]:col-span-2 @md:col-span-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Email</span>
-              <AttorneyEmailCopy contact={matchedAttorneyContact} key={matchedAttorneyContact?.name ?? ""} />
+              <AttorneyEmailCopy
+                contact={matchedAttorneyContact}
+                key={matchedAttorneyContact?.name ?? ""}
+                update={{ patient: attorneyUpdatePatient, appointments: patientAppointmentRecords, overrides: followUpOverridesByPatientId[patient.id] ?? null }}
+              />
             </div>
           )}
 
@@ -9118,24 +9149,39 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 </label>
               </div>
 
-              <label className="grid gap-1 min-w-0">
+              <div className="grid gap-1 min-w-0">
                 <span className="text-sm font-semibold text-[var(--text-muted)]">Recommendations</span>
+                {editingSpecialist.recommendations.trim() && !recsEditing ? (
+                  <RecommendationsReadView
+                    onEdit={() => {
+                      setRecsEditing(true);
+                      requestAnimationFrame(() => recsTextareaRef.current?.focus());
+                    }}
+                    text={editingSpecialist.recommendations}
+                  />
+                ) : (
                 <textarea
+                  aria-label="Recommendations"
+                  onBlur={() => setRecsEditing(false)}
+                  ref={recsTextareaRef}
                   // resize: both lets the user drag wider AND taller. min-w-full
                   // (not w-full) keeps it full-width by default but allows the
                   // browser-applied inline width from the drag handle to grow it
                   // past the parent without being snapped back to 100%.
                   className="min-h-[140px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    // Typing in a box that started empty keeps the textarea (no jump to the read view mid-typing).
+                    setRecsEditing(true);
                     setEditingSpecialist((current) =>
                       current ? { ...current, recommendations: event.target.value } : current,
-                    )
-                  }
+                    );
+                  }}
                   placeholder="Enter specialist recommendations..."
                   style={{ maxHeight: "60vh" }}
                   value={editingSpecialist.recommendations}
                 />
-              </label>
+                )}
+              </div>
 
               <GoatSuggestion
                 currentText={editingSpecialist.recommendations}
@@ -9144,6 +9190,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     current ? { ...current, recommendations: applyRecsSuggestion(current.recommendations, specialistGoatSuggestion.status === "found" ? specialistGoatSuggestion.text : "") } : current,
                   )
                 }
+                onReadFiles={goatFiles.readAll}
+                reading={goatFiles.reader.running}
                 suggestion={specialistGoatSuggestion}
                 suggestionText={specialistGoatSuggestion.status === "found" ? specialistGoatSuggestion.text : ""}
               />

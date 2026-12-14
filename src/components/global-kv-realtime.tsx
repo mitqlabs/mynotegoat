@@ -58,6 +58,8 @@
 import { useEffect } from "react";
 import { getSupabaseBrowserClient, getSessionUser } from "@/lib/supabase-browser";
 import { notifyChange, wasRecentlyWrittenLocally } from "@/lib/local-sync";
+import { UNION_MERGE_KEYS } from "@/lib/cloud-state";
+import { unionMerge } from "@/lib/kv-merge";
 
 export function GlobalKvRealtime() {
   useEffect(() => {
@@ -97,6 +99,18 @@ export function GlobalKvRealtime() {
                 const value = newRow?.value;
                 if (value === undefined || value === null) {
                   window.localStorage.removeItem(key);
+                } else if (UNION_MERGE_KEYS.has(key)) {
+                  // Keys merged by union on boot (cash payments, packages, …):
+                  // a stale or out-of-order echo must not drop a payment this
+                  // device saved. Combine both copies by id, newer edit wins.
+                  let localParsed: unknown = null;
+                  try {
+                    const raw = window.localStorage.getItem(key);
+                    localParsed = raw ? JSON.parse(raw) : null;
+                  } catch {
+                    localParsed = null;
+                  }
+                  window.localStorage.setItem(key, JSON.stringify(unionMerge(localParsed, value)));
                 } else {
                   window.localStorage.setItem(key, JSON.stringify(value));
                 }

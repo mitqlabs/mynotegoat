@@ -10,8 +10,10 @@ export type GoatSuggestionContent =
       blocks: Array<{ heading: string; items: string[] }>;
       /** The Patient File it was read from. */
       file: { name: string; date: string; dateLabel: "dated" | "uploaded" };
+      /** Chosen from its file name ("PM REPORT"); the doctor's name isn't in the file. */
+      nameOnly?: boolean;
     }
-  | { status: "no-report" | "no-recs"; message: string };
+  | { status: "no-report" | "no-recs"; message: string; /** Patient Files not read yet. */ unread?: number };
 
 /**
  * One shared "G.O.A.T. Suggestion" box: shows what G.O.A.T. read from a report,
@@ -24,6 +26,8 @@ export function GoatSuggestion({
   suggestionText,
   onUse,
   useLabel = "Use",
+  onReadFiles,
+  reading = false,
 }: {
   suggestion: GoatSuggestionContent;
   /** What's in the target field now (to show "Used" once the suggestion is in it). */
@@ -32,6 +36,10 @@ export function GoatSuggestion({
   suggestionText: string;
   onUse: () => void;
   useLabel?: string;
+  /** Reads this patient's files that aren't read yet (the G.O.A.T. panel's Read files). */
+  onReadFiles?: () => void;
+  /** The reader is working on files right now. */
+  reading?: boolean;
 }) {
   const used = suggestion.status === "found" && Boolean(suggestionText.trim()) && currentText.includes(suggestionText.trim());
   return (
@@ -64,10 +72,22 @@ export function GoatSuggestion({
             <p className="mt-2 border-t border-[var(--line-soft)] pt-1.5 text-xs text-[var(--text-muted)]">
               From: Patient Files — {suggestion.file.name}
               {suggestion.file.date ? ` (${suggestion.file.dateLabel === "dated" ? "Dated" : "Uploaded"} ${suggestion.file.date})` : ""}
+              {suggestion.nameOnly ? " — chosen because the file name says PM report; the doctor's name isn't in it" : ""}
             </p>
           </>
         ) : (
-          <p className="text-sm text-[var(--text-muted)]">{suggestion.message}</p>
+          <>
+            <p className="text-sm text-[var(--text-muted)]">{suggestion.message}</p>
+            {Boolean(suggestion.unread) && (reading || onReadFiles) && (
+              reading ? (
+                <p className="mt-1 text-xs text-[var(--text-muted)]">Reading files now… this updates when they finish.</p>
+              ) : (
+                <button className="mt-1 text-xs font-semibold text-[var(--brand-primary)] hover:underline" onClick={onReadFiles} type="button">
+                  Read files
+                </button>
+              )
+            )}
+          </>
         )}
       </div>
 

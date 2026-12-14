@@ -24,7 +24,12 @@ export function Highlight({ text, terms }: { text: string; terms: string[] }) {
 }
 
 /** One region's findings: a subheading, then each item on its own line, in full. */
-export function FindingsBlock({ block, highlight }: { block: GoatBlock; highlight: string[] }) {
+export function FindingsBlock({ block, highlight, tone }: {
+  block: GoatBlock;
+  highlight: string[];
+  /** "plain": heading in the normal text color (bold), not the blue accent. Default: unchanged. */
+  tone?: "plain";
+}) {
   const [all, setAll] = useState(false);
   const focused = block.focus && block.focus.length < block.items.length && !all;
   const shown = focused ? block.items.filter((_, i) => block.focus!.includes(i)) : block.items;
@@ -32,9 +37,9 @@ export function FindingsBlock({ block, highlight }: { block: GoatBlock; highligh
     <div className="mt-1.5">
       {block.heading &&
         (block.plain ? (
-          <div className="text-sm font-semibold text-[#2f7f93]">{block.heading}</div>
+          <div className={`text-sm font-semibold ${tone === "plain" ? "text-[var(--text-main)]" : "text-[#2f7f93]"}`}>{block.heading}</div>
         ) : (
-          <div className="text-xs font-semibold uppercase tracking-wide text-[#2f7f93]">{block.heading}</div>
+          <div className={`text-xs font-semibold uppercase tracking-wide ${tone === "plain" ? "text-[var(--text-main)]" : "text-[#2f7f93]"}`}>{block.heading}</div>
         ))}
       <ul className="mt-0.5 space-y-1 text-sm leading-snug">
         {shown.map((item, i) => (

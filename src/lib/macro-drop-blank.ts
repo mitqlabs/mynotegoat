@@ -209,40 +209,64 @@ function normalizedNatural(piece: Piece, natural: string): string {
 
 const HEADING = `(?:<(?:${INLINE_TAGS})\\b[^>]*>\\s*)*Musculature\\s*:?(?:&nbsp;|\\s)*(?:<br\\s*\\/?>)?(?:\\s*<\\/(?:${INLINE_TAGS})>)*(?:<br\\s*\\/?>)?`;
 
+/** Invisible marker (attribute on an empty span; never saved: the editor consumes it). */
+export const DROP_BLANK_CARET_ATTR = "data-drop-blank-caret";
+const CARET_MARK = `<span ${DROP_BLANK_CARET_ATTR}="1"></span>`;
+
 /**
- * Cut [start, end) out of the template. When that leaves an empty line, drop
- * it, and drop a "Musculature" heading that only labelled the removed line.
+ * Take only the finding sentences [start, end) out. When that leaves the line
+ * empty, the "Musculature" heading above it STAYS (bold + underlined, as
+ * today) so the user can type "Resolved" after it. An empty marker span marks
+ * the spot right after the heading for the caret; the editor removes it.
  */
 function cutLine(template: string, start: number, end: number): string {
   let head = template.slice(0, start);
   let tail = template.slice(end);
+
+  // The sentences are the whole contents of their own block (Cervical style:
+  // heading in the block before). Drop that empty block, keep the heading.
   const open = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>\\s*$`, "i").exec(head);
   const close = new RegExp(`^(?:\\s|&nbsp;|<br\\s*\\/?>)*<\\/(${BLOCK_TAG})>`, "i").exec(tail);
   if (open && close && open[1].toLowerCase() === close[1].toLowerCase()) {
-    head = head.slice(0, open.index);
-    tail = tail.slice(close[0].length);
-    const own = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>\\s*${HEADING}\\s*<\\/\\1>\\s*$`, "i").exec(head);
-    if (!own) return head + tail;
-    return removeSpacer(head.slice(0, own.index)) + tail;
+    // The block stays, empty but for a <br>, so the line under the heading is
+    // still there for the user to type on.
+    const before = head.slice(0, open.index);
+    head = head.slice(0, open.index + open[0].length);
+    tail = "<br>" + tail.slice(close.index);
+    const own = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>\\s*${HEADING}\\s*<\\/\\1>\\s*$`, "i").exec(before);
+    if (!own) return before + tail.slice("<br>".length + close[0].length);
+    return head + CARET_MARK + tail;
   }
+
+  // The heading shares the block with the sentences (Shoulder style).
   const sameBlock = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>\\s*${HEADING}$`, "i").exec(head);
   const tailClose = new RegExp(`^(?:\\s|&nbsp;|<br\\s*\\/?>)*<\\/(${BLOCK_TAG})>`, "i").exec(tail);
   if (sameBlock && tailClose && sameBlock[1].toLowerCase() === tailClose[1].toLowerCase()) {
-    head = head.slice(0, sameBlock.index);
-    tail = tail.slice(tailClose[0].length);
-    return removeSpacer(head) + tail;
+    // Keep the heading and its <br> (the next line). A second <br> after the
+    // marker gives the caret a spot on that next line: with the caret right
+    // after a single trailing <br>, Chrome types back on the heading line,
+    // inside the bold underline. Typing replaces the extra <br>.
+    return keepHeading(head, sameBlock[0]) + CARET_MARK + "<br>" + tail;
   }
   const lineHeading = new RegExp(`${HEADING}$`, "i").exec(head);
   if (lineHeading && tailClose) {
-    head = head.slice(0, lineHeading.index).replace(/(?:\s|&nbsp;|<br\s*\/?>)+$/i, "");
-    return head + tail.replace(/^(?:\s|&nbsp;|<br\s*\/?>)+(?=<\/)/i, "");
+    return keepHeading(head, lineHeading[0]) + CARET_MARK + "<br>" + tail;
   }
   return head.replace(/[ \t]+$/, "") + tail.replace(/^[ \t]+(?=<)/, "");
 }
 
-function removeSpacer(head: string): string {
-  const spacer = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>(?:\\s|&nbsp;|<br\\s*\\/?>)*<\\/\\1>\\s*$`, "i").exec(head);
-  return spacer ? head.slice(0, spacer.index) : head;
+/**
+ * Keep the heading as it renders today: a <br> that sits inside the bold /
+ * underline tags is moved after them, so text typed on the next line is not
+ * bold or underlined.
+ */
+function keepHeading(head: string, heading: string): string {
+  const br = /<br\s*\/?>/i.exec(heading);
+  const closeAfterBr = br ? /^\s*<\//.test(heading.slice(br.index + br[0].length)) : false;
+  if (!br || !closeAfterBr) return head;
+  const start = head.length - heading.length;
+  const fixed = heading.slice(0, br.index) + heading.slice(br.index + br[0].length) + "<br>";
+  return head.slice(0, start) + fixed;
 }
 
 interface FindingGroup {
@@ -400,4 +424,9 @@ export function rebuildDropBlankInHtml(
     out = out.slice(0, found.index) + rebuilt + out.slice(end);
   }
   return out;
+}
+
+/** Remove the caret marker from HTML that is not shown in the SOAP editor (previews, imports). */
+export function stripDropBlankCaretMark(html: string): string {
+  return html.replace(/<span data-drop-blank-caret="1"><\/span>/g, "");
 }

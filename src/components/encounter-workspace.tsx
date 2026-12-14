@@ -2,6 +2,7 @@
 
 import { ageTokenOn } from "@/lib/age";
 import { matchesSearchQuery } from "@/lib/search-match";
+import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { NumberInput } from "@/components/number-input";
 import { NoteOpenTag, useCheckoutNoteGuard } from "@/components/checkout-note-guard";
 import { toInlineMacroHtml } from "@/lib/macro-inline";
@@ -11,6 +12,7 @@ import { SplitPane } from "@/components/split-pane";
 import { buildDischargeIndex, patientDischargeInfo, type DischargeIndex } from "@/lib/discharge-date";
 import { resolveInitialExamDate } from "@/lib/initial-exam-date";
 import { macroDatePrefills, type MacroDateContext } from "@/lib/macro-date-sources";
+import { macroRegionPrefills } from "@/lib/macro-region-prefill";
 import { loadPatientPagePrefs } from "@/lib/patient-page-prefs";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
@@ -106,6 +108,9 @@ import {
   type AppointmentStatus,
 } from "@/lib/schedule-appointments";
 import { appConfirm } from "@/components/app-dialog";
+import { usePriceSchedules } from "@/hooks/use-price-schedules";
+import { PriceListChip } from "@/components/price-list-chip";
+import { priceFor, priceForCopiedCharge, priceListLabelFor } from "@/lib/price-schedules";
 import { extraDoisFor } from "@/lib/additional-dois";
 
 type EncounterWorkspaceProps = {
@@ -613,6 +618,15 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
   // reorderMacroInSection too).
   const [draggedMacroId, setDraggedMacroId] = useState<string | null>(null);
   const { billingMacros } = useBillingMacros();
+  const { priceSchedules } = usePriceSchedules();
+  // Copied charges (SALT / Auto-Salt / Copy Charges) keep their price unless
+  // the new visit is on a different dated price list; then they're priced
+  // for the NEW visit's date. No price lists = the old behavior.
+  const copiedChargePrice = useCallback(
+    (charge: { treatmentMacroId?: string; procedureCode: string; unitPrice: number }, sourceDate: string, targetDate: string) =>
+      priceForCopiedCharge(charge, sourceDate, targetDate, billingMacros, priceSchedules),
+    [billingMacros, priceSchedules],
+  );
   const { officeSettings } = useOfficeSettings();
   const { appointmentTypes } = useScheduleAppointmentTypes();
   const { scheduleAppointments, updateAppointment } = useScheduleAppointments();
@@ -816,7 +830,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     );
     if (exactMatchedPatient) return [];
     return patients
-      .filter((p) => !p.deleted && matchesSearchQuery(encounterSearch, [p.fullName]))
+      .filter((p) => !p.deleted && matchesPatientListQuery(encounterSearch, [p.fullName]))
       .slice(0, 12);
   }, [encounterSearch]);
 
@@ -938,7 +952,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           treatmentMacroId: charge.treatmentMacroId,
           name: charge.name,
           procedureCode: charge.procedureCode,
-          unitPrice: charge.unitPrice,
+          unitPrice: copiedChargePrice(charge, sourceEncounter.encounterDate, encounterDateUs),
           units: charge.units,
         });
         if (added) copiedChargeCount += 1;
@@ -951,7 +965,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
           : "";
       return ` SALT copied ${copiedCount} section(s)${chargeSuffix} from ${sourceEncounter.encounterDate}.`;
     },
-    [addCharge, addMacroRun, encountersByNewest, macroLibrary, setSoapSection],
+    [addCharge, addMacroRun, copiedChargePrice, encountersByNewest, macroLibrary, setSoapSection],
   );
 
   // ── Handoff from the patient page's "+ Encounter" ──
@@ -1342,7 +1356,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         treatmentMacroId: charge.treatmentMacroId,
         name: charge.name,
         procedureCode: charge.procedureCode,
-        unitPrice: charge.unitPrice,
+        unitPrice: copiedChargePrice(charge, saltSourceEncounter.encounterDate, selectedEncounter.encounterDate),
         units: charge.units,
       })),
     );
@@ -1360,6 +1374,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     selectedEncounter,
     saltSourceEncounter,
     addChargesBulk,
+    copiedChargePrice,
     reconcileLinkedCharges,
     macroLibraryById,
     planWins,
@@ -2566,6 +2581,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     });
     // Date prompts with a Fill From start with that case date (still editable).
     Object.assign(initialAnswers, macroDatePrefills(macro.questions, buildMacroDateContext()));
+    // Region checkboxes start from the same X-Ray / MRI referral as the date.
+    Object.assign(initialAnswers, macroRegionPrefills(macro.questions, buildMacroDateContext()));
     if (needsSpecialistPicker) {
       initialAnswers.__specialist_referred__ = specialistContactNames[0] ?? "";
     }
@@ -3090,7 +3107,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         treatmentMacroId: charge.treatmentMacroId,
         name: charge.name,
         procedureCode: charge.procedureCode,
-        unitPrice: charge.unitPrice,
+        unitPrice: copiedChargePrice(charge, saltSourceEncounter.encounterDate, selectedEncounter.encounterDate),
         units: charge.units,
       })),
     );
@@ -3216,7 +3233,8 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       treatmentMacroId: treatment.id,
       name: treatment.name,
       procedureCode: treatment.procedureCode,
-      unitPrice: treatment.unitPrice,
+      // Priced by this visit's date of service (Price Schedules), not today.
+      unitPrice: priceFor(treatment.id, selectedEncounter.encounterDate, billingMacros, priceSchedules) ?? treatment.unitPrice,
       units: treatment.defaultUnits,
     };
     // First attempt without bumping — detect duplicate
@@ -4397,7 +4415,13 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                   </div>
                 </details>
 
-                <div className="mt-3 flex flex-wrap gap-2">
+                {/* SOAP section tabs: a solid full-width strip with a gap
+                    below, so the scrolled note slides cleanly under it and
+                    never shows between or behind the pills. */}
+                <div
+                  className="relative z-10 -mx-3 mt-3 mb-2 flex flex-wrap gap-2 border-b border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 pb-2"
+                  data-soap-tabs
+                >
                   {encounterSections.map((section) => (
                     <button
                       key={section}
@@ -4605,6 +4629,13 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                       >
                         {openChargesPanel ? "Hide Open Charges" : "Open Charges"}
                       </button>
+                      {priceSchedules.schedules.length > 0 && (
+                        <PriceListChip
+                          label={priceListLabelFor(selectedEncounter.encounterDate, priceSchedules)}
+                          suffix="Prices"
+                          testId="visit-price-list"
+                        />
+                      )}
                       {openChargesPanel && (
                         <input
                           className="min-w-52 flex-1 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
@@ -4628,7 +4659,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                             >
                               <p className="text-sm font-semibold">{entry.name}</p>
                               <p className="text-xs text-[var(--text-muted)]">
-                                {entry.procedureCode} • ${entry.unitPrice} x {entry.defaultUnits}
+                                {entry.procedureCode} • ${priceFor(entry.id, selectedEncounter.encounterDate, billingMacros, priceSchedules) ?? entry.unitPrice} x {entry.defaultUnits}
                               </p>
                             </button>
                           ))}

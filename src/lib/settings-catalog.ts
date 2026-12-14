@@ -36,6 +36,12 @@ export type SettingsSectionKey =
   | "documents"
   | "reports"
   | "smsTemplates"
+  // Email pickers: the Email button on a case (attorney) and on the patient's email.
+  | "attorneyEmailTemplates"
+  // The two cards inside Attorney Email Templates: the Send Update Template
+  // ("attorneyUpdate") and the attorney email templates the A picker uses.
+  | "attorneyEmails"
+  | "patientEmailTemplates"
   // Patient questionnaires (Send form on the patient file).
   | "forms"
   | "textReminders"
@@ -147,6 +153,7 @@ export const settingsSearchCatalog: Array<{
       "case status categories",
       "compliance",
       "compliance column",
+      "use compliance",
       "compliance categories",
       "compliance options",
       "compliance colors",
@@ -246,6 +253,13 @@ export const settingsSearchCatalog: Array<{
       "icd",
       "billing macros",
       "folder",
+      "price",
+      "prices",
+      "price schedule",
+      "price schedules",
+      "price list",
+      "fee schedule",
+      "effective date",
     ],
     parent: "macros",
   },
@@ -307,6 +321,24 @@ export const settingsSearchCatalog: Array<{
     parent: "templates",
   },
   {
+    key: "attorneyEmailTemplates",
+    title: "Attorney Email Templates",
+    aliases: ["attorney email", "email template", "email templates", "lawyer email", "records request", "bill sent", "status email", "mailto", "outlook", "email button", "update / status"],
+    parent: "templates",
+  },
+  {
+    key: "attorneyEmails",
+    title: "Attorney Emails",
+    aliases: ["attorney email templates list", "records request", "bill sent", "case check-in"],
+    parent: "attorneyEmailTemplates",
+  },
+  {
+    key: "patientEmailTemplates",
+    title: "Patient Email Templates",
+    aliases: ["patient email", "email template", "email templates", "welcome email", "follow up email", "mailto", "outlook", "email button"],
+    parent: "templates",
+  },
+  {
     key: "forms",
     title: "Forms (patient questionnaires)",
     description: "Questionnaires you text or email to a patient, built from your Objective macros.",
@@ -327,7 +359,8 @@ export const settingsSearchCatalog: Array<{
   },
   {
     key: "attorneyUpdate",
-    title: "Attorney Update Template",
+    // Moved inside Templates → Attorney Email Templates, as the "Send Update Template" card.
+    title: "Send Update Template",
     aliases: ["attorney update email", "attorney update", "case update", "case status update", "send update", "status email", "lawyer update", "update email", "active cases", "last update sent"],
     parent: "templates",
   },

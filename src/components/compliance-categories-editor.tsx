@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { appConfirm } from "@/components/app-dialog";
+import { useCaseStatuses } from "@/hooks/use-case-statuses";
 import { useComplianceOptions } from "@/hooks/use-compliance-options";
 import { complianceUsage, type ComplianceOption } from "@/lib/compliance";
 import { patients } from "@/lib/mock-data";
@@ -82,8 +83,16 @@ function OptionRow({
   );
 }
 
-/** Settings → Office → Case Statuses → Compliance Categories. Same style as the status rows. */
+/**
+ * Settings → Office → Case Statuses → Compliance Categories. Same style as the status rows.
+ * "Use Compliance?" Yes/No is the office's ONE compliance switch (the old "Compliance column"
+ * checkbox at the top of Case Statuses moved here). It reads and writes the same stored
+ * setting, `complianceEnabled` in casemate.case-statuses.v1 (cloud-backed), so an office that
+ * already turned the column on shows Yes, and everyone else shows No. Turning it off only
+ * hides the column, the patient-file field and this option list — nothing saved is changed.
+ */
 export function ComplianceCategoriesEditor({ canEdit }: { canEdit: boolean }) {
+  const { complianceEnabled, setComplianceEnabled } = useCaseStatuses();
   const { options, addOption, renameOption, setOptionColor, setOptionShown, removeOption, resetOptions } = useComplianceOptions();
   const [name, setName] = useState("");
   const [color, setColor] = useState("#5f75ff");
@@ -99,11 +108,36 @@ export function ComplianceCategoriesEditor({ canEdit }: { canEdit: boolean }) {
   return (
     <div className="mt-4 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-4">
       <h4 className="text-lg font-semibold">Compliance Categories</h4>
-      <p className="mt-1 text-sm text-[var(--text-muted)]">
-        The choices (and pill colors) for the Compliance column and patient-file field. Renaming keeps every
-        patient on that option. Turn the column on with the checkbox above.
-      </p>
 
+      <div
+        aria-label="Use Compliance?"
+        className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+        data-testid="use-compliance"
+        role="group"
+      >
+        <span className="text-sm font-semibold">Use Compliance?</span>
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input
+            checked={complianceEnabled}
+            disabled={!canEdit}
+            onChange={() => setComplianceEnabled(true)}
+            type="checkbox"
+          />
+          Yes
+        </label>
+        <label className="inline-flex items-center gap-2 text-sm">
+          <input
+            checked={!complianceEnabled}
+            disabled={!canEdit}
+            onChange={() => setComplianceEnabled(false)}
+            type="checkbox"
+          />
+          No
+        </label>
+      </div>
+
+      {complianceEnabled && (
+        <>
       <div className="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-[var(--line-soft)] bg-white p-3">
         <label className="min-w-[220px] grow space-y-1">
           <span className="text-sm font-semibold text-[var(--text-muted)]">New Compliance Option</span>
@@ -166,6 +200,8 @@ export function ComplianceCategoriesEditor({ canEdit }: { canEdit: boolean }) {
         ))}
         {options.length === 0 && <p className="text-sm text-[var(--text-muted)]">No compliance options. Add one above.</p>}
       </div>
+        </>
+      )}
     </div>
   );
 }

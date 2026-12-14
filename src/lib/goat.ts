@@ -17,7 +17,7 @@ import { isStructurable, parseSpineFindings, spineBlocks } from "@/lib/spine-fin
 import { factsForFiles } from "@/lib/goat-facts-store";
 import { imagingFactsAnswer, specialistVisitFactsAnswer, splitQuestion } from "@/lib/goat-facts-answer";
 import { findReferralFacts, isSpecialistStatusQuestion, referralSentence, SPECIALTIES, specialistStatusSentence } from "@/lib/goat-referrals";
-import { answerFromFiles, findingsCardFromFile, pendingFilesNote, personNamedIn, reportFromDoctor, recommendationsFromFiles, romFromFiles, type GoatFile, type GoatFilesResult, type GoatPerson } from "@/lib/goat-docs";
+import { answerFromFiles, findingsCardFromFile, isPmPerson, pendingFilesNote, personNamedIn, providerNameCore, reportFromDoctor, recommendationsFromFiles, romFromFiles, type GoatFile, type GoatFilesResult, type GoatPerson } from "@/lib/goat-docs";
 import { groupsInQuestion, makeMatcher, type GoatTermGroup, type TermMatcher } from "@/lib/goat-terms";
 import type { DischargeInfo } from "@/lib/discharge-date";
 import { appointmentListAnswer, decompRegions, isDecompression, type DecompRegion } from "@/lib/goat-appointments";
@@ -672,17 +672,25 @@ function specialistAnswer(ctx: GoatContext, question = ""): GoatAnswer {
   const flags: string[] = [];
   for (const s of ctx.specialists) {
     let status = imagingStatus(s, s.completedDate);
-    // Box still says "referral sent" / "scheduled", but their report is in the files.
-    const pendingOnly = !s.refused && !dayStamp(s.completedDate) && !dayStamp(s.reportReceivedDate) && !dayStamp(s.reportReviewedDate);
-    if (pendingOnly && s.name && ctx.files?.length) {
+    // Box still says "referral sent" / "scheduled" / "done, waiting on the report", but their report
+    // is in the files (the same file list and doctor matcher as the chat answer and the Suggestion).
+    const noReportDates = !s.refused && !dayStamp(s.reportReceivedDate) && !dayStamp(s.reportReviewedDate);
+    if (noReportDates && s.name && ctx.files?.length) {
       const sentDay = dayStamp(s.sentDate);
       const sent = sentDay === null ? "" : new Date(sentDay * 86_400_000).toISOString().replace(/^(\d{4})-(\d{2})-(\d{2}).*$/, "$2/$3/$1");
-      const rep = reportFromDoctor(ctx.files, s.name, sent);
+      const person = (ctx.people ?? []).find((p) => providerNameCore(p.name).toLowerCase() === providerNameCore(s.name).toLowerCase());
+      const rep = reportFromDoctor(ctx.files, s.name, sent, person ? isPmPerson(person) : true);
       if (rep) {
-        status = {
-          text: `seen — report ${rep.dateLabel} ${rep.date} (${rep.name})`,
-          flag: `${s.name}'s report is in Patient Files, but the referral isn't marked completed. You can mark it completed in the Specialist box.`,
-        };
+        const completed = dayStamp(s.completedDate) !== null;
+        status = completed
+          ? {
+              text: `seen ${shown(s.completedDate)} — report ${rep.dateLabel} ${rep.date} (${rep.name})`,
+              flag: `${s.name}'s report is in Patient Files, but Report Received isn't filled in on the referral. You can fill it in in the Specialist box.`,
+            }
+          : {
+              text: `seen — report ${rep.dateLabel} ${rep.date} (${rep.name})`,
+              flag: `${s.name}'s report is in Patient Files, but the referral isn't marked completed. You can mark it completed in the Specialist box.`,
+            };
       }
     }
     if (status.flag) flags.push(status.flag);

@@ -119,7 +119,7 @@ export const handbookChapters: HandbookChapter[] = [
         heading: "Take in a new patient",
         steps: [
           "Got a text with just a name and number? Patient List → New Patient. Only Last Name, First Name and Phone are required; DOB, Sex, Marital Status and the address are optional. Choose PI case or Cash case. If that name is already in the office, a line under the name offers Fill in. It copies phone, DOB, sex, marital status, address, and email into empty boxes only. It leaves attorney, date of injury, and notes alone, and it still creates a new record. Dismiss hides it. The red duplicate warning is separate: that one appears only when the name and the date of loss both match.",
-          "Know the case details already? Tap + Case. A popup opens: pick an Attorney (their phone fills in), enter the Date of Injury (the Case # fills in), and, if you want, an Initial Exam date and time. Every field can be left blank. Save keeps it with the new patient. Create Patient then books the visit. They stay in New Patient Intake until an attorney is set (Self counts) and an Initial Exam date is saved or a New Patient visit is booked. Attorney alone keeps them there. The exam date is saved as the Initial Exam.",
+          "Know the case details already? Tap + Case. A popup opens: pick an Attorney (their phone fills in), enter the Date of Injury (the Case # fills in), and, if you want, an Initial Exam date and time. Every field can be left blank. Save keeps it with the new patient. Create Patient then books the visit. They stay in New Patient Intake, with or without a case, until their New Patient visit is Checked In. The exam date is saved as the Initial Exam.",
           "If that exam time is taken or outside office hours, the popup says so and shows the open times nearby as buttons. Click one, then Save. Or tick \u201cBook anyway\u201d when Settings → Schedule allows overrides (it books exactly like the Schedule's override). Leave the exam date blank and nothing is booked. While the Initial Exam box is blank, it shows the first New Patient visit's date and follows that visit if it moves or is canceled. A date saved from + Case stays put. A chart already in New Patient Intake has its own + Case: Save writes the case info and books the visit. They move onto the Patient List only once an attorney is set (Self counts) and the exam is booked or an Initial Exam date is saved. On the patient's page, + Case still opens the case fields on the page.",
           "MRI, X-ray and Specialist cards show the center or doctor's email in small text under the name (from Contacts, starred email first). Click the envelope to email or the copy icon to copy. No email in Contacts = no line.",
           "Next to Patient Phone are two small icons: the chat bubble opens Text (pick a message to send), and the person-plus adds the patient to your Mac's Contacts (downloads a card with name, phone, birthday and address). Hover an icon to see what it does.",
@@ -135,7 +135,7 @@ export const handbookChapters: HandbookChapter[] = [
       {
         heading: "Compliance column — turn it on and use it",
         steps: [
-          "Settings → Office tab → Case Statuses → tick Compliance column. It is off by default.",
+          "Settings → Office tab → Case Statuses → Compliance Categories → Use Compliance? → tick Yes. It is No by default.",
           "Patient List now has a Compliance column right after Status, and a Compliance filter next to the Case Status filter.",
           "Click a patient's Compliance pill to pick a value from the menu — it works like the Case Status pill and saves right away. The choices start as New Patient, Yes, No, DNS ATM and Non-Compliant.",
           "Inside a patient's page, Compliance is a field next to Case Status, and shows as a Compliance pill in the top card once it is set.",
@@ -143,7 +143,7 @@ export const handbookChapters: HandbookChapter[] = [
         ],
         why: "Compliance tracks how well a patient is following the care plan, separate from Case Status. Turning the column off only hides it — nothing already entered is lost. Who can change a value follows the same rule as editing patients.",
         watchOut:
-          "No Compliance column? It has not been switched on yet. An admin turns it on in Settings → Office → Case Statuses. To rename the choices, change their colors or add your own, see Compliance Categories in Where things live in Settings.",
+          "No Compliance column? It has not been switched on yet. An admin sets Use Compliance? to Yes in Settings → Office → Case Statuses → Compliance Categories. To rename the choices, change their colors or add your own, see Compliance Categories in Where things live in Settings.",
       },
       {
         heading: "The office pill (offices with more than one location)",
@@ -716,11 +716,11 @@ export const handbookChaptersOffice: HandbookChapter[] = [
       {
         heading: "The map",
         steps: [
-          "Office Settings (Office tab) — office details and logo, the Case number format, the Patient-Delete Password, case statuses and Lien/LOP wording, the Compliance column and Compliance Categories, and Case Page (which sections start open on a case).",
+          "Office Settings (Office tab) — office details and logo, the Case number format, the Patient-Delete Password, case statuses and Lien/LOP wording, the Compliance Categories (with Use Compliance? Yes/No), and Case Page (which sections start open on a case).",
           "Schedule (Office tab) — Office Hours for each location, Appointment Types, Appointment Statuses and Rooms.",
           "Reminders (Office tab) — Case Flow rules and Text Reminders.",
           "Macros — SOAP, Treatment Plan, billing macros (treatments, diagnosis codes, bundles), package builder.",
-          "Templates — Contacts, Document Templates, Narrative Templates, SMS / Text Templates, Email Templates, the Attorney Update Template, and Forms (patient questionnaires).",
+          "Templates — Contacts, Document Templates, Narrative Templates, SMS / Text Templates, Attorney Email Templates (two cards inside: Send Update Template, then Attorney Emails), Patient Email Templates, Email Templates (the file email), and Forms (patient questionnaires).",
           "Features — switch off anything the office doesn't use; it disappears from the menu everywhere.",
           "Team Members (Office tab) — logins, roles, doctor flag, Main location, per-person patient-page sections.",
           "Roles & Permissions (Office tab, right after Team Members) — what Staff, Managers and Admins can open, add, edit and delete, which Statistics sections Managers see, the delete password.",
@@ -729,6 +729,17 @@ export const handbookChaptersOffice: HandbookChapter[] = [
         ],
         watchOut:
           "Two that catch everyone: Contacts (the attorney, imaging and specialist categories) is under Templates, not the Contacts page, and the section for switching features off is called Features on screen. \u201cRoles & Permissions\u201d and the \u201cAdmin\u201d group are different things.",
+      },
+      {
+        heading: "Email an attorney or a patient from a template",
+        steps: [
+          "Attorney: on a case, click the envelope with the A next to Attorney Email. Pick a template, such as Records Request or Bill / Records Sent. Your mail app (Outlook) opens with the attorney's address, the subject and the message already filled in. Blank Email opens it empty.",
+          "Patient: on the patient file, click the envelope next to the patient's email. Pick a template, such as Welcome or Follow-Up, and your mail app opens already filled in.",
+          "To write or change them, go to Settings → Templates → Attorney Email Templates or Patient Email Templates. Click Add Template, then type a Name, a Subject and the message. Tap a word button (First Name, DOB, Office Name and so on) to put it in where the cursor is. It is swapped for the real one when the email opens. The Example box shows what it will look like.",
+          "Send Update is its own button, one click. It opens the case update email directly in your mail app and marks Last Sent on the case. Its wording and what it includes are set in Settings → Templates → Attorney Email Templates, in the Send Update Template card at the top of that section. The Active Cases list under it starts closed; click it to open.",
+        ],
+        why: "Nothing is sent for you. NoteGoat only opens your mail app with the email filled in, you read it, add any attachment, and press Send yourself. Templates are saved in the cloud, so every computer shows the same ones.",
+        watchOut: "A link can't attach files. For Bill / Records Sent, attach the report and bill in your mail app before you press Send.",
       },
       {
         heading: "Marketing: Our Reps list — add, rename, remove",
@@ -743,7 +754,7 @@ export const handbookChaptersOffice: HandbookChapter[] = [
       {
         heading: "Compliance Categories — rename, recolor, add",
         steps: [
-          "Settings → Office tab → Case Statuses → Compliance Categories (below the Case Status list). The Compliance column switch is just above, in the same section.",
+          "Settings → Office tab → Case Statuses → Compliance Categories (below the Case Status list). At the top, Use Compliance? has a Yes and a No box — this is the one switch for compliance. It starts on No. Offices that had already turned the Compliance column on show Yes.",
           "Add: type the name in New Compliance Option, pick a Color, press Add Option.",
           "Rename: click the name, type, press Enter (Esc backs out). Color: use the color box on its row.",
           "Show: untick it to stop offering that option in the pill menu and the filter. Remove: asks first, and says how many patients have it.",
@@ -751,6 +762,17 @@ export const handbookChaptersOffice: HandbookChapter[] = [
         ],
         why: "Each option keeps a hidden id, so renaming never orphans what is already saved on patients. A hidden option still displays on patients that already have it. Removing an option makes those patients show Not set — which is why it asks first.",
         watchOut: "These are the choices on the Compliance pill. They have nothing to do with Case Statuses above them, which are a separate list.",
+      },
+      {
+        heading: "Price Schedules — new prices from a date (for example 2027)",
+        steps: [
+          "Settings → Macros tab → Billing Macro Settings → Price Schedules (click to open).",
+          "Press Add Price Schedule, type the Effective Date (for example 01/01/2027), then press Copy Current Prices.",
+          "The new list opens with today's prices copied in. Change the prices that go up or down. Before ($) and Change show the difference.",
+          "Lists are named by year: your current prices become, for example, 2024–2026, and the new one is 2027–Present. Press View Prices on any list to see it.",
+        ],
+        why: "A charge is priced by the visit's date of service, not today's date. A November 2026 visit you chart in January 2027 gets the 2026 prices; a 2027 visit gets the 2027 prices. A visit ON the Effective Date gets the new prices. Packages are priced by their purchase date.",
+        watchOut: "Charges already saved never change. Treatment Macros keeps the oldest list's prices, so edit newer prices in Price Schedules. Past lists are Read Only.",
       },
       {
         heading: "Save to Cloud",
@@ -853,7 +875,7 @@ export const handbookChaptersClinical: HandbookChapter[] = [
           "Open the patient's page. In the top card, next to Case Status, pick a value in Compliance.",
           "Once a value is set it also shows as a Compliance pill in the header.",
         ],
-        why: "Only there while the office has switched on the Compliance column (Settings → Office → Case Statuses). It is the same value as the pill in Patient List.",
+        why: "Only there while Use Compliance? is set to Yes (Settings → Office → Case Statuses → Compliance Categories). It is the same value as the pill in Patient List.",
       },
       {
         heading: "Add an imaging or specialist referral",

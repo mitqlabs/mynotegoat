@@ -1,0 +1,94 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { logActivity } from "@/lib/activity-log";
+import { onLocalChange } from "@/lib/local-sync";
+import {
+  PRICE_SCHEDULES_KEY,
+  loadPriceSchedules,
+  normalizePriceSchedules,
+  savePriceSchedules,
+  toUsDateString,
+  type PriceSchedule,
+  type PriceScheduleConfig,
+} from "@/lib/price-schedules";
+
+function createId() {
+  return `ps-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Dated price lists (Settings → Billing Macro Settings → Price Schedules). */
+export function usePriceSchedules() {
+  const [config, setConfig] = useState<PriceScheduleConfig>(() => loadPriceSchedules());
+
+  useEffect(() => onLocalChange(PRICE_SCHEDULES_KEY, () => setConfig(loadPriceSchedules())), []);
+
+  const update = useCallback((updater: (current: PriceScheduleConfig) => PriceScheduleConfig) => {
+    const next = normalizePriceSchedules(updater(loadPriceSchedules()));
+    savePriceSchedules(next);
+    setConfig(next);
+    return next;
+  }, []);
+
+  /** Adds a list. Returns its id, or "" when the date is invalid or already used. */
+  const addSchedule = useCallback(
+    (input: { effectiveFrom: string; prices: Record<string, number>; packagePrices: Record<string, number>; baseFromYear?: number | null }) => {
+      const effectiveFrom = toUsDateString(input.effectiveFrom);
+      if (!effectiveFrom) return "";
+      const current = loadPriceSchedules();
+      if (current.schedules.some((s) => s.effectiveFrom === effectiveFrom)) return "";
+      const now = new Date().toISOString();
+      const schedule: PriceSchedule = {
+        id: createId(),
+        effectiveFrom,
+        prices: { ...input.prices },
+        packagePrices: { ...input.packagePrices },
+        createdAt: now,
+        updatedAt: now,
+      };
+      update((c) => ({
+        ...c,
+        ...(c.baseFromYear === undefined && input.baseFromYear ? { baseFromYear: input.baseFromYear } : {}),
+        schedules: [...c.schedules, schedule],
+      }));
+      logActivity({
+        category: "billing",
+        action: "price_schedule.added",
+        summary: `Added a price list effective ${effectiveFrom}`,
+      });
+      return schedule.id;
+    },
+    [update],
+  );
+
+  const setSchedulePrice = useCallback(
+    (scheduleId: string, kind: "treatment" | "package", itemId: string, price: number) => {
+      update((c) => ({
+        ...c,
+        schedules: c.schedules.map((s) => {
+          if (s.id !== scheduleId) return s;
+          const field = kind === "treatment" ? "prices" : "packagePrices";
+          return { ...s, [field]: { ...s[field], [itemId]: Math.max(0, Number(price) || 0) }, updatedAt: new Date().toISOString() };
+        }),
+      }));
+    },
+    [update],
+  );
+
+  const removeSchedule = useCallback(
+    (scheduleId: string) => {
+      const removed = loadPriceSchedules().schedules.find((s) => s.id === scheduleId);
+      if (!removed) return;
+      update((c) => ({ ...c, schedules: c.schedules.filter((s) => s.id !== scheduleId) }));
+      logActivity({
+        category: "billing",
+        action: "price_schedule.removed",
+        summary: `Removed the price list effective ${removed.effectiveFrom}`,
+        details: { copy: JSON.stringify(removed) },
+      });
+    },
+    [update],
+  );
+
+  return { priceSchedules: config, addSchedule, setSchedulePrice, removeSchedule };
+}

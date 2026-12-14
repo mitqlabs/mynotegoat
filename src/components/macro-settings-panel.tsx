@@ -9,7 +9,7 @@ import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { RichTextTemplateEditor, type RichTextTemplateEditorHandle } from "@/components/rich-text-template-editor";
 import { macroDateSources, readMacroDateSource } from "@/lib/macro-date-sources";
-import { DROP_BLANK_SLOT, effectiveDropBlank } from "@/lib/macro-drop-blank";
+import { DROP_BLANK_SLOT, effectiveDropBlank, stripDropBlankCaretMark } from "@/lib/macro-drop-blank";
 import { isMacroQuestionVisible, macroAnswerTiedOption } from "@/lib/macro-show-if";
 import {
   createQuestionId,
@@ -475,7 +475,7 @@ export function MacroSettingsPanel() {
     const parts = macroInsertParts(selectedMacro.body, selectedMacro.questions, answers, {
       dropBlank: macroLibrary.saltDefaults.dropBlankFindings,
     });
-    setGeneratedOutput(renderMacroTemplate(parts.template, parts.answers, context));
+    setGeneratedOutput(stripDropBlankCaretMark(renderMacroTemplate(parts.template, parts.answers, context)));
     setRunOpen(false);
   };
 
