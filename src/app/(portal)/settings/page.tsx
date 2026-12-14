@@ -30,6 +30,7 @@ import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings
 import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
 import { AutoNotesSettingsPanel } from "@/components/auto-notes-settings-panel";
 import { SettingsSection } from "@/components/settings-section";
+import { GoatSettingsSections } from "@/components/goat-settings-sections";
 import { SetupChecklist } from "@/components/setup-checklist";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
@@ -2891,8 +2892,8 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const section = new URLSearchParams(window.location.search).get("section");
-    if (section === "goat") window.location.replace("/settings/goat#chat");
-    if (section === "goatPage") window.location.replace("/settings/goat#goat-page");
+    if (section === "goat") window.location.replace("/settings?tab=goat#chat");
+    if (section === "goatPage") window.location.replace("/settings?tab=goat#goat-page");
   }, []);
 
   useEffect(() => {
@@ -4847,18 +4848,7 @@ export default function SettingsPage() {
         onToggle={() => toggleGoatSection()}
         title="G.O.A.T."
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--bg-soft)] p-3 text-sm">
-          <p className="min-w-0 flex-1">
-            One page for the G.O.A.T. Page board, the chat (answers, library, words, and note signatures), and G.O.A.T. Mail.
-          </p>
-          <Link
-            className="rounded-xl bg-[var(--brand-primary)] px-4 py-2 font-semibold hover:opacity-90"
-            href="/settings/goat"
-            style={{ color: "#fff" }}
-          >
-            Open G.O.A.T. settings →
-          </Link>
-        </div>
+        <GoatSettingsSections />
       </SettingsSection>
 
       {showExtra("modules") && <ModuleVisibilitySection isOpen={sectionIsOpen("modules")} onToggle={() => toggleSection("modules")} />}

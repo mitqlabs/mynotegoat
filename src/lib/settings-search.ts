@@ -138,7 +138,7 @@ export const SETTINGS_TABS: { id: SettingsTabId; label: string; keys: SettingsSe
   { id: "account", label: "Account", keys: ["admin", "diagnostics", "backup", "recovery", "security", "subscription"] },
   { id: "all", label: "Everything", keys: [] },
 ];
-export const SETTINGS_TAB_WRAPPERS = new Set<SettingsSectionKey>(["officeSettings", "macros", "templates", "admin"]);
+export const SETTINGS_TAB_WRAPPERS = new Set<SettingsSectionKey>(["goat", "officeSettings", "macros", "templates", "admin"]);
 
 /** Tabs that no longer exist, and where their old ?tab= links go now. */
 export const LEGACY_SETTINGS_TABS: Record<string, SettingsTabId> = {

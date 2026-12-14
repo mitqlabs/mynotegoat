@@ -777,9 +777,9 @@ test("settings panel: while Demo-only, real offices see nothing; Demo Office and
 });
 test("settings page and Handbook wire in the connector section", () => {
   const root = join(__dirname, "../../src");
-  assert.match(readFileSync(join(root, "app/(portal)/settings/goat/page.tsx"), "utf8"), /<McpConnectorSettings \/>/);
+  assert.match(readFileSync(join(root, "components/goat-settings-sections.tsx"), "utf8"), /<McpConnectorSettings\b/);
   const comp = readFileSync(join(root, "components/mcp-connector-settings.tsx"), "utf8");
-  assert.match(comp, /if \(!visible\) return null;/, "hidden while the connector is off or the office is not the Demo Office");
+  assert.match(comp, /if \(!visible\) return renderSection \? .* : null;/, "hidden while the connector is off or the office is not the Demo Office");
   assert.match(comp, /demoOfficeActive\(\)/, "reuses the app's existing Demo Office check");
   assert.doesNotMatch(comp, /localStorage/);
   assert.match(readFileSync(join(root, "lib/handbook-goat.ts"), "utf8"), /G\.O\.A\.T\.\+ \(AI apps/);

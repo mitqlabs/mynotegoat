@@ -151,7 +151,7 @@ assert.match(readFileSync("src/components/reminder-setup-checklist.tsx", "utf8")
 assert.match(readFileSync("src/components/reminder-setup-checklist.tsx", "utf8"), /canImportAppleShortcut/);
 assert.doesNotMatch(flow, />Start over</);
 assert.match(flow, /Set up automatic Reminders and Messaging/);
-assert.match(flow, /Redo setup/);
+assert.match(flow, /Redo Setup/);
 assert.match(flow, /Test it now/);
 assert.match(flow, /This Device checked in/);
 assert.match(flow, /Don't see Automation\?/);
