@@ -7,6 +7,7 @@ import { GoatLearnedPanel } from "@/components/goat-learned-panel";
 import { GoatMailSettingsPanel } from "@/components/goat-mail-settings";
 import { GoatPageSettings } from "@/components/goat-page-settings";
 import { GoatSettingsPanel } from "@/components/goat-settings-panel";
+import { McpConnectorSettings } from "@/components/mcp-connector-settings";
 import { NoteSignersPanel } from "@/components/note-signers-panel";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
 
@@ -75,6 +76,7 @@ export default function GoatSettingsPage() {
           <GoatMailSettingsPanel />
         </div>
       </section>
+      <McpConnectorSettings />
     </div>
   );
 }

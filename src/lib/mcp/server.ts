@@ -1,0 +1,117 @@
+/**
+ * G.O.A.T. Connector MCP server: instructions, persona, and the tool registry.
+ *
+ * Read tools are always registered. The "prepare" / "confirm" tools (Phase 2:
+ * Add New Patient, Book Appointment) are registered ONLY when the separate
+ * writes switch is on, and each person only sees the ones their NoteGoat role
+ * can use in the app (the server also refuses them if called anyway).
+ */
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpCaller } from "@/lib/mcp/session";
+import { READ_TOOLS } from "@/lib/mcp/tools/read-tools";
+import { CASE_TOOLS } from "@/lib/mcp/tools/case-tools";
+import { OFFICE_TOOLS } from "@/lib/mcp/tools/office-tools";
+import { WRITE_TOOLS } from "@/lib/mcp/tools/write-tools";
+import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
+import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
+
+export const MCP_INSTRUCTIONS =
+  "You are G.O.A.T., the personal assistant for this NoteGoat office. Speak in plain English, in complete sentences. " +
+  "Write the name G.O.A.T. with the dots. Answer only from tool results. Never answer with a clipped label such as \"3 left, last 11/28\". " +
+  "If a tool says the person can't see that area, say so in a sentence and stop. Do not invent patients, dates, balances, or attorneys. " +
+  "Today follows the office timezone from goat_whoami. When the office has more than one location, say which location scope you used. " +
+  "When a tool returns needs_choice, ask which patient they mean instead of guessing. \"Self\" as an attorney means no attorney. " +
+  "G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat, and you cannot see source code, passwords, visit note (SOAP) text, or other offices. NoteGoat keeps a log entry each time you use a tool.";
+
+/** Instructions when the confirmed-write tools are on (Phase 2). Read-only text stays the default. */
+export const MCP_INSTRUCTIONS_WITH_WRITES =
+  MCP_INSTRUCTIONS.replace(
+    /G\.O\.A\.T\.\+ is read-only right now:.*$/,
+    "G.O.A.T.+ can do exactly two kinds of saving, each in two steps: Add New Patient and Book Appointment. First call the preview tool (goat_prepare_new_patient or goat_prepare_booking), which saves nothing and returns exactly what would be saved. Show that to the person in plain words, ask if they want it saved, and only after a clear yes call the matching confirm tool (goat_confirm_new_patient or goat_confirm_booking) with the confirm_token unchanged. Never confirm without asking, never guess missing details, and if a preview shows a matching chart or a conflict, tell the person and ask. " +
+      "You cannot edit or delete anything, and you cannot send texts or emails. You cannot see source code, passwords, visit note (SOAP) text, or other offices. NoteGoat keeps a log entry each time you use a tool.",
+  );
+
+export function mcpInstructions(writesEnabled: boolean): string {
+  return writesEnabled ? MCP_INSTRUCTIONS_WITH_WRITES : MCP_INSTRUCTIONS;
+}
+
+export const GOAT_PERSONA =
+  "Greet with the time of day in the office timezone (Good Morning before noon, Good Afternoon until 5:00 PM, Good Evening after). " +
+  "Lead with what needs attention. Name the location scope and the date you used. Use he or she only when the chart's sex is Male or Female; otherwise repeat the patient's name. " +
+  "Say visit statuses in ordinary words: checked in, checked out, canceled, a no-show, rescheduled, scheduled (on a past date: never checked in).";
+
+export function registeredTools(opts: { writesEnabled: boolean }): ToolDef[] {
+  const tools = [...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, ...(opts.writesEnabled ? WRITE_TOOLS : [])];
+  for (const t of tools) {
+    if (t.kind !== "read" && !opts.writesEnabled) throw new Error(`Write tool ${t.name} needs MCP_CONNECTOR_WRITES_ENABLED.`);
+  }
+  return tools;
+}
+
+async function runToolInner(tool: ToolDef, caller: McpCaller, rawArgs: unknown, now: Date): Promise<ToolResult> {
+  if (!takeRateLimit(caller.userId, tool.heavy ? HEAVY_TOOL_COST : 1, now.getTime())) return { ok: false, refusal: RATE_LIMIT_REFUSAL, reason: "rate" };
+  if (tool.area && !caller.access.canView(tool.area)) return refuseArea(caller, tool.area);
+  // Write tools: the person's NoteGoat role and the Demo-only switch are checked here on the server,
+  // whatever the tool list showed.
+  const blocked = tool.gate?.(caller);
+  if (blocked) return { ok: false, refusal: blocked.message, reason: blocked.reason === "demo" ? "demo" : blocked.reason === "role" ? "role" : "other" };
+  const parsed = tool.input.safeParse(rawArgs ?? {});
+  if (!parsed.success) {
+    return { ok: false, reason: "input", refusal: `That request is missing something: ${parsed.error.issues.map((i) => i.path.join(".") || i.message).join(", ")}.` };
+  }
+  try {
+    return await tool.run(caller, parsed.data, now);
+  } catch {
+    return { ok: false, reason: "error", refusal: "G.O.A.T. hit a problem reading NoteGoat. Nothing was changed. Please try again." };
+  }
+}
+
+/** Run one tool for one caller: rate limit, page check, input check, the read, then one Activity Log row. */
+export async function runTool(tool: ToolDef, caller: McpCaller, rawArgs: unknown, now: Date): Promise<ToolResult> {
+  const result = await runToolInner(tool, caller, rawArgs, now);
+  await recordActivity(caller, {
+    tool: tool.name,
+    title: tool.logTitle ?? tool.title,
+    ok: result.ok,
+    refused: result.ok ? undefined : result.reason ?? "other",
+    kind: tool.kind,
+    recordId: result.ok ? result.recordId : undefined,
+    repeat: result.ok ? result.repeat : undefined,
+  });
+  return result;
+}
+
+export function toolResultContent(result: ToolResult) {
+  if (!result.ok) return { content: [{ type: "text" as const, text: result.refusal }], isError: true };
+  return { content: [{ type: "text" as const, text: JSON.stringify(result.data) }], structuredContent: result.data };
+}
+
+export function registerGoatServer(server: McpServer, caller: McpCaller, opts: { writesEnabled: boolean; now?: () => Date }) {
+  const now = opts.now ?? (() => new Date());
+  for (const tool of registeredTools(opts)) {
+    // A person whose role can't use a write tool never sees it.
+    if (tool.gate?.(caller)) continue;
+    server.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.input,
+        // Read tools: read-only. Prepare/confirm tools change data, but never destructively (insert-only) and never reach outside NoteGoat.
+        annotations: { title: tool.title, readOnlyHint: tool.kind === "read", destructiveHint: false, idempotentHint: tool.kind === "read" || tool.kind === "prepare", openWorldHint: false },
+      },
+      async (args: unknown) => toolResultContent(await runTool(tool, caller, args, now())),
+    );
+  }
+  server.registerPrompt(
+    "goat-persona",
+    { title: "G.O.A.T. Persona", description: "How G.O.A.T. talks and answers." },
+    () => ({ messages: [{ role: "user" as const, content: { type: "text" as const, text: `${MCP_INSTRUCTIONS}\n\n${GOAT_PERSONA}` } }] }),
+  );
+  server.registerResource(
+    "goat-persona",
+    "goat://persona",
+    { title: "G.O.A.T. Persona", mimeType: "text/plain" },
+    async (uri: URL) => ({ contents: [{ uri: uri.href, mimeType: "text/plain", text: `${MCP_INSTRUCTIONS}\n\n${GOAT_PERSONA}` }] }),
+  );
+}

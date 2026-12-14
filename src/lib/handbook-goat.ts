@@ -41,6 +41,16 @@ export const goatHandbookChapter: HandbookChapter = {
       why: "Staff connect the office mailbox when it is ready. They never see how the server was set up.",
     },
     {
+      heading: "G.O.A.T.+ (AI apps such as Claude)",
+      steps: [
+        "Until G.O.A.T.+ is turned on for NoteGoat, Settings → G.O.A.T. does not show it and no AI app can connect.",
+        "When it is turned on, Settings → G.O.A.T. → G.O.A.T.+ shows G.O.A.T.+ For This Office (only the office owner can switch it on or off), Office Time Zone (decides \"today\" for the AI app), the G.O.A.T.+ Address to paste into the AI app, and Your Connected Apps.",
+        "Your Connected Apps lists the AI apps you allowed, with the date. Disconnect removes that app's access right away; connect it again from the AI app if you need it. Each person sees and disconnects only their own apps. Turning G.O.A.T.+ For This Office off stops every app for the whole office.",
+        "G.O.A.T.+ reads what your role can open (no SOAP text). Once saving is switched on, an AI app can also add a new patient or book an appointment, but only in two steps: it first shows exactly what it will save, and saves only after you say yes. Only roles that can add patients or book appointments in NoteGoat can use those two, and while G.O.A.T.+ is Demo-only they save in the Demo Office only. It can't edit, delete, or send anything (no texts or emails). NoteGoat keeps an Activity Log entry each time it is used, such as G.O.A.T.+: Added Patient and G.O.A.T.+: Booked Appointment.",
+      ],
+      why: "NoteGoat never calls an AI itself or uses anyone's AI key. The AI app signs in as you and sees only what you can see.",
+    },
+    {
       heading: "Just say what to do",
       steps: [
         "Type it the way you'd text a coworker, typos and all. G.O.A.T. goes straight to one confirm card with sensible defaults. For example, a visit with no time gets the first open slot that day. If the time you asked for is taken, you get the nearest open time, with the other times as buttons. The New Patient popup on the Patient List works the same way: a taken time shows the open times as buttons plus a \u201cBook anyway\u201d tick (the same override as the Schedule, when overrides are on in Settings → Schedule).",

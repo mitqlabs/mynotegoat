@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { isConsentPath } from "@/lib/mcp/consent-path";
 import { FormEvent, useMemo, useState } from "react";
 import { resolveAuthAccessState } from "@/lib/auth-access";
 import { DemoPasscodeDialog } from "@/components/demo-passcode-box";
@@ -57,7 +58,8 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
     setLoading(false);
 
     if (access.state === "access-granted" && access.isAdmin) {
-      router.replace("/admin");
+      // Connecting an AI app goes back to its consent page; otherwise the admin portal.
+      router.replace(isConsentPath(next) ? next! : "/admin");
       return;
     }
 

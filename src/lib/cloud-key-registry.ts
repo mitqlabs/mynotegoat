@@ -16,6 +16,8 @@ export type CloudBacking = "workspace" | "table" | "user" | "system";
 export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   // workspace_kv rows
   "casemate.office-settings.v1": "workspace",
+  // G.O.A.T. Connector office switch (owner only; read by /api/mcp). No screen writes it yet.
+  "casemate.mcp-connector.v1": "workspace",
   // Office theme (NoteGoat Blue, Sunset, …). Light/Dark is per person, below.
   "casemate.brand.v1": "workspace",
   "casemate.key-dates.v1": "workspace",

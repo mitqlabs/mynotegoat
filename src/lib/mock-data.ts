@@ -1,7 +1,7 @@
 import { normalizeMaritalStatus, type MaritalStatus } from "@/lib/marital-status";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { splitPersonPatch } from "@/lib/patient-folder-guard";
-import { caseNumberStampFor } from "@/lib/case-number";
+import { buildNewPatientRecord } from "@/lib/new-patient-record";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { complianceLabel, loadComplianceOptions, normalizeCompliance, type ComplianceField } from "@/lib/compliance";
 export { maritalStatusOptions, type MaritalStatus } from "@/lib/marital-status";
@@ -742,70 +742,14 @@ function logPatientActivity(entry: {
 }
 
 export function createPatientRecord(draft: CreatePatientDraft): PatientRecord | null {
-  const firstName = cleanString(draft.firstName);
-  const lastName = cleanString(draft.lastName);
-  if (!firstName || !lastName) {
-    return null;
-  }
-
-  const fullName = `${lastName}, ${firstName}`;
-  const isCashPatient = draft.isCashPatient === true;
-  // A new cash case does not get an invented date of injury. Existing cash
-  // rows keep whatever date they already have. A PI patient can be added
-  // before the case details are known: the Date Of Injury stays blank.
-  const dateOfLoss = toIsoDate(draft.dateOfLoss) || "";
-  const dob = toIsoDate(draft.dob);
-  const matrix: Partial<Record<PatientMatrixField, string>> = {};
-  const phone = cleanString(draft.phone) || "-";
-  const initialExam = cleanString(draft.initialExam);
-  const lienStatus = cleanString(draft.lienStatus);
-  const priorCare = cleanString(draft.priorCare);
-  const notes = cleanString(draft.notes);
-
-  if (phone && phone !== "-") {
-    matrix.contact = phone;
-  }
-  if (initialExam) {
-    matrix.initialExam = initialExam;
-  }
-  if (lienStatus) {
-    matrix.lien = lienStatus;
-  }
-  if (priorCare) {
-    matrix.priorCare = priorCare;
-  }
-  if (notes) {
-    matrix.notes = notes;
-  }
-
-  // A custom case number format applies to this new patient only; stamp it (and the
-  // counter) so a later format change never renames an existing case.
-  const stamp = caseNumberStampFor(
-    loadOfficeSettings().caseNumberFormat,
-    patients.map((existing) => existing.matrix?.caseSeq),
-  );
-  if (stamp.caseNumberFormat) matrix.caseNumberFormat = stamp.caseNumberFormat;
-  if (stamp.caseSeq) matrix.caseSeq = stamp.caseSeq;
-
-  const nextPatient: PatientRecord = {
+  const nextPatient = buildNewPatientRecord(draft, {
     id: createPatientId(),
-    fullName,
-    dob,
-    sex: draft.sex || undefined,
-    maritalStatus: draft.maritalStatus || undefined,
-    phone,
-    email: cleanString(draft.email),
-    address: cleanString(draft.address),
-    attorney: isCashPatient ? cleanString(draft.attorney) : cleanString(draft.attorney) || "Self",
-    caseStatus: draft.caseStatus ?? "Active",
-    dateOfLoss,
-    lastUpdate: getTodayIsoDate(),
-    createdAt: new Date().toISOString(),
-    priority: "Normal",
-    matrix: Object.keys(matrix).length > 0 ? matrix : undefined,
-    isCashPatient: isCashPatient || undefined,
-    locationId: cleanString(draft.locationId) || undefined,
-  };
+    createdAtIso: new Date().toISOString(),
+    todayIso: getTodayIsoDate(),
+    caseNumberFormat: loadOfficeSettings().caseNumberFormat,
+    existingCaseSeqs: patients.map((existing) => existing.matrix?.caseSeq),
+  });
+  if (!nextPatient) return null;
 
   persistPatients([nextPatient, ...patients]);
   logPatientActivity({ action: "patient.created", summary: "Created patient", patient: nextPatient });
