@@ -98,7 +98,10 @@ export function MedicationInput({
   const warm = useCallback(() => {
     void loadBundledMedications().then((names) => setList(names));
     if (includeOffice) {
-      void import("@/lib/office-medication-names").then((m) => setOffice(m.getOfficeMedicationNames()));
+      void import("@/lib/office-medication-names").then(async (m) => {
+        setOffice(m.getOfficeMedicationNames()); // this computer's notes, right away
+        setOffice(await m.loadOfficeMedicationNames()); // plus older notes from the cloud (read-only)
+      });
     }
   }, [includeOffice]);
 

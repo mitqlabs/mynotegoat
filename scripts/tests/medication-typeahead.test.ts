@@ -9,6 +9,8 @@ import {
   activeToken,
   applyMedication,
   collectOfficeMedicationNames,
+  medicationMacroIds,
+  mergeNoteSources,
   isMedicationLabel,
   medicationNamesFromAnswer,
   namesAlreadyEntered,
@@ -206,6 +208,48 @@ test("an older sent link stops asking too, and saved answers are not touched", (
   assert.ok(!shown.sections[0].questions.some((x) => x.label === "Blood Pressure"));
   assert.ok(shown.sections[0].questions.some((x) => x.label === "Height"));
   assert.ok(stored!.sections[0].questions.some((x) => x.label === "Blood Pressure"), "input not mutated");
+});
+
+// ---- answers seen in the office's real notes (made-up copies of their shape) ----
+test("yes / no wording, denies, DELETE and notes to self are not medication names", () => {
+  for (const a of ["prescribed during the hospital visit.", "not prescribed during the hospital visit.", "prescribed during the urgent care visit.", "DELETE", "Patient denies taking any prescription medication.", "WILL TEXT ME THE NAMES", "Patient states they are currently taking medication for their mentioned conditions but do not remember the names at this time.",  "OTC", "Over The Counter Only", "Hypertension medicine"]) {
+    assert.deepEqual(medicationNamesFromAnswer(a), [], a);
+  }
+});
+
+test("a dose after the name is dropped; the name stays", () => {
+  assert.deepEqual(medicationNamesFromAnswer("Tylenol 500mg"), ["Tylenol"]);
+  assert.deepEqual(medicationNamesFromAnswer("Metformin 500 mg, Losartan 50 mg"), ["Metformin", "Losartan"]);
+  assert.deepEqual(medicationNamesFromAnswer("Vitamin B12"), ["Vitamin B12"]);
+});
+
+test("the current-medications question counts as a medication question", () => {
+  assert.ok(isMedicationLabel("Are you taking any prescription medications?"));
+  assert.ok(isMedicationLabel("Were medications prescribed?"));
+  assert.deepEqual(medicationMacroIds([{ id: "a", questions: [{ id: "q", label: "Are you taking any prescription medications?" }] }, { id: "b", questions: [{ id: "q", label: "Pulse" }] }]), ["a"]);
+});
+
+test("a note counts once per name, and the same note from cloud and this computer counts once", () => {
+  const macros = [{ id: "h", questions: [{ id: "m", label: "Are you taking any prescription medications?" }] }];
+  const cloud = [
+    { id: "n1", macroRuns: [{ macroId: "h", answers: { m: "Losartan, losartan" } }, { macroId: "h", answers: { m: "Losartan" } }] },
+    { id: "n2", macroRuns: [{ macroId: "h", answers: { m: "Losartan, Metformin" } }] },
+    { id: "old", macroRuns: [{ macroId: "h", answers: { m: "Janumet" } }] },
+  ];
+  const local = [
+    { id: "n1", macroRuns: [{ macroId: "h", answers: { m: "Losartan" } }] },
+    { id: "n3", macroRuns: [{ macroId: "h", answers: { m: "Janumet" } }] },
+  ];
+  const merged = mergeNoteSources(cloud, local);
+  assert.deepEqual(merged.map((n) => n.id).sort(), ["n1", "n2", "n3", "old"]);
+  assert.deepEqual(collectOfficeMedicationNames(merged, macros), ["Losartan", "Janumet", "Metformin"]);
+});
+
+test("office names also come from the cloud, read-only, and only notes with a medication macro", () => {
+  const o = read("src/lib/office-medication-names.ts");
+  assert.match(o, /\.select\("id, macro_runs"\)/);
+  assert.match(o, /\.contains\("macro_runs", \[\{ macroId \}\]\)/);
+  assert.match(read("src/components/medication-input.tsx"), /loadOfficeMedicationNames\(\)/);
 });
 
 // ---- wiring -------------------------------------------------------------------

@@ -111,14 +111,28 @@ export function suggestMedications(
 // Names this office already entered (read from saved macro answers)
 // ---------------------------------------------------------------------------
 
-const NOT_A_NAME = /^(none|n\/?a|na|no|yes|nka|nkda|nil|unknown|not sure|unsure|denies|denied|no medications?|none reported|see above|other|none known|no known)\b\.?$/i;
+const NOT_A_NAME = /^(none|n\/?a|na|no|yes|nka|nkda|nil|unknown|not sure|unsure|denies|denied|no medications?|none reported|see above|other|none known|no known|delete|otc|over the counter( only)?)\b\.?$/i;
+/**
+ * Answers that are not medication names: the yes / no wording of "Were medications
+ * prescribed?" ("prescribed during the hospital visit."), "Patient denies ...",
+ * and notes to self ("will text me the names", "doesn't remember the names").
+ */
+const NOT_A_MEDICATION =
+  /^(?:(?:not\s+)?prescribed\b|patient\b|will\b|doesn'?t\b|does not\b|don'?t\b|do not\b|cannot\b|can'?t\b|forget|forgot)|\b(?:remember|names? at this time|text me)\b|\b(?:medicine|medication|meds|pills)$/i;
+/** Dose written after a name: "Tylenol 500mg", "Metformin 500 mg twice daily". */
+const DOSE = /\s+\d+(?:[.,]\d+)?\s*(?:mg|mcg|µg|ug|g|ml|iu|units?|%)\b.*$/i;
 
 /** One answer ("Yes - ibuprofen, Flexeril.") → the medication names in it. */
 export function medicationNamesFromAnswer(answer: string): string[] {
   const out: string[] = [];
   for (const raw of answer.split(/[,;\n]| and /i)) {
-    const n = raw.replace(/^\s*(yes|no)\s*[-–:]\s*/i, "").replace(/[.\s]+$/g, "").replace(/\s+/g, " ").trim();
-    if (n.length < 3 || n.length > 60 || NOT_A_NAME.test(n) || !/^[a-z]/i.test(n) || /_{2,}/.test(n)) continue;
+    const n = raw
+      .replace(/^\s*(yes|no)\s*[-–:]\s*/i, "")
+      .replace(/[.\s]+$/g, "")
+      .replace(/\s+/g, " ")
+      .replace(DOSE, "")
+      .trim();
+    if (n.length < 3 || n.length > 60 || NOT_A_NAME.test(n) || NOT_A_MEDICATION.test(n) || !/^[a-z]/i.test(n) || /_{2,}/.test(n)) continue;
     out.push(n);
   }
   return out;
@@ -132,20 +146,47 @@ export interface MedicationMacroLike {
   questions: ReadonlyArray<{ id: string; label: string }>;
 }
 
+/** Macro ids that have at least one question whose label asks for medications. */
+export function medicationMacroIds(macros: ReadonlyArray<MedicationMacroLike>): string[] {
+  return macros.filter((m) => m.questions.some((q) => isMedicationLabel(q.label))).map((m) => m.id);
+}
+
+/** Case-insensitive key; spaces around a hyphen don't count ("Co - Amlessa" = "Co-Amlessa"). */
+const nameKey = (n: string) => n.toLowerCase().replace(/\s*-\s*/g, "-");
+
+/**
+ * Notes from the cloud plus the notes saved on this computer. The same note is
+ * counted once; the copy on this computer wins (it may be newer).
+ */
+export function mergeNoteSources<T extends { id: string }>(cloud: ReadonlyArray<T>, local: ReadonlyArray<T>): T[] {
+  const byId = new Map<string, T>();
+  for (const n of cloud) if (n?.id) byId.set(n.id, n);
+  for (const n of local) if (n?.id) byId.set(n.id, n);
+  return [...byId.values()];
+}
+
 /**
  * Medication names found in the answers of every saved macro question whose label
  * asks for medications. Most-used first; spelling kept as the office typed it
  * (the most common spelling wins). Reads only; changes nothing.
  */
-export function collectOfficeMedicationNames(notes: ReadonlyArray<MedicationNoteLike>, macros: ReadonlyArray<MedicationMacroLike>, cap = 400): string[] {
+export function collectOfficeMedicationNames(notes: ReadonlyArray<MedicationNoteLike & { id?: string }>, macros: ReadonlyArray<MedicationMacroLike>, cap = 400): string[] {
   const medQuestionsByMacro = new Map<string, Set<string>>();
   for (const m of macros) {
     const ids = m.questions.filter((q) => isMedicationLabel(q.label)).map((q) => q.id);
     if (ids.length) medQuestionsByMacro.set(m.id, new Set(ids));
   }
   if (!medQuestionsByMacro.size) return [];
+  // One note counts once per name, even if the macro was inserted twice.
+  const seenNotes = new Set<string>();
   const tally = new Map<string, { total: number; spellings: Map<string, number> }>();
   for (const note of notes) {
+    if (note.id) {
+      if (seenNotes.has(note.id)) continue;
+      seenNotes.add(note.id);
+    }
+    const inThisNote = new Set<string>();
+    const found: Array<{ key: string; name: string }> = [];
     for (const run of note.macroRuns ?? []) {
       const ids = medQuestionsByMacro.get(run.macroId);
       if (!ids || !run.answers) continue;
@@ -153,13 +194,18 @@ export function collectOfficeMedicationNames(notes: ReadonlyArray<MedicationNote
         const v = run.answers[id];
         const text = Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v : "";
         for (const name of medicationNamesFromAnswer(text)) {
-          const key = name.toLowerCase();
-          const t = tally.get(key) ?? { total: 0, spellings: new Map() };
-          t.total++;
-          t.spellings.set(name, (t.spellings.get(name) ?? 0) + 1);
-          tally.set(key, t);
+          const key = nameKey(name);
+          if (inThisNote.has(key)) continue;
+          inThisNote.add(key);
+          found.push({ key, name });
         }
       }
+    }
+    for (const { key, name } of found) {
+      const t = tally.get(key) ?? { total: 0, spellings: new Map() };
+      t.total++;
+      t.spellings.set(name, (t.spellings.get(name) ?? 0) + 1);
+      tally.set(key, t);
     }
   }
   return [...tally.values()]
