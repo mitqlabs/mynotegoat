@@ -14,6 +14,7 @@ import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { McpCaller } from "@/lib/mcp/session";
 import type { EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, dollars, encounterChargeTotal, normalizeBilling, normalizeCaseNotes, normalizeOverrides, patientMoney, round2, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
+import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { LIST_CAP, locationArg, patientSummary, pickPatient } from "@/lib/mcp/tools/read-tools";
 import {
   MONEY_HIDDEN,
@@ -59,7 +60,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
   name: "goat_case_read",
   title: "Case Details",
   description:
-    "One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, and extra dates of injury. Panels hidden for this person's role are left out. No SOAP text and no billing figures.",
+    "One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, extra dates of injury, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. Use it for discharge, case-status, and \"what happened with this case\" questions, and include the billing summary in the answer. Panels hidden for this person's role are left out. No SOAP text.",
   kind: "read",
   area: "patients",
   input: caseInput,
@@ -136,6 +137,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
       };
     }
     if (hidden("relatedCases")) hiddenPanels.push("Related Cases");
+    const billingSummary = await billingSummaryFor(caller, p);
 
     return {
       ok: true,
@@ -150,6 +152,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
         todos,
         imaging_and_specialists: imaging,
         details,
+        billing_summary: billingSummary,
         related_cases: hidden("relatedCases") ? null : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
         hidden_for_your_role: hiddenPanels,
         schedule_known: world.appts !== null,
