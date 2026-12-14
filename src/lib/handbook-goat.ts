@@ -46,7 +46,7 @@ export const goatHandbookChapter: HandbookChapter = {
         "Until G.O.A.T.+ is turned on for NoteGoat, Settings → G.O.A.T. does not show it and no AI app can connect.",
         "When it is turned on, Settings → G.O.A.T. → G.O.A.T.+ shows G.O.A.T.+ For This Office (only the office owner can switch it on or off), Office Time Zone (decides \"today\" for the AI app), the G.O.A.T.+ Address to paste into the AI app, and Your Connected Apps.",
         "Your Connected Apps lists the AI apps you allowed, with the date. Disconnect removes that app's access right away; connect it again from the AI app if you need it. Each person sees and disconnects only their own apps. Turning G.O.A.T.+ For This Office off stops every app for the whole office.",
-        "G.O.A.T.+ is read-only: an AI app can read what your role can open (no SOAP text), and it can't change, delete, or send anything. NoteGoat keeps an Activity Log entry each time it is used.",
+        "G.O.A.T.+ reads what your role can open (no SOAP text). Once saving is switched on, an AI app can also add a new patient or book an appointment, but only in two steps: it first shows exactly what it will save, and saves only after you say yes. Only roles that can add patients or book appointments in NoteGoat can use those two, and while G.O.A.T.+ is Demo-only they save in the Demo Office only. It can't edit, delete, or send anything (no texts or emails). NoteGoat keeps an Activity Log entry each time it is used, such as G.O.A.T.+: Added Patient and G.O.A.T.+: Booked Appointment.",
       ],
       why: "NoteGoat never calls an AI itself or uses anyone's AI key. The AI app signs in as you and sees only what you can see.",
     },

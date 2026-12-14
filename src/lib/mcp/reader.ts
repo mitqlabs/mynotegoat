@@ -1,14 +1,15 @@
 /**
- * G.O.A.T. Connector data reads. READ-ONLY except one thing: the activity
- * row in audit_log (supabaseAuditSink). scripts/tests/mcp-connector.test.ts
- * fails if any other insert / update / upsert / delete / rpc appears under
- * src/lib/mcp or src/app/api/mcp.
+ * G.O.A.T. Connector data reads. READ-ONLY except one thing in this file: the
+ * activity row in audit_log (supabaseAuditSink). The Phase 2 inserts live only
+ * in writer.ts. scripts/tests/mcp-connector.test.ts fails if any other insert /
+ * update / upsert / delete / rpc appears under src/lib/mcp or src/app/api/mcp.
  *
  * Every query runs with the signed-in person's own access token (never the
  * service-role key), so Row Level Security sees the same auth.uid() the app
  * sees, and a bug cannot reach another office.
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { supabaseWriter, type McpWriter } from "@/lib/mcp/writer";
 
 export interface McpUser {
   id: string;
@@ -133,6 +134,8 @@ export interface McpBackend {
   getUser(token: string): Promise<McpUser | null>;
   readerFor(token: string): McpReader;
   auditFor(token: string): McpAuditSink;
+  /** Phase 2 only: insert-only writes with the person's own token. */
+  writerFor(token: string): McpWriter;
 }
 
 const PAGE = 1000;
@@ -231,6 +234,9 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
     },
     auditFor(token) {
       return supabaseAuditSink(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    writerFor(token) {
+      return supabaseWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
   };
 }

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { mcpConnectorEnabled } from "@/lib/mcp/config";
+import { mcpConnectorEnabled, mcpWritesEnabled } from "@/lib/mcp/config";
 import { ConnectorConsent } from "./consent-client";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export default async function ConnectorConsentPage({ searchParams }: PageProps) 
   const authorizationId = typeof raw === "string" && /^[A-Za-z0-9_-]{8,200}$/.test(raw) ? raw : "";
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] p-6">
-      <ConnectorConsent authorizationId={authorizationId} />
+      <ConnectorConsent authorizationId={authorizationId} writes={mcpWritesEnabled()} />
     </div>
   );
 }

@@ -2,11 +2,10 @@
  * Shared bits for G.O.A.T. Connector tools: the tool shape, dates in the
  * office timezone, location scope, patient names, and refusals.
  *
- * Tool kinds: Phase 1 registers only "read" tools. Phase 2 (separate OK) adds
- * "prepare" tools (build a preview, save nothing) and "confirm" tools (save
- * exactly one previewed item after the person says yes), e.g. Add New Patient
- * and Book Appointment. The registry refuses non-read tools unless the writes
- * switch is on (see src/lib/mcp/server.ts).
+ * Tool kinds: "read" tools only look. "prepare" tools build a preview and save
+ * nothing. "confirm" tools save exactly one previewed item after the person
+ * says yes (Phase 2: Add New Patient, Book Appointment). The registry refuses
+ * non-read tools unless the writes switch is on (see src/lib/mcp/server.ts).
  */
 import type { z } from "zod";
 import type { PortalFeature } from "@/lib/plan-access";
@@ -28,12 +27,20 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   input: S;
   /** Briefing / lists / totals: counts as several calls for the rate limit. */
   heavy?: boolean;
+  /** Activity Log wording when it differs from the title (e.g. "Added Patient"). */
+  logTitle?: string;
+  /**
+   * Write tools only: null = this person may use the tool, otherwise why not.
+   * A tool with a reason is hidden from that person's tool list AND refused if
+   * called anyway (the server never trusts the list).
+   */
+  gate?: (caller: McpCaller) => { reason: "role" | "demo" | "off"; message: string } | null;
   run: (caller: McpCaller, args: z.infer<S>, now: Date) => Promise<ToolResult>;
 }
 
 export type ToolResult =
-  | { ok: true; data: Record<string, unknown>; /** Activity Log only: the one patient this was about. */ about?: { id: string; name: string } }
-  | { ok: false; refusal: string; reason?: "area" | "rate" | "input" | "error" | "other" };
+  | { ok: true; data: Record<string, unknown>; /** Activity Log only: the one patient this was about. */ about?: { id: string; name: string }; /** Confirm tools: the opaque id of the record that was saved (goes in the log details, never a name). */ recordId?: string }
+  | { ok: false; refusal: string; reason?: "area" | "rate" | "input" | "error" | "other" | "role" | "demo" | "conflict" | "duplicate" | "expired" };
 
 export const AREA_LABEL: Partial<Record<PortalFeature, string>> = {
   patients: "the Patient List",

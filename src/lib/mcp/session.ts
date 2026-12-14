@@ -14,6 +14,7 @@ import { normalizeOfficeSettings, type OfficeSettings } from "@/lib/office-setti
 import { buildAccess, type McpAccess } from "@/lib/mcp/access";
 import { DEFAULT_OFFICE_TIMEZONE, MCP_CONNECTOR_KEY, normalizeConnectorSwitch } from "@/lib/mcp/config";
 import type { McpAuditSink, McpBackend, McpReader } from "@/lib/mcp/reader";
+import type { McpWriter } from "@/lib/mcp/writer";
 
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
@@ -38,6 +39,12 @@ export interface McpCaller {
   closedStatuses: string[];
   reader: McpReader;
   audit: McpAuditSink;
+  /** Phase 2: insert-only writes (new patient, new appointment). */
+  writer: McpWriter;
+  /** MCP_CONNECTOR_DEMO_ONLY was on for this request: write tools also refuse any non-Demo office. */
+  demoOnly: boolean;
+  /** Signs the confirm tokens. "" = write tools can't confirm. */
+  confirmSecret: string;
   /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
   clientId: string;
 }
@@ -78,7 +85,7 @@ export function tokenClientId(token: string): string {
 export async function resolveSession(
   token: string | null,
   backend: McpBackend,
-  opts: { demoOnly: boolean },
+  opts: { demoOnly: boolean; confirmSecret?: string },
 ): Promise<SessionResult> {
   if (!token) return { ok: false, status: 401, message: "Please connect NoteGoat and sign in first." };
   let user;
@@ -170,6 +177,9 @@ export async function resolveSession(
       closedStatuses: closedStatusNames(kv.data.get(CASE_STATUSES_KEY)),
       reader,
       audit: backend.auditFor(token),
+      writer: backend.writerFor(token),
+      demoOnly: opts.demoOnly,
+      confirmSecret: opts.confirmSecret ?? "",
       clientId: tokenClientId(token),
     },
   };

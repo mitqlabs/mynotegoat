@@ -49,7 +49,11 @@ export interface ActivityFacts {
   tool: string;
   title: string;
   ok: boolean;
-  refused?: "area" | "rate" | "input" | "error" | "other";
+  refused?: string;
+  /** "confirm" tools say "(Not Saved)" instead of "(Not Answered)" when nothing was saved. */
+  kind?: "read" | "prepare" | "confirm";
+  /** Confirm tools: opaque id of the saved record. Never a name. */
+  recordId?: string;
 }
 
 /** Build the audit_log row (pure; tested). */
@@ -61,7 +65,7 @@ export function activityRow(caller: McpCaller, facts: ActivityFacts) {
     actor_label: caller.label,
     actor_role: caller.access.roleTier,
     action: `connector.${facts.tool}`,
-    target: `G.O.A.T.+: ${facts.title}${facts.ok ? "" : " (Not Answered)"}`,
+    target: `G.O.A.T.+: ${facts.title}${facts.ok ? "" : facts.kind === "confirm" ? " (Not Saved)" : " (Not Answered)"}`,
     category: "log",
     // No patient: a G.O.A.T.+ line says where it came from and the kind of
     // lookup only, never a patient or an answer.
@@ -71,7 +75,9 @@ export function activityRow(caller: McpCaller, facts: ActivityFacts) {
       source: "G.O.A.T.+",
       tool: facts.tool,
       ok: facts.ok,
+      ...(facts.kind && facts.kind !== "read" ? { kind: facts.kind } : {}),
       ...(facts.refused ? { refused: facts.refused } : {}),
+      ...(facts.recordId ? { recordId: facts.recordId } : {}),
       ...(caller.clientId ? { clientId: caller.clientId } : {}),
       role: roleLabel(caller.access.roleTier),
     },

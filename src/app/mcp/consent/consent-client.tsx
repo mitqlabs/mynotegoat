@@ -20,7 +20,7 @@ type View =
 const boxClass =
   "w-full max-w-md rounded-[22px] border border-white/15 bg-[var(--bg-sidebar)] p-6 text-left text-white shadow-[0_20px_50px_rgba(8,24,38,0.45)]";
 
-export function ConnectorConsent({ authorizationId }: { authorizationId: string }) {
+export function ConnectorConsent({ authorizationId, writes = false }: { authorizationId: string; writes?: boolean }) {
   const [view, setView] = useState<View>({ state: "loading" });
   const [busy, setBusy] = useState(false);
 
@@ -101,7 +101,11 @@ export function ConnectorConsent({ authorizationId }: { authorizationId: string 
       </p>
       <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
         <li>G.O.A.T. sees only what you can already see in NoteGoat.</li>
-        <li>Right now it can&apos;t change anything: no new patients, no edits, no deletes, nothing sent.</li>
+        {writes ? (
+          <li>It can add a new patient or book an appointment, but only after it shows you exactly what it will save and you say yes. It can&apos;t edit or delete anything, and nothing is sent.</li>
+        ) : (
+          <li>Right now it can&apos;t change anything: no new patients, no edits, no deletes, nothing sent.</li>
+        )}
         <li>What G.O.A.T. reads is shared with {view.clientName}.</li>
       </ul>
       <div className="mt-5 flex justify-end gap-2">

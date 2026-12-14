@@ -13,48 +13,9 @@ import {
   withLockStealRetry,
 } from "@/lib/cloud-auth";
 import type { ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
+import { appointmentRowFrom, type AppointmentRow } from "@/lib/cloud-rows";
 
-interface AppointmentRow {
-  id: string;
-  workspace_id: string;
-  patient_id: string;
-  patient_name: string;
-  provider: string;
-  location: string;
-  appointment_type: string;
-  case_label: string;
-  room: string;
-  date: string;
-  start_time: string;
-  duration_min: number;
-  status: string;
-  note: string;
-  override_office_hours: boolean;
-  recurring_series_id: string | null;
-  created_at?: string;
-  updated_at?: string;
-}
-
-function appointmentToRow(appt: ScheduleAppointmentRecord, workspaceId: string): AppointmentRow {
-  return {
-    id: appt.id,
-    workspace_id: workspaceId,
-    patient_id: appt.patientId ?? "",
-    patient_name: appt.patientName ?? "",
-    provider: appt.provider ?? "",
-    location: appt.location ?? "",
-    appointment_type: appt.appointmentType ?? "",
-    case_label: appt.caseLabel ?? "",
-    room: appt.room ?? "",
-    date: appt.date ?? "",
-    start_time: appt.startTime ?? "08:00",
-    duration_min: appt.durationMin ?? 30,
-    status: appt.status ?? "Scheduled",
-    note: appt.note ?? "",
-    override_office_hours: appt.overrideOfficeHours ?? false,
-    recurring_series_id: appt.recurringSeriesId ?? null,
-  };
-}
+const appointmentToRow = appointmentRowFrom;
 
 function rowToAppointment(row: AppointmentRow): ScheduleAppointmentRecord {
   return {

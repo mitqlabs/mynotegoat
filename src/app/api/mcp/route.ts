@@ -1,13 +1,13 @@
 /**
  * G.O.A.T. Connector (remote MCP server), Streamable HTTP, stateless.
  * OFF by default: unless MCP_CONNECTOR_ENABLED is on, every method is 404.
- * Phase 1 is read-only. See docs/mcp-connector-spec.md.
+ * Read tools always; the Phase 2 confirmed-write tools only when MCP_CONNECTOR_WRITES_ENABLED is on. See docs/mcp-connector-spec.md.
  */
 import { createMcpHandler } from "mcp-handler";
-import { mcpConnectorEnabled, mcpDemoOnly, mcpSupabaseConfig, MCP_SERVER_NAME, MCP_SERVER_VERSION } from "@/lib/mcp/config";
+import { mcpConfirmSecret, mcpConnectorEnabled, mcpDemoOnly, mcpSupabaseConfig, mcpWritesEnabled, MCP_SERVER_NAME, MCP_SERVER_VERSION } from "@/lib/mcp/config";
 import { supabaseBackend } from "@/lib/mcp/reader";
 import { bearerToken, resolveSession } from "@/lib/mcp/session";
-import { MCP_INSTRUCTIONS, registerGoatServer } from "@/lib/mcp/server";
+import { mcpInstructions, registerGoatServer } from "@/lib/mcp/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,14 +42,15 @@ async function handle(req: Request): Promise<Response> {
   const cfg = mcpSupabaseConfig();
   if (!cfg) return notFound();
   const token = bearerToken(req.headers.get("authorization"));
-  const session = await resolveSession(token, supabaseBackend(cfg), { demoOnly: mcpDemoOnly() });
+  const writesEnabled = mcpWritesEnabled();
+  const session = await resolveSession(token, supabaseBackend(cfg), { demoOnly: mcpDemoOnly(), confirmSecret: writesEnabled ? mcpConfirmSecret() : "" });
   if (!session.ok) {
     if (session.status === 404) return notFound();
     return refuse(req, session.status, session.message, Boolean(token));
   }
   const handler = createMcpHandler(
-    (server) => registerGoatServer(server, session.caller, { writesEnabled: false }),
-    { serverInfo: { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION }, instructions: MCP_INSTRUCTIONS },
+    (server) => registerGoatServer(server, session.caller, { writesEnabled }),
+    { serverInfo: { name: MCP_SERVER_NAME, version: MCP_SERVER_VERSION }, instructions: mcpInstructions(writesEnabled) },
   );
   const res = await handler(req);
   res.headers.set("Cache-Control", "no-store");

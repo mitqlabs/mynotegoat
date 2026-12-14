@@ -8,6 +8,10 @@
  *                           (fake patients) can use the connector, even when the
  *                           route is on. Set to "0" only with Mike's OK.
  *
+ *   MCP_CONNECTOR_WRITES_ENABLED + MCP_CONFIRM_SECRET
+ *                           Both needed to turn on the Phase 2 confirmed-write
+ *                           tools. Default OFF (read-only connector).
+ *
  * A real office also needs its own owner switch (casemate.mcp-connector.v1),
  * which no screen can set yet, so real offices stay refused in this phase.
  */
@@ -29,6 +33,8 @@ function liveEnv(): Env {
   return {
     MCP_CONNECTOR_ENABLED: process.env.MCP_CONNECTOR_ENABLED,
     MCP_CONNECTOR_DEMO_ONLY: process.env.MCP_CONNECTOR_DEMO_ONLY,
+    MCP_CONNECTOR_WRITES_ENABLED: process.env.MCP_CONNECTOR_WRITES_ENABLED,
+    MCP_CONFIRM_SECRET: process.env.MCP_CONFIRM_SECRET,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   };
@@ -41,6 +47,21 @@ export function mcpConnectorEnabled(env: Env = liveEnv()): boolean {
 /** Demo-only unless someone explicitly turns it off. */
 export function mcpDemoOnly(env: Env = liveEnv()): boolean {
   return !flagOff(env.MCP_CONNECTOR_DEMO_ONLY);
+}
+
+/**
+ * Phase 2 write tools (Add New Patient, Book Appointment) are registered only
+ * when this is on AND a confirm secret is set. Default OFF: with it off the
+ * connector is exactly the read-only Phase 1 connector.
+ */
+export function mcpWritesEnabled(env: Env = liveEnv()): boolean {
+  return flagOn(env.MCP_CONNECTOR_WRITES_ENABLED) && mcpConfirmSecret(env) !== "";
+}
+
+/** Server secret that signs the confirm tokens. "" (writes stay off) unless it's at least 24 characters. */
+export function mcpConfirmSecret(env: Env = liveEnv()): string {
+  const v = (env.MCP_CONFIRM_SECRET ?? "").trim();
+  return v.length >= 24 ? v : "";
 }
 
 /** Supabase Auth is the OAuth 2.1 sign-in server: https://<ref>.supabase.co/auth/v1 */

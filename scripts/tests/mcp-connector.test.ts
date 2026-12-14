@@ -1,7 +1,9 @@
 /**
- * G.O.A.T. Connector (MCP) Phase 1: switches, sign-in checks, role scoping,
+ * G.O.A.T. Connector (MCP) Phase 1 + 2: switches, sign-in checks, role scoping,
  * every read-only tool, the Activity Log row, the rate limit, the sign-in
- * return path, the real MCP handshake, and a read-only guard.
+ * return path, the real MCP handshake, a read-only guard, and the Phase 2
+ * confirmed writes (Add New Patient, Book Appointment: preview saves nothing,
+ * confirm saves exactly the preview, roles, Demo-only, duplicates, conflicts).
  * Made-up fixtures only (no patient data, no network, no database).
  * Run: npx tsx scripts/tests/mcp-connector.test.ts
  */
@@ -11,6 +13,8 @@ import { join } from "node:path";
 import { createMcpHandler } from "mcp-handler";
 import { mcpConnectorEnabled, mcpDemoOnly, mcpAuthServerUrl, normalizeConnectorSwitch } from "../../src/lib/mcp/config";
 import { resolveSession, bearerToken, CANT_VERIFY, type McpCaller } from "../../src/lib/mcp/session";
+import type { McpWriter } from "../../src/lib/mcp/writer";
+import type { AppointmentRow, PatientRow } from "../../src/lib/cloud-rows";
 import type { AppointmentRowLite, AuditRowInput, EncounterRowLite, FileRowLite, McpBackend, McpReader, McpUser, PatientRowLite } from "../../src/lib/mcp/reader";
 import { caseReadTool, listTodosTool, listCasesTool, billingForPatientTool, billingTotalsTool, listEncountersTool } from "../../src/lib/mcp/tools/case-tools";
 import { dailyBriefingTool, attentionTodayTool, listKeyDatesTool, listContactsTool, listFilesTool, officeClock } from "../../src/lib/mcp/tools/office-tools";
@@ -28,6 +32,11 @@ import { registerGoatServer, registeredTools, runTool } from "../../src/lib/mcp/
 import { getPatientTool, scheduleDayTool, searchPatientsTool, visitsTool, whoamiTool } from "../../src/lib/mcp/tools/read-tools";
 import { isoDateInZone, parseDateInput } from "../../src/lib/mcp/tools/shared";
 import type { ToolDef } from "../../src/lib/mcp/tools/shared";
+import { mcpConfirmSecret, mcpWritesEnabled } from "../../src/lib/mcp/config";
+import { CONFIRM_TTL_MS, mintConfirmToken, openConfirmToken } from "../../src/lib/mcp/confirm-token";
+import { MCP_INSTRUCTIONS, mcpInstructions } from "../../src/lib/mcp/server";
+import { confirmBookingTool, confirmNewPatientTool, prepareBookingTool, prepareNewPatientTool, WRITE_TOOLS } from "../../src/lib/mcp/tools/write-tools";
+import { goatHandbookChapter } from "../../src/lib/handbook-goat";
 
 let pass = 0;
 const tests: Array<[string, () => unknown]> = [];
@@ -142,7 +151,16 @@ const members: Members = {
 
 const writes: string[] = [];
 const auditRows: AuditRowInput[] = [];
-function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean; kvError?: boolean; auditFails?: boolean } = {}): McpBackend {
+// Phase 2: what the fake writer received, and what the fake database now holds on top of the fixtures.
+const writerLog: { table: "patients" | "schedule_appointments"; row: PatientRow | AppointmentRow }[] = [];
+const extraPatients: PatientRowLite[] = [];
+const extraAppts: AppointmentRowLite[] = [];
+function resetWrites() {
+  writerLog.length = 0;
+  extraPatients.length = 0;
+  extraAppts.length = 0;
+}
+function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean; kvError?: boolean; auditFails?: boolean; writerFails?: boolean } = {}): McpBackend {
   const users: Record<string, McpUser> = {
     "tok-owner": { id: OWNER, email: "owner@example.test", email_confirmed_at: "2026-01-01" },
     "tok-demo": { id: DEMO, email: "demo@example.test", app_metadata: { demo_office: true }, email_confirmed_at: "2026-01-01" },
@@ -176,12 +194,12 @@ function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean
       return { ok: true as const, data: map };
     },
     async patients(workspaceId: string) {
-      return { ok: true as const, data: workspaceId.startsWith(OWNER) || workspaceId.startsWith(DEMO) ? patients : [] };
+      return { ok: true as const, data: workspaceId.startsWith(OWNER) || workspaceId.startsWith(DEMO) ? [...patients, ...extraPatients] : [] };
     },
     async appointments(_ws: string, range: { from?: string; to?: string; patientIds?: string[] }) {
       return {
         ok: true as const,
-        data: appts
+        data: [...appts, ...extraAppts]
           .filter((a) => (!range.from || a.date >= range.from) && (!range.to || a.date <= range.to) && (!range.patientIds || range.patientIds.includes(a.patient_id)))
           .sort((x, y) => (x.date + x.start_time).localeCompare(y.date + y.start_time)),
       };
@@ -201,6 +219,7 @@ function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean
   return {
     getUser: async (t) => users[t] ?? null,
     readerFor: () => reader,
+    writerFor: () => fakeWriter(opts.writerFails === true),
     auditFor: () => ({
       async append(row: AuditRowInput) {
         if (opts.auditFails) throw new Error("audit down");
@@ -211,8 +230,33 @@ function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean
   };
 }
 
-async function callerFor(token: string, opts: Parameters<typeof fakeBackend>[0] = {}): Promise<McpCaller> {
-  const r = await resolveSession(token, fakeBackend(opts), { demoOnly: false });
+const SECRET = "test-secret-0123456789-abcdefghij";
+function fakeWriter(fails: boolean): McpWriter {
+  const toLite = (r: PatientRow): PatientRowLite => ({
+    id: r.id, full_name: r.full_name, dob: r.dob, sex: r.sex, phone: r.phone, email: r.email, address: r.address, attorney: r.attorney, case_status: r.case_status,
+    date_of_loss: r.date_of_loss, matrix: r.matrix, alerts: r.alerts, is_cash_patient: r.is_cash_patient, location_id: r.location_id, related_cases: null,
+    last_update: r.last_update, priority: r.priority, created_at: r.created_at ?? null,
+  });
+  return {
+    async insertPatient(row) {
+      if (fails) return { ok: false, error: "db down" };
+      if (extraPatients.some((p) => p.id === row.id)) return { ok: false, error: "duplicate key", alreadyThere: true };
+      writerLog.push({ table: "patients", row });
+      extraPatients.push(toLite(row));
+      return { ok: true };
+    },
+    async insertAppointment(row) {
+      if (fails) return { ok: false, error: "db down" };
+      if (extraAppts.some((a) => a.id === row.id)) return { ok: false, error: "duplicate key", alreadyThere: true };
+      writerLog.push({ table: "schedule_appointments", row });
+      extraAppts.push({ id: row.id, patient_id: row.patient_id, patient_name: row.patient_name, provider: row.provider, location: row.location, appointment_type: row.appointment_type, room: row.room, date: row.date, start_time: row.start_time, duration_min: row.duration_min, status: row.status });
+      return { ok: true };
+    },
+  };
+}
+
+async function callerFor(token: string, opts: Parameters<typeof fakeBackend>[0] = {}, session: { demoOnly?: boolean; confirmSecret?: string } = {}): Promise<McpCaller> {
+  const r = await resolveSession(token, fakeBackend(opts), { demoOnly: session.demoOnly ?? false, confirmSecret: session.confirmSecret ?? SECRET });
   assert.ok(r.ok, `expected a caller for ${token}: ${!r.ok ? r.message : ""}`);
   return (r as { ok: true; caller: McpCaller }).caller;
 }
@@ -717,7 +761,7 @@ function ENCOUNTER_COLUMNS_SAFE() {
 }
 
 // ---- Registry and MCP handshake -------------------------------------------
-test("Phase 1 registers only read tools", () => {
+test("with the writes switch off, only the 16 read tools are registered", () => {
   const tools = registeredTools({ writesEnabled: false });
   assert.deepEqual(tools.map((t) => t.name), [
     "goat_whoami", "goat_search_patients", "goat_get_patient", "goat_schedule_day", "goat_visits",
@@ -755,6 +799,409 @@ test("real MCP handshake: initialize, tools/list, tools/call", async () => {
   assert.equal(payload.total, 3);
 });
 
+// ---- Phase 2: confirmed writes ------------------------------------------------------
+
+const prepPatient = prepareNewPatientTool as unknown as ToolDef;
+const confPatient = confirmNewPatientTool as unknown as ToolDef;
+const prepBooking = prepareBookingTool as unknown as ToolDef;
+const confBooking = confirmBookingTool as unknown as ToolDef;
+const lastAudit = () => auditRows[auditRows.length - 1];
+const NEW_PATIENT = { first_name: "Test", last_name: "Goatplus", phone: "(555) 010-9999", date_of_injury: "11/20/2026", date_of_birth: "03/04/1985", attorney: "Lantern Law", location: "Alder", first_visit_date: "12/10/2026", first_visit_time: "3:00 PM" };
+const refusalOf = (r: Awaited<ReturnType<typeof run>>) => (r as { refusal: string }).refusal;
+
+test("writes need BOTH the switch and a long enough confirm secret (default off)", () => {
+  assert.equal(mcpWritesEnabled({}), false);
+  assert.equal(mcpWritesEnabled({ MCP_CONNECTOR_WRITES_ENABLED: "1" }), false);
+  assert.equal(mcpWritesEnabled({ MCP_CONNECTOR_WRITES_ENABLED: "1", MCP_CONFIRM_SECRET: "short" }), false);
+  assert.equal(mcpWritesEnabled({ MCP_CONFIRM_SECRET: SECRET }), false);
+  assert.equal(mcpWritesEnabled({ MCP_CONNECTOR_WRITES_ENABLED: "1", MCP_CONFIRM_SECRET: SECRET }), true);
+  assert.equal(mcpConfirmSecret({ MCP_CONFIRM_SECRET: "short" }), "");
+});
+test("registry: four write tools, only with the writes switch; they are not read-only or destructive", async () => {
+  assert.ok(WRITE_TOOLS.every((t) => t.kind !== "read"));
+  assert.ok(registeredTools({ writesEnabled: false }).every((t) => t.kind === "read"));
+  const tools = registeredTools({ writesEnabled: true });
+  assert.equal(tools.length, 20);
+  assert.deepEqual(tools.filter((t) => t.kind !== "read").map((t) => `${t.name}:${t.kind}`), [
+    "goat_prepare_new_patient:prepare", "goat_confirm_new_patient:confirm", "goat_prepare_booking:prepare", "goat_confirm_booking:confirm",
+  ]);
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const handler = createMcpHandler((server) => registerGoatServer(server, caller, { writesEnabled: true, now: () => NOW }), { serverInfo: { name: "mynotegoat", version: "test" }, instructions: "test" });
+  const post = async (body: unknown) => {
+    const res = await handler(new Request("http://localhost/api/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" }, body: JSON.stringify(body) }));
+    const text = await res.text();
+    return JSON.parse(text.trim().startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5));
+  };
+  await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+  const list = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }[];
+  assert.equal(list.length, 20);
+  for (const t of list) {
+    const write = /prepare|confirm/.test(t.name);
+    assert.equal(t.annotations.readOnlyHint, !write, t.name);
+    assert.equal(t.annotations.destructiveHint, false, t.name);
+    assert.equal(t.annotations.openWorldHint, false, t.name);
+  }
+});
+test("a role that can't edit never sees the write tools, and the server refuses them anyway", async () => {
+  resetWrites();
+  const kv = { "casemate.role-settings.v1": { rolePages: { staff: { patients: "view", appointments: "view" }, manager: { patients: "view", appointments: "none" } } } };
+  const staff = await callerFor("tok-staff", { kv });
+  const handler = createMcpHandler((server) => registerGoatServer(server, staff, { writesEnabled: true, now: () => NOW }), { serverInfo: { name: "x", version: "t" } });
+  const post = async (body: unknown) => {
+    const res = await handler(new Request("http://localhost/api/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" }, body: JSON.stringify(body) }));
+    const text = await res.text();
+    return JSON.parse(text.trim().startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5));
+  };
+  await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+  const names = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools.map((t: { name: string }) => t.name) as string[];
+  assert.equal(names.length, 16);
+  assert.ok(!names.some((n) => /prepare|confirm/.test(n)));
+  for (const [tool, args] of [[prepPatient, NEW_PATIENT], [confPatient, { confirm_token: "x".repeat(40) }], [prepBooking, { patient: "Rosa Quill", date: "12/09/2026" }], [confBooking, { confirm_token: "x".repeat(40) }]] as const) {
+    const r = await run(tool, staff, args);
+    assert.equal(r.ok, false);
+    assert.match(refusalOf(r), /Staff\) can't (add patients|book appointments) in NoteGoat/);
+    assert.match(refusalOf(r), /Nothing was saved/);
+  }
+  assert.equal(writerLog.length, 0);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Booked Appointment (Not Saved)");
+  assert.equal((lastAudit().details as Loose).refused, "role");
+  // Manager with patients=view but no Schedule: can't book, can't add (view only).
+  const mgr = await callerFor("tok-manager", { kv });
+  assert.equal(((await run(prepPatient, mgr, NEW_PATIENT)) as { ok: boolean }).ok, false);
+});
+test("an edit-capable manager and the owner can use the write tools", async () => {
+  resetWrites();
+  const mgr = await callerFor("tok-manager", { kv: { "casemate.role-settings.v1": { rolePages: { manager: { patients: "edit", appointments: "edit" }, staff: {} } } } });
+  assert.ok(data(await run(prepPatient, mgr, NEW_PATIENT)).confirm_token);
+  assert.ok(data(await run(prepPatient, await callerFor("tok-owner"), NEW_PATIENT)).confirm_token);
+});
+test("Demo-only: write tools refuse any office but the Demo Office while the flag is on", async () => {
+  resetWrites();
+  const owner = { ...(await callerFor("tok-owner", {}, { demoOnly: false })), demoOnly: true }; // (the session layer would normally refuse this login first; this is the second lock)
+  for (const [tool, args] of [[prepPatient, NEW_PATIENT], [prepBooking, { patient: "Rosa Quill", date: "12/09/2026" }], [confPatient, { confirm_token: "x".repeat(40) }], [confBooking, { confirm_token: "x".repeat(40) }]] as const) {
+    const r = await run(tool, owner, args);
+    assert.equal(r.ok, false);
+    assert.match(refusalOf(r), /only save things in the Demo Office/);
+  }
+  assert.equal(writerLog.length, 0);
+  assert.equal((lastAudit().details as Loose).refused, "demo");
+  // Same login with the flag off is allowed; the Demo login is allowed with it on.
+  assert.ok(data(await run(prepPatient, await callerFor("tok-owner", {}, { demoOnly: false }), NEW_PATIENT)).confirm_token);
+  assert.ok(data(await run(prepPatient, await callerFor("tok-demo", {}, { demoOnly: true }), NEW_PATIENT)).confirm_token);
+  const sess = await resolveSession("tok-owner", fakeBackend(), { demoOnly: true, confirmSecret: SECRET });
+  assert.equal(sess.ok, false);
+});
+test("without a confirm secret the write tools refuse", async () => {
+  const c = await callerFor("tok-demo", {}, { confirmSecret: "" });
+  const r = await run(prepPatient, c, NEW_PATIENT);
+  assert.equal(r.ok, false);
+  assert.match(refusalOf(r), /isn't switched on/);
+});
+test("confirm tokens: signed, expiring, one tool, one person, one office", () => {
+  const t = mintConfirmToken(SECRET, { k: "patient", u: "u1", w: "w1", p: { a: 1 } }, 1_000_000);
+  const ok = openConfirmToken<{ a: number }>(SECRET, t, { k: "patient", u: "u1", w: "w1" }, 1_000_000 + 60_000);
+  assert.ok(ok.ok && ok.claims.p.a === 1);
+  const why = (tok: string, expect: { k: "patient" | "booking"; u: string; w: string } = { k: "patient", u: "u1", w: "w1" }, at = 1_000_000 + 1000) => {
+    const r = openConfirmToken(SECRET, tok, expect, at);
+    return r.ok ? "ok" : r.why;
+  };
+  assert.equal(why(t, { k: "booking", u: "u1", w: "w1" }), "wrong-tool");
+  assert.equal(why(t, { k: "patient", u: "u2", w: "w1" }), "wrong-person");
+  assert.equal(why(t, { k: "patient", u: "u1", w: "w2" }), "wrong-office");
+  assert.equal(why(t, undefined, 1_000_000 + CONFIRM_TTL_MS), "expired");
+  const [body, sig] = t.split(".");
+  const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url").toString()), p: { a: 2 } })).toString("base64url");
+  assert.equal(why(`${forged}.${sig}`), "bad");
+  assert.equal(why(`${body}.${sig.slice(0, -2)}AA`), "bad");
+  assert.equal(why("nonsense"), "bad");
+  assert.equal(openConfirmToken("another-secret-0123456789-abcdefgh", t, { k: "patient", u: "u1", w: "w1" }, 1_000_000).ok, false);
+});
+test("Add New Patient: the preview saves nothing and shows exactly what will be saved", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const d = data(await run(prepPatient, caller, NEW_PATIENT));
+  assert.equal(writerLog.length, 0);
+  assert.equal(extraPatients.length, 0);
+  assert.equal(d.nothing_saved_yet, true);
+  assert.equal(d.preview.name, "Test Goatplus");
+  assert.equal(d.preview.stored_name, "Goatplus, Test");
+  assert.equal(d.preview.phone, "555-010-9999");
+  assert.equal(d.preview.date_of_injury, "11/20/2026");
+  assert.equal(d.preview.date_of_birth, "03/04/1985");
+  assert.equal(d.preview.case_status, "Active");
+  assert.equal(d.preview.lien, "Pending");
+  assert.equal(d.preview.location, "Alder");
+  assert.equal(d.preview.case_type, "Personal injury");
+  assert.match(d.preview.case_number, /^112026GOTE/);
+  assert.equal(d.preview.first_visit.date, "12/10/2026");
+  assert.equal(d.preview.first_visit.time, "3:00 PM");
+  assert.match(d.preview.first_visit.type, /New Patient/);
+  assert.match(d.preview.shows_up_in, /New Patient Intake/);
+  assert.equal(d.expires_in_minutes, 15);
+  assert.match(d.next_step, /clear yes/);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Previewed New Patient");
+});
+test("Add New Patient: confirm saves exactly the preview (patient + first visit) and logs it without PHI", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const prev = data(await run(prepPatient, caller, NEW_PATIENT));
+  const saved = data(await run(confPatient, caller, { confirm_token: prev.confirm_token }));
+  assert.equal(saved.saved, true);
+  assert.equal(saved.first_visit_saved, true);
+  assert.deepEqual(writerLog.map((w) => w.table), ["patients", "schedule_appointments"]);
+  const prow = writerLog[0].row as PatientRow;
+  const arow = writerLog[1].row as AppointmentRow;
+  assert.equal(prow.workspace_id, `${DEMO}:demo-office`);
+  assert.equal(prow.full_name, "Goatplus, Test");
+  assert.equal(prow.phone, "555-010-9999");
+  assert.equal(prow.dob, "1985-03-04");
+  assert.equal(prow.date_of_loss, "2026-11-20");
+  assert.equal(prow.attorney, "Lantern Law");
+  assert.equal(prow.case_status, "Active");
+  assert.equal(prow.location_id, "loc-a");
+  assert.equal(prow.matrix?.lien, "Pending");
+  assert.equal(prow.matrix?.initialExam, "2026-12-10");
+  assert.equal(prow.matrix?.contact, "555-010-9999");
+  assert.equal(prow.id, saved.patient_id);
+  assert.equal(arow.patient_id, prow.id);
+  assert.equal(arow.date, "2026-12-10");
+  assert.equal(arow.start_time, "15:00");
+  assert.equal(arow.status, "Scheduled");
+  assert.match(arow.appointment_type, /New Patient/);
+  assert.equal(arow.case_label, "112026GOTE");
+  assert.equal(arow.workspace_id, prow.workspace_id);
+  // The Activity Log row: no names, numbers or dates; an opaque id only.
+  const row = lastAudit();
+  assert.equal(row.target, "G.O.A.T.+: Added Patient");
+  assert.equal(row.patient_id, "");
+  assert.equal(row.patient_name, "");
+  assert.equal((row.details as Loose).recordId, prow.id);
+  assert.equal((row.details as Loose).kind, "confirm");
+  assert.doesNotMatch(JSON.stringify(row), /Goatplus|555|1985|Lantern/);
+  // The new chart now reads back through the normal tools.
+  const found = data(await run(searchPatientsTool as unknown as ToolDef, caller, { query: "Goatplus" }));
+  assert.equal(found.total ?? found.patients?.length, 1);
+});
+test("Add New Patient: confirming twice never adds a second patient or visit", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const prev = data(await run(prepPatient, caller, NEW_PATIENT));
+  data(await run(confPatient, caller, { confirm_token: prev.confirm_token }));
+  const again = data(await run(confPatient, caller, { confirm_token: prev.confirm_token }));
+  assert.equal(again.already_saved, true);
+  assert.equal(writerLog.length, 2);
+});
+test("Add New Patient: a duplicate (same name + date of injury, or birth date) is held until the person says add anyway", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const byDoi = data(await run(prepPatient, caller, { first_name: "Rosa", last_name: "Quill", phone: "5550100000", date_of_injury: "10/01/2026", location: "Alder" }));
+  assert.equal(byDoi.duplicate_found, true);
+  assert.equal(byDoi.confirm_token, undefined);
+  assert.equal(byDoi.matches[0].name, "Rosa Quill");
+  const byDob = data(await run(prepPatient, caller, { first_name: "Rosa", last_name: "Quill", phone: "5550100000", date_of_birth: "01/02/1990", date_of_injury: "11/01/2026", location: "Alder" }));
+  assert.equal(byDob.duplicate_found, true);
+  const sameNameOnly = data(await run(prepPatient, caller, { first_name: "Rosa", last_name: "Quill", phone: "5550100000", date_of_birth: "02/03/1970", date_of_injury: "11/01/2026", location: "Alder" }));
+  assert.ok(sameNameOnly.confirm_token);
+  assert.match(sameNameOnly.warnings.join(" "), /same name already exist/);
+  const anyway = data(await run(prepPatient, caller, { first_name: "Rosa", last_name: "Quill", phone: "5550100000", date_of_injury: "10/01/2026", location: "Alder", allow_duplicate: true }));
+  assert.ok(anyway.confirm_token);
+  assert.equal(writerLog.length, 0);
+  // A duplicate that appears between preview and confirm is caught at confirm.
+  const prev = data(await run(prepPatient, caller, { first_name: "Mina", last_name: "Zephyr", phone: "5550100001", date_of_injury: "11/02/2026", location: "Alder" }));
+  extraPatients.push(pat("p-new", "Zephyr, Mina", { date_of_loss: "2026-11-02" }));
+  const late = await run(confPatient, caller, { confirm_token: prev.confirm_token });
+  assert.equal(late.ok, false);
+  assert.match(refusalOf(late), /nothing was saved/);
+  assert.equal(writerLog.length, 0);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Added Patient (Not Saved)");
+});
+test("Add New Patient: the New Patient screen's own rules (names, phone, dates, location, cash, no first visit)", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const bad = async (args: Loose, re: RegExp) => {
+    const r = await run(prepPatient, caller, { first_name: "Test", last_name: "Goatplus", phone: "5550109999", location: "Alder", ...args });
+    assert.equal(r.ok, false);
+    assert.match(refusalOf(r), re);
+    assert.match(refusalOf(r), /Nothing was saved/);
+  };
+  await bad({ first_name: "X" }, /real first and last name/);
+  await bad({ last_name: "this" }, /real first and last name/);
+  await bad({ phone: "555" }, /10 digits/);
+  await bad({ date_of_injury: "13/45/2026" }, /Date of injury/);
+  await bad({ date_of_injury: "01/01/2027" }, /future/);
+  await bad({ date_of_birth: "01/01/2030" }, /Date of birth/);
+  await bad({ first_visit_time: "3 PM" }, /needs a first visit date/);
+  await bad({ first_visit_date: "12/01/2026" }, /in the past/);
+  await bad({ location: "" }, /Which location/);
+  await bad({ location: "Nowhere" }, /no location called/);
+  const noVisit = data(await run(prepPatient, caller, { first_name: "Test", last_name: "Goatplus", phone: "1 (555) 010-9999", location: "Birch" }));
+  assert.equal(noVisit.preview.first_visit, null);
+  assert.equal(noVisit.preview.phone, "555-010-9999");
+  assert.equal(typeof noVisit.preview.attorney, "string");
+  assert.match(noVisit.warnings.join(" "), /No date of injury yet/);
+  assert.match(noVisit.preview.shows_up_in, /New Patient Intake/);
+  const cash = data(await run(prepPatient, caller, { first_name: "Cash", last_name: "Goatplus", phone: "5550109998", location: "Alder", cash_patient: true, date_of_injury: "11/20/2026" }));
+  assert.equal(cash.preview.case_type, "Cash (non-PI)");
+  assert.equal(cash.preview.date_of_injury, "");
+  assert.equal(cash.preview.lien, "");
+  assert.match(cash.preview.shows_up_in, /Patient List/);
+  assert.equal(writerLog.length, 0);
+});
+test("Add New Patient: a taken, closed or full first-visit slot saves nothing and offers open times", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const base = { first_name: "Test", last_name: "Goatplus", phone: "5550109999", location: "Alder" };
+  // 12/08 9:30 has a booking; make it full by filling the slot limit.
+  const settings = { "casemate.schedule-settings.v1": { maxAppointmentsPerSlot: 1, enforceOfficeHours: true } };
+  const c2 = await callerFor("tok-demo", { kv: settings }, { demoOnly: true });
+  const taken = data(await run(prepPatient, c2, { ...base, first_visit_date: "12/08/2026", first_visit_time: "9:30 AM" }));
+  assert.equal(taken.confirm_token, undefined);
+  assert.match(taken.visit_problem, /taken/);
+  assert.ok(taken.open_times_nearby.length > 0);
+  const closed = data(await run(prepPatient, caller, { ...base, first_visit_date: "12/24/2026", first_visit_time: "10:00 AM" }));
+  assert.match(closed.visit_problem, /closed on 12\/24\/2026 \(Holiday\)/);
+  const late = data(await run(prepPatient, caller, { ...base, first_visit_date: "12/09/2026", first_visit_time: "11:00 PM" }));
+  assert.match(late.visit_problem, /outside office hours/);
+  assert.equal(writerLog.length, 0);
+});
+test("Add New Patient: a first-visit slot taken between preview and confirm saves nothing", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", { kv: { "casemate.schedule-settings.v1": { maxAppointmentsPerSlot: 1 } } }, { demoOnly: true });
+  const prev = data(await run(prepPatient, caller, NEW_PATIENT));
+  extraAppts.push({ id: "x1", patient_id: "p2", patient_name: "Quill, Ronan", provider: "", location: "", appointment_type: "Office Visit", room: "", date: "2026-12-10", start_time: "15:00", duration_min: 60, status: "Scheduled" });
+  const r = await run(confPatient, caller, { confirm_token: prev.confirm_token });
+  assert.equal(r.ok, false);
+  assert.match(refusalOf(r), /no longer available, so nothing was saved/);
+  assert.equal(writerLog.length, 0);
+});
+test("confirm: expired, forged, wrong-person and wrong-tool tokens save nothing", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const prev = data(await run(prepPatient, caller, NEW_PATIENT));
+  resetRateLimits();
+  const expired = await runTool(confPatient, caller, { confirm_token: prev.confirm_token }, new Date(NOW.getTime() + CONFIRM_TTL_MS + 1000));
+  assert.equal(expired.ok, false);
+  assert.match((expired as { refusal: string }).refusal, /expired/);
+  const [body, sig] = (prev.confirm_token as string).split(".");
+  assert.equal((await run(confPatient, caller, { confirm_token: `${body}.${sig.slice(0, -3)}AAA` })).ok, false);
+  assert.equal((await run(confPatient, caller, { confirm_token: "a".repeat(30) })).ok, false);
+  const booking = data(await run(prepBooking, caller, { patient: "Fable", date: "12/09/2026", time: "10:00 AM" }));
+  assert.match(refusalOf(await run(confPatient, caller, { confirm_token: booking.confirm_token })), /different kind of save/);
+  assert.match(refusalOf(await run(confBooking, caller, { confirm_token: prev.confirm_token })), /different kind of save/);
+  const other = await callerFor("tok-owner", {}, { demoOnly: false });
+  assert.match(refusalOf(await run(confPatient, other, { confirm_token: prev.confirm_token })), /different NoteGoat login|different office/);
+  assert.equal(writerLog.length, 0);
+});
+test("a failed database write says nothing was saved and logs (Not Saved)", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", { writerFails: true }, { demoOnly: true });
+  const prev = data(await run(prepPatient, caller, NEW_PATIENT));
+  const r = await run(confPatient, caller, { confirm_token: prev.confirm_token });
+  assert.equal(r.ok, false);
+  assert.match(refusalOf(r), /nothing was saved/);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Added Patient (Not Saved)");
+  assert.equal(writerLog.length, 0);
+});
+test("Book Appointment: the preview saves nothing; confirm books exactly it; repeats don't double-book", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const prev = data(await run(prepBooking, caller, { patient: "Fable", date: "12/09/2026", time: "2:30 PM", appointment_type: "re-exam" }));
+  assert.equal(writerLog.length, 0);
+  assert.equal(prev.preview.patient, "Nikolay Fable");
+  assert.equal(prev.preview.date, "12/09/2026");
+  assert.equal(prev.preview.weekday, "Wednesday");
+  assert.equal(prev.preview.time, "2:30 PM");
+  assert.match(prev.preview.type, /Re-Exam/);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Previewed Appointment");
+  const done = data(await run(confBooking, caller, { confirm_token: prev.confirm_token }));
+  assert.equal(done.booked, true);
+  assert.equal(writerLog.length, 1);
+  const row = writerLog[0].row as AppointmentRow;
+  assert.equal(writerLog[0].table, "schedule_appointments");
+  assert.equal(row.patient_id, "p4");
+  assert.equal(row.date, "2026-12-09");
+  assert.equal(row.start_time, "14:30");
+  assert.equal(row.status, "Scheduled");
+  assert.equal(row.id, done.appointment_id);
+  assert.equal(row.workspace_id, `${DEMO}:demo-office`);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Booked Appointment");
+  assert.equal((lastAudit().details as Loose).recordId, row.id);
+  assert.doesNotMatch(JSON.stringify(lastAudit()), /Fable|Nikolay/);
+  assert.equal(data(await run(confBooking, caller, { confirm_token: prev.confirm_token })).already_booked, true);
+  assert.equal(writerLog.length, 1);
+  // It now shows on the day's schedule through the normal read tool.
+  const day = data(await run(scheduleDayTool as unknown as ToolDef, caller, { date: "12/09/2026" }));
+  assert.ok(JSON.stringify(day).includes("2:30 PM"));
+});
+test("Book Appointment: asks which patient when more than one matches, and refuses an unknown one", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", {}, { demoOnly: true });
+  const pick = data(await run(prepBooking, caller, { patient: "Quill", date: "12/09/2026", time: "10 AM" }));
+  assert.equal(pick.needs_choice, true);
+  assert.equal(pick.confirm_token, undefined);
+  assert.equal((await run(prepBooking, caller, { patient: "Nobody Here", date: "12/09/2026" })).ok, false);
+  assert.equal(writerLog.length, 0);
+});
+test("Book Appointment: taken, same-patient, closed, past and outside-hours requests save nothing and offer open times", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", { kv: { "casemate.schedule-settings.v1": { maxAppointmentsPerSlot: 1, enforceOfficeHours: true } } }, { demoOnly: true });
+  const taken = data(await run(prepBooking, caller, { patient: "Fable", date: "12/08/2026", time: "11:00 AM" }));
+  assert.equal(taken.can_book, false);
+  assert.match(taken.conflict, /taken/);
+  assert.ok(taken.open_times_nearby.length > 0);
+  const same = data(await run(prepBooking, caller, { patient: "Rosa Quill", date: "12/08/2026", time: "2:00 PM" }));
+  assert.equal(same.can_book, false);
+  const closed = data(await run(prepBooking, caller, { patient: "Fable", date: "12/24/2026", time: "10 AM" }));
+  assert.match(closed.problem, /closed on 12\/24\/2026 \(Holiday\)/);
+  const past = await run(prepBooking, caller, { patient: "Fable", date: "12/01/2026", time: "10 AM" });
+  assert.equal(past.ok, false);
+  assert.match(refusalOf(past), /in the past/);
+  const outside = data(await run(prepBooking, caller, { patient: "Fable", date: "12/09/2026", time: "11:30 PM" }));
+  assert.equal(outside.can_book, false);
+  assert.match(outside.conflict, /outside office hours/);
+  const noDay = await run(prepBooking, caller, { patient: "Fable", date: "whenever" });
+  assert.equal(noDay.ok, false);
+  assert.equal(writerLog.length, 0);
+});
+test("Book Appointment: no time picks the first open time; a slot taken between preview and confirm saves nothing", async () => {
+  resetWrites();
+  const caller = await callerFor("tok-demo", { kv: { "casemate.schedule-settings.v1": { maxAppointmentsPerSlot: 1 } } }, { demoOnly: true });
+  const prev = data(await run(prepBooking, caller, { patient: "Fable", date: "12/09/2026" }));
+  assert.equal(prev.preview.time, "8:00 AM");
+  assert.match(prev.notes.join(" "), /first open time/);
+  extraAppts.push({ id: "x2", patient_id: "p2", patient_name: "Quill, Ronan", provider: "", location: "", appointment_type: "Office Visit", room: "", date: "2026-12-09", start_time: "08:00", duration_min: 45, status: "Scheduled" });
+  const r = await run(confBooking, caller, { confirm_token: prev.confirm_token });
+  assert.equal(r.ok, false);
+  assert.match(refusalOf(r), /taken since the preview, so nothing was booked/);
+  assert.equal(writerLog.length, 0);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Booked Appointment (Not Saved)");
+});
+test("write tools never edit, delete or send: only inserts into patients and schedule_appointments", () => {
+  const root = join(__dirname, "../../src");
+  const src = readFileSync(join(root, "lib/mcp/tools/write-tools.ts"), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  assert.doesNotMatch(src, /\.(insert|update|upsert|delete|rpc)\s*\(/);
+  assert.match(src, /caller\.writer\.insertPatient/);
+  assert.match(src, /caller\.writer\.insertAppointment/);
+  assert.doesNotMatch(src, /fetch\(|sendSms|sendEmail|nodemailer|twilio|resend/i);
+  for (const f of filesUnder(join(root, "lib/mcp"))) {
+    if (["write-tools.ts", "writer.ts", "reader.ts", "session.ts"].some((n) => f.endsWith(n))) continue; // plumbing: only hands the writer over
+    assert.doesNotMatch(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""), /\.writer\b|writerFor/, f);
+  }
+});
+test("instructions, consent text and Handbook describe the two confirmed saves only when writes are on", () => {
+  assert.match(mcpInstructions(false), /read-only right now/);
+  assert.equal(mcpInstructions(false), MCP_INSTRUCTIONS);
+  const w = mcpInstructions(true);
+  assert.doesNotMatch(w, /read-only right now/);
+  assert.match(w, /Add New Patient and Book Appointment/);
+  assert.match(w, /only after a clear yes/);
+  assert.match(w, /cannot edit or delete anything, and you cannot send texts or emails/);
+  const book = JSON.stringify(goatHandbookChapter);
+  assert.match(book, /G\.O\.A\.T\.\+: Added Patient/);
+  assert.match(book, /can't edit, delete, or send anything/);
+});
+
+
 // ---- Read-only guard -------------------------------------------------------
 function filesUnder(dir: string): string[] {
   const out: string[] = [];
@@ -776,11 +1223,20 @@ test("no write calls and no service-role key in connector code", () => {
   assert.ok(files.length >= 8);
   for (const f of files) {
     const src = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-      const inserts = src.match(/\.(insert|update|upsert|delete|rpc)\s*\(/g) ?? [];
+    const inserts = src.match(/\.(insert|update|upsert|delete|rpc)\s*\(/g) ?? [];
     if (f.endsWith(join("lib", "mcp", "reader.ts"))) {
-      // The ONE allowed write: the Activity Log row, into audit_log only.
+      // Reading: the ONE allowed write is the Activity Log row, into audit_log only.
       assert.deepEqual(inserts, [".insert("], `only the audit_log insert is allowed in ${f}`);
       assert.match(src, /from\("audit_log"\)\.insert\(row\)/);
+    } else if (f.endsWith(join("lib", "mcp", "writer.ts"))) {
+      // Phase 2: exactly two INSERTS (a new patient, a new appointment). No update, upsert, delete or rpc.
+      assert.deepEqual(inserts, [".insert(", ".insert("], `only the two inserts are allowed in ${f}`);
+      assert.match(src, /from\("patients"\)\.insert\(row\)/);
+      assert.match(src, /from\("schedule_appointments"\)\.insert\(row\)/);
+    } else if (f.endsWith(join("lib", "mcp", "confirm-token.ts"))) {
+      // The signing code's hash.update() is not a database call.
+      assert.deepEqual(inserts, [".update("], `unexpected call in ${f}`);
+      assert.match(src, /createHmac\("sha256", secret\)\.update\(/);
     } else {
       assert.deepEqual(inserts, [], `write call in ${f}`);
     }
