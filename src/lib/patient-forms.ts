@@ -712,10 +712,22 @@ function validConnect(v: unknown): SnapshotConnect | null {
   };
 }
 
+/**
+ * Picks in the question's own option order (the order staff see in the note),
+ * not the order the patient clicked them. Unknown values keep their place at the end.
+ */
+function inOptionOrder(q: SnapshotQuestion, picks: string[]): string[] {
+  const idx = new Map(q.options.map((o, i) => [o.value, i] as const));
+  return picks
+    .map((p, i) => ({ p, i, o: idx.get(p) ?? q.options.length + i }))
+    .sort((a, b) => a.o - b.o)
+    .map((x) => x.p);
+}
+
 /** The patient's answer as one macro value (string or option list), or null if blank. */
 function toMacroValue(q: SnapshotQuestion, a: PatientAnswer | undefined): string | string[] | null {
   if (!a) return null;
-  const picks = (a.picks ?? []).filter(Boolean);
+  const picks = inOptionOrder(q, (a.picks ?? []).filter(Boolean));
   const other = (a.other ?? "").trim();
   if (q.kind === "text") return other || null;
   if (q.kind === "multi") {
@@ -892,7 +904,7 @@ export function answerSummary(snapshot: FormSnapshot, answers: PatientAnswers): 
       rows: s.questions
         .map((q) => {
           const a = answers[q.key];
-          const picks = (a?.picks ?? []).map((p) => q.options.find((o) => o.value === p)?.label ?? p);
+          const picks = inOptionOrder(q, a?.picks ?? []).map((p) => q.options.find((o) => o.value === p)?.label ?? p);
           const other = (a?.other ?? "").trim();
           const parts = [...picks, ...(other ? [q.kind === "text" ? other : `"${other}"`] : [])];
           return { question: q.label, answer: parts.join("; ") };
