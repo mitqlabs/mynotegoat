@@ -39,7 +39,7 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
 }
 
 export type ToolResult =
-  | { ok: true; data: Record<string, unknown>; /** Activity Log only: the one patient this was about. */ about?: { id: string; name: string }; /** Confirm tools: the opaque id of the record that was saved (goes in the log details, never a name). */ recordId?: string }
+  | { ok: true; data: Record<string, unknown>; /** Activity Log only: the one patient this was about. */ about?: { id: string; name: string }; /** Confirm tools: the opaque id of the record that was saved (goes in the log details, never a name). */ recordId?: string; /** Confirm tools: this exact preview was already saved, nothing new was written (log says so). */ repeat?: boolean }
   | { ok: false; refusal: string; reason?: "area" | "rate" | "input" | "error" | "other" | "role" | "demo" | "conflict" | "duplicate" | "expired" };
 
 export const AREA_LABEL: Partial<Record<PortalFeature, string>> = {

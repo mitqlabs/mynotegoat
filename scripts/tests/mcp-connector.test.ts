@@ -990,6 +990,7 @@ test("Add New Patient: confirming twice never adds a second patient or visit", a
   const again = data(await run(confPatient, caller, { confirm_token: prev.confirm_token }));
   assert.equal(again.already_saved, true);
   assert.equal(writerLog.length, 2);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Added Patient (Already Saved)");
 });
 test("Add New Patient: a duplicate (same name + date of injury, or birth date) is held until the person says add anyway", async () => {
   resetWrites();
@@ -1129,6 +1130,7 @@ test("Book Appointment: the preview saves nothing; confirm books exactly it; rep
   assert.doesNotMatch(JSON.stringify(lastAudit()), /Fable|Nikolay/);
   assert.equal(data(await run(confBooking, caller, { confirm_token: prev.confirm_token })).already_booked, true);
   assert.equal(writerLog.length, 1);
+  assert.equal(lastAudit().target, "G.O.A.T.+: Booked Appointment (Already Saved)");
   // It now shows on the day's schedule through the normal read tool.
   const day = data(await run(scheduleDayTool as unknown as ToolDef, caller, { date: "12/09/2026" }));
   assert.ok(JSON.stringify(day).includes("2:30 PM"));

@@ -54,6 +54,8 @@ export interface ActivityFacts {
   kind?: "read" | "prepare" | "confirm";
   /** Confirm tools: opaque id of the saved record. Never a name. */
   recordId?: string;
+  /** Confirm tools: the same preview was confirmed again and nothing new was written. */
+  repeat?: boolean;
 }
 
 /** Build the audit_log row (pure; tested). */
@@ -65,7 +67,7 @@ export function activityRow(caller: McpCaller, facts: ActivityFacts) {
     actor_label: caller.label,
     actor_role: caller.access.roleTier,
     action: `connector.${facts.tool}`,
-    target: `G.O.A.T.+: ${facts.title}${facts.ok ? "" : facts.kind === "confirm" ? " (Not Saved)" : " (Not Answered)"}`,
+    target: `G.O.A.T.+: ${facts.title}${facts.ok ? (facts.repeat ? " (Already Saved)" : "") : facts.kind === "confirm" ? " (Not Saved)" : " (Not Answered)"}`,
     category: "log",
     // No patient: a G.O.A.T.+ line says where it came from and the kind of
     // lookup only, never a patient or an answer.

@@ -76,6 +76,7 @@ export async function runTool(tool: ToolDef, caller: McpCaller, rawArgs: unknown
     refused: result.ok ? undefined : result.reason ?? "other",
     kind: tool.kind,
     recordId: result.ok ? result.recordId : undefined,
+    repeat: result.ok ? result.repeat : undefined,
   });
   return result;
 }

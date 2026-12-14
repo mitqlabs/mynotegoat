@@ -378,6 +378,7 @@ async function confirmNewPatient(caller: McpCaller, a: { confirm_token: string }
   const done = (extra: Record<string, unknown>): ToolResult => ({
     ok: true,
     recordId: patient.id,
+    repeat: extra.already_saved === true,
     data: {
       saved: true,
       patient_id: patient.id,
@@ -556,6 +557,7 @@ async function confirmBooking(caller: McpCaller, a: { confirm_token: string }, n
   const done = (extra: Record<string, unknown>): ToolResult => ({
     ok: true,
     recordId: visit.id,
+    repeat: extra.already_booked === true,
     data: {
       booked: true,
       appointment_id: visit.id,
