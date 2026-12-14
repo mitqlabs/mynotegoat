@@ -17,6 +17,7 @@ import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { McpCaller } from "@/lib/mcp/session";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { loadKv } from "@/lib/mcp/data";
+import { newPatientsForDay } from "@/lib/mcp/new-patients";
 import { KEYS, normalizeBilling, normalizeContacts, normalizeFolders, patientFolderIds, patientMoney, toScheduleRecord } from "@/lib/mcp/records";
 import { LIST_CAP, locationArg, pickPatient } from "@/lib/mcp/tools/read-tools";
 import { canSeeMoney, caseFlowItems, inIntake, intakeIndexOf, isOpenCase, loadCaseWorld, openTasks, type CaseWorld } from "@/lib/mcp/tools/case-context";
@@ -81,7 +82,7 @@ function attentionItems({ caller, world, scope, today, nowHHMM }: AttentionInput
     if (noShow.length) out.push(`${noShow.length} no-show${noShow.length === 1 ? "" : "s"} today to rebook: ${noShow.slice(0, 8).map((a) => displayName(byId.get(a.patient_id)?.full_name ?? a.patient_name)).join(", ")}.`);
     const index = intakeIndexOf(world.appts, today);
     const intake = patients.filter((p) => !p.is_cash_patient && inIntake(p, index));
-    if (intake.length) out.push(`${intake.length} patient${intake.length === 1 ? "" : "s"} in New Patient Intake.`);
+    if (intake.length) out.push(`${intake.length} new patient${intake.length === 1 ? "" : "s"} in New Patient Intake (not seen yet, booked or not): ${intake.slice(0, 8).map((p) => displayName(p.full_name)).join(", ")}.`);
   }
   if (!caller.access.sectionHidden("reExam")) {
     const tasks = openTasks(world).filter((t) => !t.done);
@@ -140,7 +141,7 @@ export const dailyBriefingTool: ToolDef<typeof scopeInput> = {
   name: "goat_daily_briefing",
   title: "Daily Briefing",
   description:
-    "The G.O.A.T. page briefing: greeting, Today's Schedule (new patients, seen, no-shows, rebook, canceled), the next open office day, New Patient Intake, To-Do's & Alerts, Case Snapshot, and End of Day handoff. Owners and admins also get Appointment Check, Quick Biz, and Case Review. G.O.A.T. Mail is not in G.O.A.T.+ yet.",
+    "The G.O.A.T. page briefing: greeting, Today's Schedule (new patients, seen, no-shows, rebook, canceled), the next open office day, New Patient Intake, new_patients (Booked Today plus In New Patient Intake, Not Booked: new-patient questions must include both), To-Do's & Alerts, Case Snapshot, and End of Day handoff. Owners and admins also get Appointment Check, Quick Biz, and Case Review. G.O.A.T. Mail is not in G.O.A.T.+ yet.",
   kind: "read",
   area: null,
   heavy: true,
@@ -201,6 +202,7 @@ export const dailyBriefingTool: ToolDef<typeof scopeInput> = {
         closedStatuses: caller.closedStatuses,
       });
       data.new_patient_intake = { count: model.intake.length, patients: model.intake.slice(0, 20).map((r) => ({ name: r.name, phone: r.detail })) };
+      if (appts) data.new_patients = newPatientsForDay({ caller, scope: loc.scope, day: today, today, patients: world.patients, appts: world.appts ?? [] });
       data.case_snapshot = {
         open_cases: model.snapshot.openCases,
         awaiting_rb: model.snapshot.awaitingRb,
