@@ -16,6 +16,7 @@ import type { EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, dollars, encounterChargeTotal, normalizeBilling, normalizeCaseNotes, normalizeOverrides, patientMoney, round2, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { canOpenNotes, chiefComplaintsFor, noteSectionText } from "@/lib/mcp/chief-complaints";
+import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { LIST_CAP, locationArg, patientSummary, pickPatient } from "@/lib/mcp/tools/read-tools";
 import {
   MONEY_HIDDEN,
@@ -55,20 +56,22 @@ function flagWords(f: { patientRefused: boolean; completedPriorCare: boolean; no
 
 // ---------------------------------------------------------------------------
 
-const caseInput = z.object({ patient: patientArg });
+const caseInput = z.object({ ...patientLookupShape });
 
 export const caseReadTool: ToolDef<typeof caseInput> = {
   name: "goat_case_read",
   title: "Case Details",
   description:
-    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, extra dates of injury, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. Use it for discharge, case-status, and \"what happened with this case\" questions, and include the billing summary in the answer. Panels hidden for this person's role are left out. No SOAP text.",
+    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, extra dates of injury, chief_complaints (the Chief Complaints section under Objective in the INITIAL visit's note, with its date, visit type and signed flag; complaint sections from later notes, if any, are listed separately as later_complaints; only for people who can open notes), and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. Use it for discharge, case-status, and \"what happened with this case\" questions, and include the billing summary in the answer. Panels hidden for this person's role are left out. No SOAP text.",
   kind: "read",
   area: "patients",
   input: caseInput,
   async run(caller, args) {
     const world = await loadCaseWorld(caller, { appointments: true });
     if (!world) return { ok: false, refusal: CANT_VERIFY };
-    const pick = pickPatient(caller, world.patients, args.patient);
+    const who = patientArgOf(args);
+    if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+    const pick = pickPatient(caller, world.patients, who);
     if (!("patient" in pick)) return pick;
     const p = pick.patient;
     const hidden = caller.access.sectionHidden;
@@ -138,7 +141,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
       };
     }
     if (hidden("relatedCases")) hiddenPanels.push("Related Cases");
-    const [billingSummary, chiefComplaints] = await Promise.all([billingSummaryFor(caller, p), chiefComplaintsFor(caller, p.id)]);
+    const [billingSummary, chiefComplaints] = await Promise.all([billingSummaryFor(caller, p), chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam)]);
 
     return {
       ok: true,

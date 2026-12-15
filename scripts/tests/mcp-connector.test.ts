@@ -1376,12 +1376,19 @@ test("goat_case_read and goat_get_patient: chief_complaints from notes, unsigned
     const cc = d.chief_complaints;
     assert.equal(cc.available, true);
     assert.equal(cc.found, true);
-    assert.equal(cc.entries.length, 2);
-    assert.equal(cc.entries[0].signed, true);
-    assert.equal(cc.latest.encounter_id, "e2");
-    assert.equal(cc.latest.from_unsigned_note, true);
-    assert.equal(cc.latest.note_status, "From the unsigned 12/01/2026 note");
-    assert.deepEqual(cc.latest.complaints, ["neck", "low back"]);
+    // p1's Initial Exam date (10/05/2026) has no note, so the initial visit is the earliest note, e1.
+    assert.equal(cc.encounter_id, "e1");
+    assert.equal(cc.from, "initial visit");
+    assert.equal(cc.date, "11/20/2026");
+    assert.equal(cc.visit_type, "Office Visit");
+    assert.equal(cc.signed, true);
+    assert.deepEqual(cc.complaints, ["neck", "upper back", "low back", "right knee", "left shoulder"]);
+    assert.equal(cc.entries, undefined);
+    assert.equal(cc.latest, undefined);
+    assert.equal(cc.later_complaints.entries.length, 1);
+    assert.equal(cc.later_complaints.entries[0].encounter_id, "e2");
+    assert.equal(cc.later_complaints.entries[0].from_unsigned_note, true);
+    assert.deepEqual(cc.later_complaints.entries[0].complaints, ["neck", "low back"]);
     assert.doesNotMatch(JSON.stringify(cc), /Feeling better|Continue care|Abrasions/);
   }
   const none = (await ok(caseReadTool, await callerFor("tok-owner"), { patient: "p6" })).data.chief_complaints;
@@ -1466,6 +1473,42 @@ test("goat_get_patient: blank Initial Exam falls back to the first visit, labele
   else if (d.initial_exam_fallback) assert.equal(d.initial_exam_fallback.fallback, true);
   const p1 = (await ok(getPatientTool, await callerFor("tok-owner"), { patient: "p1" })).data;
   assert.ok(p1.case_dates);
+});
+
+// ---- patient / query / patient_id / id aliases ------------------------------
+test("goat_patient_snapshot, goat_get_patient, goat_case_read accept query, patient_id, or id as well as patient", async () => {
+  const caller = await callerFor("tok-owner");
+  const handler = createMcpHandler((server) => registerGoatServer(server, caller, { writesEnabled: false, now: () => NOW }), {
+    serverInfo: { name: "mynotegoat", version: "test" },
+  });
+  const post = async (body: unknown) => {
+    const res = await handler(new Request("http://localhost/api/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
+      body: JSON.stringify(body),
+    }));
+    const text = await res.text();
+    const json = text.trim().startsWith("{") ? text : (text.split("\n").find((l) => l.startsWith("data:")) ?? "").slice(5);
+    return JSON.parse(json);
+  };
+  const list = await post({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  let id = 10;
+  for (const name of ["goat_patient_snapshot", "goat_get_patient", "goat_case_read"]) {
+    const schema = list.result.tools.find((t: { name: string }) => t.name === name).inputSchema;
+    assert.deepEqual(Object.keys(schema.properties).sort(), ["id", "patient", "patient_id", "query"], name);
+    assert.ok(!(schema.required ?? []).includes("patient"), name + " does not require the patient key");
+    assert.match(schema.properties.patient.description, /query, patient_id, or id/);
+    for (const args of [{ patient: "p1" }, { query: "p1" }, { patient_id: "p1" }, { id: "p1" }, { query: "Rosa Quill" }]) {
+      const r = await post({ jsonrpc: "2.0", id: id++, method: "tools/call", params: { name, arguments: args } });
+      assert.ok(!r.error, name + " " + JSON.stringify(args) + " " + JSON.stringify(r.error ?? ""));
+      assert.notEqual(r.result.isError, true, name + " " + JSON.stringify(args) + " " + r.result.content?.[0]?.text);
+      const d = JSON.parse(r.result.content[0].text);
+      const pid = d.patient_id ?? d.patient?.patient_id;
+      assert.equal(pid, "p1", name + " " + JSON.stringify(args));
+    }
+    const missing = await post({ jsonrpc: "2.0", id: id++, method: "tools/call", params: { name, arguments: {} } });
+    assert.equal(missing.result?.isError, true, name + " refuses when no patient is given");
+  }
 });
 
 (async () => {
