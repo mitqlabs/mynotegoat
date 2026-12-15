@@ -107,7 +107,8 @@ test("export: markup is plain <p> with inline padding (no div/flex/negative inde
   assert.ok(/<p data-rec-block="1" style="margin:0;padding-left:3em;text-indent:0">Alternative to Injection Therapy: /.test(html));
 });
 test("export: print CSS keeps any over-wide line from shrinking the whole printout", () => {
-  const src = readFileSync(new URL("../../src/components/patient-case-file.tsx", import.meta.url), "utf8");
+  // The case page's printable shell lives in a shared lib (also used by G.O.A.T.+ referral PDFs).
+  const src = readFileSync(new URL("../../src/lib/printable-document.ts", import.meta.url), "utf8");
   assert.ok(/\.content, \.content \* \{ max-width: 100%; overflow-wrap: anywhere; \}/.test(src));
 });
 console.log(`\n${passed} passed`);

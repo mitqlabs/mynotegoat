@@ -39,7 +39,9 @@ export interface DocumentTemplateScopeOption {
   label: string;
 }
 
-const STORAGE_KEY = "casemate.document-templates.v1";
+/** workspace_kv key of the office's document template library. */
+export const DOCUMENT_TEMPLATES_KEY = "casemate.document-templates.v1";
+const STORAGE_KEY = DOCUMENT_TEMPLATES_KEY;
 
 const defaultDocumentFont =
   "Georgia, 'Times New Roman', 'Baskerville Old Face', serif";

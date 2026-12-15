@@ -37,6 +37,7 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
   const owner = canChangeConnector(roleTier);
   const [available, setAvailable] = useState<boolean | null>(null);
   const [demoOnly, setDemoOnly] = useState(true);
+  const [savesAvailable, setSavesAvailable] = useState(false);
   const [address, setAddress] = useState("");
   const [office, setOffice] = useState<OfficeConnectorSwitch | null>(null);
   const [saving, setSaving] = useState(false);
@@ -50,9 +51,10 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
       .then(async (res) => {
         if (!live) return;
         if (!res.ok) return setAvailable(false);
-        const meta = (await res.json().catch(() => ({}))) as { resource?: unknown; goat_demo_only?: unknown };
+        const meta = (await res.json().catch(() => ({}))) as { resource?: unknown; goat_demo_only?: unknown; goat_can_save?: unknown };
         setAddress(typeof meta.resource === "string" ? meta.resource : "");
         setDemoOnly(meta.goat_demo_only !== false);
+        setSavesAvailable(meta.goat_can_save === true);
         setAvailable(true);
       })
       .catch(() => live && setAvailable(false));
@@ -77,7 +79,7 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
     void loadApps();
   }, [visible, loadApps]);
 
-  const save = async (patch: Partial<Pick<OfficeConnectorSwitch, "enabled" | "timezone">>) => {
+  const save = async (patch: ConnectorPatch) => {
     if (!owner || !office) return;
     const next = nextConnectorSwitch(office, patch);
     setSaving(true);
@@ -122,12 +124,14 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
       onSave={(patch) => void save(patch)}
       owner={owner}
       saveError={saveError}
+      saves={savesAvailable}
       saving={saving}
     />
   );
 }
 
 export type ConnectorAppsState = Apps;
+type ConnectorPatch = Partial<Pick<OfficeConnectorSwitch, "enabled" | "timezone" | "allowWrites">>;
 
 /** The screen itself (no data calls), so it can be tested and previewed with demo data. */
 export function McpConnectorSettingsView({
@@ -140,6 +144,7 @@ export function McpConnectorSettingsView({
   onSave,
   owner,
   saveError,
+  saves = false,
   saving,
 }: {
   address: string;
@@ -148,9 +153,11 @@ export function McpConnectorSettingsView({
   office: OfficeConnectorSwitch | null;
   onCopy: () => void;
   onDisconnect: (app: ConnectedApp) => void;
-  onSave: (patch: Partial<Pick<OfficeConnectorSwitch, "enabled" | "timezone">>) => void;
+  onSave: (patch: ConnectorPatch) => void;
   owner: boolean;
   saveError: string;
+  /** This site offers a G.O.A.T.+ save (MRI referral flag on): show "G.O.A.T.+ Can Save Changes". */
+  saves?: boolean;
   saving: boolean;
 }) {
   return (
@@ -171,6 +178,21 @@ export function McpConnectorSettingsView({
               />
             </span>
           </div>
+          {saves && office.enabled ? (
+            <div className={rowClass}>
+              <span className="text-sm font-semibold">G.O.A.T.+ Can Save Changes</span>
+              <span className="flex items-center gap-2">
+                <span className="text-sm text-[var(--text-muted)]">{office.allowWrites ? "On" : "Off"}</span>
+                <ToggleSwitch
+                  ariaLabel="G.O.A.T.+ Can Save Changes"
+                  checked={office.allowWrites}
+                  disabled={!owner || saving}
+                  onChange={(allowWrites) => onSave({ allowWrites })}
+                  title={owner ? undefined : "Only The Office Owner Can Change This"}
+                />
+              </span>
+            </div>
+          ) : null}
           <label className={rowClass}>
             <span className="text-sm font-semibold">Office Time Zone</span>
             <select

@@ -33,7 +33,7 @@ test("honorifics unchanged; new statuses → Ms. for women", () => {
 });
 test("tokens: {{MARITAL_STATUS}} in macros, reports and documents", () => {
   assert.equal(macroAutoFieldLabels.MARITAL_STATUS, "Marital status");
-  for (const f of ["src/lib/report-templates.ts", "src/lib/document-templates.ts", "src/lib/report-generator.ts", "src/components/encounter-workspace.tsx", "src/components/patient-case-file.tsx"]) {
+  for (const f of ["src/lib/report-templates.ts", "src/lib/document-templates.ts", "src/lib/report-generator.ts", "src/components/encounter-workspace.tsx", "src/lib/document-context.ts"]) {
     assert.ok(readFileSync(f, "utf8").includes("MARITAL_STATUS"), f);
   }
 });

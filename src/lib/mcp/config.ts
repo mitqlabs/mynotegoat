@@ -12,6 +12,14 @@
  *                           Both needed to turn on the Phase 2 confirmed-write
  *                           tools. Default OFF (read-only connector).
  *
+ *   MCP_CONNECTOR_REFERRAL_WRITES_ENABLED + MCP_CONFIRM_SECRET
+ *                           Both needed to offer the MRI referral save
+ *                           (goat_prepare_mri_referral / goat_confirm_mri_referral).
+ *                           Default OFF. Even when on, an office saves nothing
+ *                           until its owner turns on "G.O.A.T.+ Can Save
+ *                           Changes" (allowWrites, off by default), and only
+ *                           roles that can edit cases may use it.
+ *
  * A real office also needs its own owner switch (casemate.mcp-connector.v1),
  * which no screen can set yet, so real offices stay refused in this phase.
  */
@@ -35,6 +43,7 @@ function liveEnv(): Env {
     MCP_CONNECTOR_DEMO_ONLY: process.env.MCP_CONNECTOR_DEMO_ONLY,
     MCP_CONNECTOR_WRITES_ENABLED: process.env.MCP_CONNECTOR_WRITES_ENABLED,
     MCP_CONFIRM_SECRET: process.env.MCP_CONFIRM_SECRET,
+    MCP_CONNECTOR_REFERRAL_WRITES_ENABLED: process.env.MCP_CONNECTOR_REFERRAL_WRITES_ENABLED,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   };
@@ -56,6 +65,14 @@ export function mcpDemoOnly(env: Env = liveEnv()): boolean {
  */
 export function mcpWritesEnabled(env: Env = liveEnv()): boolean {
   return flagOn(env.MCP_CONNECTOR_WRITES_ENABLED) && mcpConfirmSecret(env) !== "";
+}
+
+/**
+ * MRI referral save (preview + confirm). Its own switch, separate from the
+ * Phase 2 writes, and default OFF. Needs the confirm secret too.
+ */
+export function mcpReferralWritesEnabled(env: Env = liveEnv()): boolean {
+  return flagOn(env.MCP_CONNECTOR_REFERRAL_WRITES_ENABLED) && mcpConfirmSecret(env) !== "";
 }
 
 /** Server secret that signs the confirm tokens. "" (writes stay off) unless it's at least 24 characters. */
@@ -85,6 +102,8 @@ export interface OfficeConnectorSwitch {
   timezone: string;
   /** Owner's SOAP text switch. Off by default; not used by any Phase 1A tool. */
   soapText: boolean;
+  /** Owner's "G.O.A.T.+ Can Save Changes" switch. Off by default; needed for any G.O.A.T.+ save that changes a case (MRI referral). */
+  allowWrites: boolean;
 }
 
 export const DEFAULT_OFFICE_TIMEZONE = "America/Los_Angeles";
@@ -102,7 +121,7 @@ export function normalizeConnectorSwitch(value: unknown): OfficeConnectorSwitch 
   const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
   const tz = typeof raw.timezone === "string" && isValidTimeZone(raw.timezone) ? raw.timezone : DEFAULT_OFFICE_TIMEZONE;
   const enabled = raw.enabled === true;
-  return { enabled, timezone: tz, soapText: enabled && raw.soapText === true };
+  return { enabled, timezone: tz, soapText: enabled && raw.soapText === true, allowWrites: enabled && raw.allowWrites === true };
 }
 
 /** Display name reported to AI apps (Claude) when they connect. */

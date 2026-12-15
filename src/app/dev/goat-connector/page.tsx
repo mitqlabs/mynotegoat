@@ -3,7 +3,7 @@
 /**
  * Local screenshot page for Settings → G.O.A.T. → G.O.A.T. Connector.
  * Demo words only, no data calls, nothing saved. Not linked from the app.
- * ?view=owner (default) | member | empty
+ * ?view=owner (default) | member | empty, plus &saves=1 to show G.O.A.T.+ Can Save Changes.
  */
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -19,7 +19,7 @@ const DEMO_APPS = [
 function Preview() {
   const params = useSearchParams();
   const view = params.get("view") ?? "owner";
-  const [office, setOffice] = useState<OfficeConnectorSwitch>({ enabled: view !== "empty", timezone: "America/Los_Angeles", soapText: false });
+  const [office, setOffice] = useState<OfficeConnectorSwitch>({ enabled: view !== "empty", timezone: "America/Los_Angeles", soapText: false, allowWrites: false });
   const [apps, setApps] = useState(view === "empty" ? [] : DEMO_APPS);
   useEffect(() => {
     window.localStorage.setItem(BRAND_STORAGE_KEY, JSON.stringify({ theme: "blue" }));
@@ -43,6 +43,7 @@ function Preview() {
           onSave={(patch) => setOffice((o) => ({ ...o, ...patch }))}
           owner={view !== "member"}
           saveError=""
+          saves={params.get("saves") === "1"}
           saving={false}
         />
       </div>

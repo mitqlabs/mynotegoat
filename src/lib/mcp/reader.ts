@@ -10,6 +10,8 @@
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabaseWriter, type McpWriter } from "@/lib/mcp/writer";
+import { supabaseCaseWriter, type McpCaseWriter } from "@/lib/mcp/case-writer";
+import { renderPdfWithChromium, type PdfRenderer } from "@/lib/mcp/pdf";
 
 export interface McpUser {
   id: string;
@@ -156,6 +158,10 @@ export interface McpBackend {
   auditFor(token: string): McpAuditSink;
   /** Phase 2 only: insert-only writes with the person's own token. */
   writerFor(token: string): McpWriter;
+  /** MRI referral saves with the person's own token (see case-writer.ts). */
+  casesFor?(token: string): McpCaseWriter;
+  /** Server PDF printing for the MRI referral. */
+  renderPdf?: PdfRenderer;
 }
 
 const PAGE = 1000;
@@ -274,5 +280,9 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
     writerFor(token) {
       return supabaseWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
+    casesFor(token) {
+      return supabaseCaseWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    renderPdf: renderPdfWithChromium,
   };
 }
