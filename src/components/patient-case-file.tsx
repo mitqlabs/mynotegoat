@@ -767,7 +767,7 @@ function AskCalculator({ billed }: { billed: number }) {
   const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
   const disc = pct === null ? null : 100 - pct;
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @min-[28rem]:w-48">
+    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 lg:w-60">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
       </div>
@@ -7946,7 +7946,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           </div>
         )}
       </section>
-      <section className="panel-card p-4 order-9 xl:col-span-2" style={hiddenStyle("additionalDetails")} data-goat-section="details">
+      <section className={`panel-card p-4 order-9 ${isCashPatient ? "xl:col-span-2" : "xl:col-span-6"}`} style={hiddenStyle("additionalDetails")} data-goat-section="details">
         {(() => {
           // Non-PI (cash) patients have no insurance billing milestones,
           // so their bar is a plain teal header with no status coloring.
@@ -8205,27 +8205,27 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 @min-[28rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
                 <dl className="min-w-0 space-y-2 text-sm sm:text-base">
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
-                    <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
-                    <dd className="font-medium tabular-nums text-[var(--text-main)]">{initialToDischarge}</dd>
+                  <div className="flex flex-wrap items-baseline gap-x-4">
+                    <dt className="min-w-0 font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
+                    <dd className="min-w-0 font-medium tabular-nums text-[var(--text-main)]">{initialToDischarge}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
-                    <dt className="font-medium text-[var(--text-muted)]">Discharge To R&amp;B:</dt>
-                    <dd className="font-medium tabular-nums text-[var(--text-main)]">{dischargeToRb}</dd>
+                  <div className="flex flex-wrap items-baseline gap-x-4">
+                    <dt className="min-w-0 font-medium text-[var(--text-muted)]">Discharge To R&amp;B:</dt>
+                    <dd className="min-w-0 font-medium tabular-nums text-[var(--text-main)]">{dischargeToRb}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
-                    <dt className="font-medium text-[var(--text-muted)]">R&amp;B To Paid:</dt>
-                    <dd className="font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
+                  <div className="flex flex-wrap items-baseline gap-x-4">
+                    <dt className="min-w-0 font-medium text-[var(--text-muted)]">R&amp;B To Paid:</dt>
+                    <dd className="min-w-0 font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
-                    <dt className="font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
-                    <dd className="font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
+                  <div className="flex flex-wrap items-baseline gap-x-4">
+                    <dt className="min-w-0 font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
+                    <dd className="min-w-0 font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
-                    <dt className="font-medium text-[var(--text-muted)]">% Paid:</dt>
-                    <dd className="flex flex-wrap items-baseline gap-x-4 font-medium tabular-nums text-[var(--text-main)]">
+                  <div className="flex flex-wrap items-baseline gap-x-4">
+                    <dt className="min-w-0 font-medium text-[var(--text-muted)]">% Paid:</dt>
+                    <dd className="min-w-0 flex flex-wrap items-baseline gap-x-4 font-medium tabular-nums text-[var(--text-main)]">
                       <span>{formatPercentage(percentagePaid)}</span>
                       <span>
                         <span className="text-[var(--text-muted)]">% Disc.: </span>
