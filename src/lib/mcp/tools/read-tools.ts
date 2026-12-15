@@ -9,6 +9,7 @@ import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { searchDigits } from "@/lib/search-match";
 import { isInNewPatientIntake } from "@/lib/patient-list-intake";
 import { chiefComplaintsFor } from "@/lib/mcp/chief-complaints";
+import { initialExamWithFallback } from "@/lib/mcp/tools/snapshot-tool";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { locationLabel } from "@/lib/office-settings";
 import { MCP_AREAS, roleLabel } from "@/lib/mcp/access";
@@ -212,7 +213,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
   name: "goat_get_patient",
   title: "Patient Details",
   description:
-    "One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
+    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
   kind: "read",
   area: "patients",
   input: getPatientInput,
@@ -224,16 +225,21 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
     const p = pick.patient;
     const today = isoDateInZone(now, caller.timezone);
     const canSchedule = caller.access.canView("appointments");
+    const m = p.matrix ?? {};
+    const initialBlank = !((m.initialExam ?? "").trim()) || (m.initialExam ?? "").trim() === "-";
+    // Independent lookups run side by side.
+    const [apptRes, billing, complaints, fallbackEnc] = await Promise.all([
+      canSchedule || initialBlank ? caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
+      billingSummaryFor(caller, p),
+      chiefComplaintsFor(caller, p.id),
+      initialBlank ? caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
+    ]);
     let visits: AppointmentRowLite[] = [];
     let visitsKnown = false;
-    if (canSchedule) {
-      const res = await caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] });
-      if (res.ok) {
-        visits = visitsFor(p, res.data);
-        visitsKnown = true;
-      }
+    if (canSchedule && apptRes?.ok) {
+      visits = visitsFor(p, apptRes.data);
+      visitsKnown = true;
     }
-    const m = p.matrix ?? {};
     const hidden = caller.access.sectionHidden;
     const caseDates: Record<string, string> = {};
     const put = (key: string, label: string) => {
@@ -241,6 +247,13 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
       if (v && v !== "-") caseDates[label] = v;
     };
     put("initialExam", "initial_exam");
+    let initialExamFallback: ReturnType<typeof initialExamWithFallback> | null = null;
+    if (initialBlank) {
+      const allVisits = apptRes?.ok ? visitsFor(p, apptRes.data) : [];
+      const encs = fallbackEnc?.ok ? fallbackEnc.data.filter((e) => e.patient_id === p.id) : [];
+      initialExamFallback = initialExamWithFallback("", encs, allVisits);
+      if (initialExamFallback.fallback) caseDates.initial_exam = initialExamFallback.date;
+    }
     if (!hidden("reExam")) {
       put("reExam1", "re_exam_1");
       put("reExam2", "re_exam_2");
@@ -267,9 +280,10 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
         address: p.address || "",
         alerts: (p.alerts ?? []).filter((a) => typeof a === "string" && a.trim()),
         in_new_patient_intake: intake,
-        billing_summary: await billingSummaryFor(caller, p),
+        billing_summary: billing,
         case_dates: caseDates,
-        chief_complaints: await chiefComplaintsFor(caller, p.id),
+        chief_complaints: complaints,
+        ...(initialExamFallback?.fallback ? { initial_exam_fallback: { date: initialExamFallback.date, fallback: true, from: initialExamFallback.fallback_from, note: "The Initial Exam box is blank, so this is the first visit date (fallback)." } } : {}),
         related_cases: hidden("relatedCases") ? [] : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
         visits: !canSchedule
           ? { available: false, why: "This person can't open the Schedule." }

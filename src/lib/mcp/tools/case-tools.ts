@@ -61,7 +61,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
   name: "goat_case_read",
   title: "Case Details",
   description:
-    "One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, extra dates of injury, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. Use it for discharge, case-status, and \"what happened with this case\" questions, and include the billing summary in the answer. Panels hidden for this person's role are left out. No SOAP text.",
+    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, extra dates of injury, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. Use it for discharge, case-status, and \"what happened with this case\" questions, and include the billing summary in the answer. Panels hidden for this person's role are left out. No SOAP text.",
   kind: "read",
   area: "patients",
   input: caseInput,
@@ -138,7 +138,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
       };
     }
     if (hidden("relatedCases")) hiddenPanels.push("Related Cases");
-    const billingSummary = await billingSummaryFor(caller, p);
+    const [billingSummary, chiefComplaints] = await Promise.all([billingSummaryFor(caller, p), chiefComplaintsFor(caller, p.id)]);
 
     return {
       ok: true,
@@ -155,7 +155,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
         details,
         billing_summary: billingSummary,
         related_cases: hidden("relatedCases") ? null : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
-        chief_complaints: await chiefComplaintsFor(caller, p.id),
+        chief_complaints: chiefComplaints,
         hidden_for_your_role: hiddenPanels,
         schedule_known: world.appts !== null,
       },
@@ -538,9 +538,8 @@ export const readEncounterTool: ToolDef<typeof readEncounterInput> = {
   },
   async run(caller, args) {
     if (!canOpenNotes(caller)) return { ok: false, reason: "role", refusal: "Your NoteGoat role can't open encounter notes, so G.O.A.T. can't read notes for you." };
-    const world = await loadCaseWorld(caller, { appointments: false });
+    const [world, res] = await Promise.all([loadCaseWorld(caller, { appointments: false }), caller.reader.encounterNoteById(caller.workspaceId, args.encounter_id.trim())]);
     if (!world) return { ok: false, refusal: CANT_VERIFY };
-    const res = await caller.reader.encounterNoteById(caller.workspaceId, args.encounter_id.trim());
     if (!res.ok) return { ok: false, refusal: CANT_VERIFY };
     const e = res.data;
     // Same office scoping as the other tools: the note's patient must be one this person can see.
