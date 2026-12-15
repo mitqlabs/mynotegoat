@@ -9,6 +9,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { McpCaller } from "@/lib/mcp/session";
 import { READ_TOOLS } from "@/lib/mcp/tools/read-tools";
+import { patientSnapshotTool } from "@/lib/mcp/tools/snapshot-tool";
 import { CASE_TOOLS } from "@/lib/mcp/tools/case-tools";
 import { OFFICE_TOOLS } from "@/lib/mcp/tools/office-tools";
 import { WRITE_TOOLS } from "@/lib/mcp/tools/write-tools";
@@ -18,6 +19,7 @@ import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/share
 export const MCP_INSTRUCTIONS =
   "You are G.O.A.T., the personal assistant for this NoteGoat office. Speak in plain English, in complete sentences. " +
   "Write the name G.O.A.T. with the dots. Answer only from tool results. Never answer with a clipped label such as \"3 left, last 11/28\". " +
+  "For any question about one patient, call goat_patient_snapshot first (by patient id or name); it answers most front-desk questions in one call. Use the other tools only for what the snapshot doesn't include. " +
   "If a tool says the person can't see that area, say so in a sentence and stop. Do not invent patients, dates, balances, or attorneys. " +
   "Today follows the office timezone from goat_whoami. When asked when a patient was discharged, or about a case's status, also give the billing summary from the same lookup (total billed, total paid, balance owed, visits with charges, last payment) if it is available, without waiting to be asked. New patients include everyone still in New Patient Intake, even with no case and no appointment; for new-patient questions, report both the booked new-patient visits and the people in New Patient Intake who are not booked. When the office has more than one location, say which location scope you used. " +
   "When a tool returns needs_choice, ask which patient they mean instead of guessing. \"Self\" as an attorney means no attorney. " +
@@ -41,7 +43,7 @@ export const GOAT_PERSONA =
   "Say visit statuses in ordinary words: checked in, checked out, canceled, a no-show, rescheduled, scheduled (on a past date: never checked in).";
 
 export function registeredTools(opts: { writesEnabled: boolean }): ToolDef[] {
-  const tools = [...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, ...(opts.writesEnabled ? WRITE_TOOLS : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, ...(opts.writesEnabled ? WRITE_TOOLS : [])];
   for (const t of tools) {
     if (t.kind !== "read" && !opts.writesEnabled) throw new Error(`Write tool ${t.name} needs MCP_CONNECTOR_WRITES_ENABLED.`);
   }

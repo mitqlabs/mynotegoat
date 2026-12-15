@@ -12,6 +12,8 @@ import { mcpInstructions, registerGoatServer } from "@/lib/mcp/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
+/** Run next to the database (Supabase is in us-west-1, Oregon). Without this the function runs in iad1, across the country. */
+export const preferredRegion = "pdx1";
 
 function notFound() {
   return new Response("Not Found", { status: 404 });

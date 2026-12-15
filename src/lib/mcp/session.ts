@@ -108,10 +108,10 @@ export async function resolveSession(
       return { ok: false, status: 403, message: "G.O.A.T.+ is only switched on for the Demo Office right now." };
     }
     if (!user.email_confirmed_at) return { ok: false, status: 403, message: "Please confirm your email address in NoteGoat first." };
-    const profile = await reader.profile(user.id);
+    // Both lookups only need the user id, so they run side by side.
+    const [profile, memberRow] = await Promise.all([reader.profile(user.id), reader.memberRow(user.id)]);
     if (!profile.ok) return { ok: false, status: 403, message: CANT_VERIFY };
     const approved = profile.data?.is_admin === true || profile.data?.approval_status === "approved";
-    const memberRow = await reader.memberRow(user.id);
     if (!memberRow.ok) return { ok: false, status: 403, message: CANT_VERIFY };
     if (memberRow.data) {
       const perms = (memberRow.data.permissions ?? {}) as Record<string, unknown>;
