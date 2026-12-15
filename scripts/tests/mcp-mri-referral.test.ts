@@ -256,6 +256,10 @@ test("preview saves nothing and shows exactly what will be saved", async () => {
 test("preview asks instead of guessing: two patients, unknown center, template questions, duplicates", async () => {
   const w = world();
   const c = await callerOf(w);
+  const viaQuery = data(await run(prepareMriReferralTool, c, { ...REQUEST, patient: undefined, query: "Andre" }));
+  assert.equal(viaQuery.preview.patient.patient_id, "p1");
+  const missing = await run(prepareMriReferralTool, c, { ...REQUEST, patient: undefined });
+  assert.equal(missing.ok, false);
   const two = data(await run(prepareMriReferralTool, c, { ...REQUEST, patient: "Quill" }));
   assert.equal(two.needs_choice, true);
   // An open case wins over a closed one with the same name.

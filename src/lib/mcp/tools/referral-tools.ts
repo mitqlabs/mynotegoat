@@ -24,6 +24,7 @@
  * src/lib/imaging-referral.ts, src/lib/document-context.ts,
  * src/lib/printable-document.ts, src/lib/file-records.ts, src/lib/auto-notes.ts.
  */
+import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { z } from "zod";
 import { AUTO_NOTE_AUTHOR, AUTO_NOTES_KEY, buildAutoNote, isAutoNoteOn, normalizeAutoNoteSettings } from "@/lib/auto-notes";
 import { CASE_NOTE_ENTRIES_KEY, makeEntry, normalizeEntries } from "@/lib/case-note-entries";
@@ -351,7 +352,8 @@ export function buildReferralDocument(d: DocInputs): { title: string; fileName: 
 // ---- Prepare ----------------------------------------------------------------------
 
 const prepareInput = z.object({
-  patient: z.string().min(1).max(120).describe("The patient's name as said (or a patient_id from an earlier answer). Open cases are matched first."),
+  ...patientLookupShape,
+  patient: z.string().min(1).max(120).optional().describe("The patient's name as said (or a patient id from an earlier answer). Open cases are matched first. You may also send it as query, patient_id, or id."),
   regions: z
     .array(
       z.object({
@@ -407,7 +409,9 @@ async function prepareReferral(caller: McpCaller, a: z.infer<typeof prepareInput
   const [patients, kv] = await Promise.all([loadPatients(caller), loadReferralKv(caller)]);
   if (!patients || !kv) return { ok: false, reason: "error", refusal: "G.O.A.T. couldn't read NoteGoat just now. Nothing was saved. Please try again." };
 
-  const picked = pickCase(caller, patients, a.patient);
+  const who = patientArgOf(a);
+  if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+  const picked = pickCase(caller, patients, who);
   if (!("patient" in picked)) return picked;
   const person = picked.patient;
 
