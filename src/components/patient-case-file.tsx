@@ -57,7 +57,7 @@ import { CaseNotesLog } from "@/components/case-notes-log";
 import { useDocumentTemplates } from "@/hooks/use-document-templates";
 import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import { mergePatientCloudNotes } from "@/lib/encounter-merge";
-import { buildSoapPrintFragment, SOAP_PRINT_CSS } from "@/lib/print-soap";
+import { buildSoapPrintFragment } from "@/lib/print-soap";
 import { useModuleVisibility } from "@/hooks/use-module-visibility";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { usePatientDiagnoses } from "@/hooks/use-patient-diagnoses";
@@ -105,9 +105,26 @@ import {
   type DocumentTemplateScope,
 } from "@/lib/document-templates";
 import {
-  applyLabelValueHangingIndent,
-  stripHtmlIndentation,
-} from "@/lib/document-html-layout";
+  buildImagingFindingsString,
+  cloneImagingFormState,
+  emptyImagingFormState,
+  formatImagingRegionsSummary,
+  formatRegionLabel,
+  imagingMatrixFields,
+  imagingRegions,
+  imagingRequestTokens,
+  imagingStudyLabel,
+  lateralityOptions,
+  supportsRegionLaterality,
+  supportsXrayFlexExt,
+  type ImagingFormState,
+  type ImagingLaterality,
+  type ImagingMode,
+  type ImagingReferral,
+} from "@/lib/imaging-referral";
+import { buildDocumentTitle, buildPrintableDocumentHtml, escapeHtml } from "@/lib/printable-document";
+import { buildCommonDocumentContext } from "@/lib/document-context";
+import { patientFolderIdFor } from "@/lib/file-records";
 import { createEncounterMacroRunId, encounterSections } from "@/lib/encounter-notes";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { NarrativeInputsModal } from "@/components/narrative-inputs-modal";
@@ -193,7 +210,6 @@ import { NoteOpenTag, useCheckoutNoteGuard } from "@/components/checkout-note-gu
 import { GoatDuplicateEncounters } from "@/components/goat-duplicate-encounters";
 import { appAlert, appConfirm } from "@/components/app-dialog";
 
-type ImagingMode = "xray" | "mri";
 type ImagingPanelKey = "xray" | "mri" | "specialist";
 type SectionPanelKey =
   | "notes"
@@ -213,42 +229,6 @@ type PopupAnchor = {
   x: number;
   y: number;
 };
-type ImagingLaterality = "L" | "R" | "BL";
-type ImagingRegionOption = {
-  label: string;
-  modalities: ImagingMode[];
-};
-
-type ImagingFormState = {
-  sentDate: string;
-  center: string;
-  isCt?: boolean;
-  regions: string[];
-  lateralityByRegion: Record<string, ImagingLaterality>;
-  flexExtRegions: string[];
-  scheduledDate: string;
-  doneDate: string;
-  reportReceivedDate: string;
-  reportReviewedDate: string;
-  findings: string;
-  /** Per-referral outcome flag. Set when the patient was sent for
-   *  imaging but never went — refused at home, no-showed, etc. The
-   *  Case Flow stops chasing a Done date for this entry, and the
-   *  patient's imaging list shows a "Patient Refused" badge. Default
-   *  undefined / false = open referral, follow up normally. */
-  patientRefused?: boolean;
-  /** Prior / outside study: imaging done elsewhere (before care, or
-   *  ordered by another provider). Holds findings only. It is NOT one
-   *  of our referrals, so it never writes the matrix sent/done dates,
-   *  never drives Case Flow and never counts in referral stats. */
-  isPrior?: boolean;
-};
-
-type ImagingReferral = ImagingFormState & {
-  id: string;
-  modalityLabel: "X-Ray" | "MRI" | "CT";
-};
-
 type SpecialistReferral = {
   id: string;
   specialist: string;
@@ -303,39 +283,6 @@ type ReportPeriodSelection = {
   /** The Discharge visit inside the period (YYYY-MM-DD), or "". */
   dischargeIso: string;
 };
-
-const imagingRegions: ImagingRegionOption[] = [
-  { label: "Brain", modalities: ["mri"] },
-  { label: "Cervical", modalities: ["xray", "mri"] },
-  { label: "Thoracic", modalities: ["xray", "mri"] },
-  { label: "Lumbar", modalities: ["xray", "mri"] },
-  { label: "Chest", modalities: ["xray", "mri"] },
-  { label: "Sacrum", modalities: ["xray", "mri"] },
-  { label: "Shoulder", modalities: ["xray", "mri"] },
-  { label: "Humerus", modalities: ["xray"] },
-  { label: "Elbow", modalities: ["xray", "mri"] },
-  { label: "Forearm", modalities: ["xray"] },
-  { label: "Wrist", modalities: ["xray", "mri"] },
-  { label: "Hand", modalities: ["xray", "mri"] },
-  { label: "Hip", modalities: ["xray", "mri"] },
-  { label: "Femur", modalities: ["xray"] },
-  { label: "Tibula/Fibula", modalities: ["xray"] },
-  { label: "Knee", modalities: ["xray", "mri"] },
-  { label: "Ankle", modalities: ["xray", "mri"] },
-  { label: "Foot", modalities: ["xray", "mri"] },
-];
-const lateralityOptions: ImagingLaterality[] = ["L", "R", "BL"];
-const lateralityEnabledRegions = new Set([
-  "shoulder",
-  "elbow",
-  "wrist",
-  "hand",
-  "hip",
-  "knee",
-  "ankle",
-  "foot",
-]);
-const xrayFlexExtEnabledRegions = new Set(["cervical", "thoracic", "lumbar"]);
 
 // reviewOptions used to be a hardcoded module-level constant. Now
 // pulled from useCaseStatuses so the user can manage their own list
@@ -445,48 +392,6 @@ function isSpecialistReferralContactCategory(category: string) {
   return normalizeLookupValue(category) === "specialist";
 }
 
-function supportsRegionLaterality(region: string) {
-  return lateralityEnabledRegions.has(normalizeLookupValue(region));
-}
-
-function supportsXrayFlexExt(region: string) {
-  return xrayFlexExtEnabledRegions.has(normalizeLookupValue(region));
-}
-
-function formatRegionLabel(region: string, lateralityByRegion: Record<string, ImagingLaterality>) {
-  if (!supportsRegionLaterality(region)) {
-    return region;
-  }
-  const laterality = lateralityByRegion[region];
-  return laterality ? `${region} (${laterality})` : region;
-}
-
-function cloneImagingFormState(value: ImagingFormState): ImagingFormState {
-  return {
-    ...value,
-    regions: [...value.regions],
-    flexExtRegions: [...value.flexExtRegions],
-    lateralityByRegion: { ...value.lateralityByRegion },
-    findings: value.findings ?? "",
-  };
-}
-
-function emptyImagingFormState(mode: ImagingMode): ImagingFormState {
-  return {
-    sentDate: "",
-    center: "",
-    isCt: mode === "mri" ? false : undefined,
-    regions: [],
-    lateralityByRegion: {},
-    flexExtRegions: [],
-    scheduledDate: "",
-    doneDate: "",
-    reportReceivedDate: "",
-    reportReviewedDate: "",
-    findings: "",
-  };
-}
-
 /**
  * Convert a region + laterality into a friendly header line for the
  * findings textarea template: "Left Knee" / "Right Shoulder" /
@@ -521,22 +426,6 @@ function buildFindingsTemplate(
     .map((region) => `${formatRegionHeaderForFindings(region, lateralityByRegion)}:\n\n`)
     .join("\n");
 }
-
-function formatImagingRegionsSummary(entry: ImagingReferral, mode: ImagingMode) {
-  if (!entry.regions.length) {
-    return "No regions selected";
-  }
-  return entry.regions
-    .map((region) => {
-      const baseLabel = formatRegionLabel(region, entry.lateralityByRegion);
-      const hasFlexExt = mode === "xray" && entry.flexExtRegions.includes(region);
-      return hasFlexExt ? `${baseLabel} (Flex/Ext)` : baseLabel;
-    })
-    .join(", ");
-}
-
-
-
 
 function formatUsDateInput(rawValue: string) {
   const digits = rawValue.replace(/\D/g, "").slice(0, 8);
@@ -886,303 +775,6 @@ function buildCaseNumber(dateOfLoss: string, lastName: string, firstName: string
   const cleanFirst = firstName.replace(/[^a-zA-Z]/g, "").toUpperCase().slice(0, 2);
 
   return `${month}${day}${year}${cleanLast}${cleanFirst}`;
-}
-
-function buildDocumentTitle(caseNumber: string, lastName: string, firstName: string, docType: string) {
-  const nameStr = [lastName, firstName].filter(Boolean).join(", ");
-  const prefix = [caseNumber, nameStr].filter(Boolean).join(" ");
-  return prefix ? `${prefix} - ${docType}` : docType;
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-type PrintableDocumentConfig = {
-  title: string;
-  headerHtml: string;
-  bodyHtml: string;
-  headerFontFamily: string;
-  fontFamily: string;
-  includeLogo: boolean;
-  logoDataUrl: string;
-  encounterPagesHtml?: string;
-  billingPagesHtml?: string;
-};
-
-// stripHtmlIndentation and applyLabelValueHangingIndent now live in
-// src/lib/document-html-layout.ts so the settings preview and the
-// generated PDF both apply the same label/value layout.
-
-function buildPrintableDocumentHtml(config: PrintableDocumentConfig) {
-  const { title, headerHtml, fontFamily, includeLogo, logoDataUrl } = config;
-  const bodyHtml = applyLabelValueHangingIndent(stripHtmlIndentation(config.bodyHtml));
-  const encounterPagesHtml = config.encounterPagesHtml ?? "";
-  const billingPagesHtml = config.billingPagesHtml ?? "";
-  const headerFontFamily = config.headerFontFamily;
-  const safeTitle = escapeHtml(title);
-  const safeHeaderFontFamily = escapeHtml(headerFontFamily || "Georgia, 'Times New Roman', serif");
-  const safeFontFamily = escapeHtml(fontFamily || "Georgia, 'Times New Roman', serif");
-  const safeLogoDataUrl = escapeHtml(logoDataUrl || "");
-  const logoMarkup =
-    includeLogo && safeLogoDataUrl
-      ? `<img alt="Office Logo" src="${safeLogoDataUrl}" class="office-logo" />`
-      : "";
-  const headerTopMarkup = (logoMarkup || headerHtml.trim())
-    ? `<div class="header-top">${headerHtml.trim() ? `<div class="header">${headerHtml}</div>` : ""}${logoMarkup}</div>`
-    : "";
-  const headerMarkup = "";
-
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>${safeTitle}</title>
-    <style>
-      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-      :root { color-scheme: light; }
-      body {
-        margin: 0;
-        padding: 0;
-        background: #fff;
-        color: #13293d;
-        font-family: ${safeFontFamily};
-        font-size: 14px;
-        line-height: 1.6;
-      }
-      /* Reset most structural elements inside .content, BUT NOT our
-         own .kv / .kv-cont divs (they depend on padding/margin rules
-         defined further down). */
-      .content section, .content article, .content aside,
-      .content details, .content summary, .content figure, .content figcaption,
-      .content dl, .content dt, .content dd, .content blockquote, .content pre,
-      .content fieldset, .content legend, .content nav, .content footer, .content header,
-      .content div:not(.kv):not(.kv-cont) {
-        margin: 0 !important; padding: 0 !important; border: 0 !important; text-indent: 0 !important;
-        margin-left: 0 !important; padding-left: 0 !important;
-      }
-      /* Never let one over-wide line shrink the whole printout. Chrome scales
-         the entire document down (tiny text, wide page) when anything
-         overflows the page width, so force every inline run to be breakable
-         and every box to stay inside the page. */
-      .content, .content * { max-width: 100%; overflow-wrap: anywhere; }
-      .content *:not(.kv-label) { white-space: pre-wrap !important; }
-      .content img, .content table, .content svg, .content video { max-width: 100% !important; height: auto; }
-      h1, h2, h3, h4, h5, h6 { margin: 14px 0 4px 0; text-indent: 0; }
-      p { margin: 0 0 6px 0; text-indent: 0; }
-      ul, ol { margin: 0 0 6px 0; padding-left: 20px; text-indent: 0; }
-      li { margin: 0 0 2px 0; text-indent: 0; }
-      dd { margin-left: 0; }
-      blockquote { margin: 0 0 6px 0; padding-left: 12px; border-left: 3px solid #ccc; }
-      table { border-collapse: collapse; width: 100%; margin: 0 0 8px 0; }
-      td, th { padding: 3px 6px; text-align: left; font-size: 13px; }
-      .wrapper {
-        width: 100%;
-        margin: 0;
-        padding: 0;
-      }
-      .content {
-        margin: 0;
-        white-space: pre-wrap;
-        /* overflow-wrap only breaks words that literally can't fit on
-           a line. word-break: normal keeps whole words together. And
-           hyphens: none stops &shy; soft-hyphens that get pasted in
-           from PDFs from breaking words mid-character. */
-        overflow-wrap: break-word;
-        word-break: normal;
-        hyphens: none;
-        -webkit-hyphens: none;
-        font-family: ${safeFontFamily};
-        font-size: 14px;
-        line-height: 1.6;
-      }
-      /* Label + value rows. applyLabelValueHangingIndent converts:
-           <p>Label:   value</p>
-         into:
-           <div class="kv"><span class="kv-label">Label:</span><span class="kv-value">value</span></div>
-         and subsequent orphan paragraphs into <div class="kv-cont">.
-
-         Layout approach: FIXED label column (170px) with hanging
-         indent, so every row's value starts at the same x-position
-         and wrapped value lines sit under themselves. No grid —
-         grids stack rows independently and can't align multi-line
-         continuations with the first row's label column. */
-      .content .kv,
-      .content .kv-cont {
-        margin: 0 0 4px 0;
-        padding: 0 0 0 170px;
-        white-space: pre-wrap;
-        overflow-wrap: break-word;
-        word-break: normal;
-        hyphens: none;
-        -webkit-hyphens: none;
-      }
-      .content .kv {
-        /* Pull line 1 back by the label-column width so the label
-           appears at x=0. Wrapped value lines stay at 170px. */
-        text-indent: -170px;
-      }
-      .content .kv-cont {
-        /* Continuation lines are fully in the value column (no pull-back). */
-        text-indent: 0;
-      }
-      .content .kv-label {
-        display: inline-block;
-        width: 170px;
-        vertical-align: top;
-        font-weight: inherit;
-        text-indent: 0;
-      }
-      .content .kv-value {
-        /* Inline — wraps inside the available width after the label. */
-        text-indent: 0;
-      }
-      .header {
-        flex: 1;
-        text-align: left;
-        white-space: pre-wrap;
-        overflow-wrap: break-word;
-        word-break: normal;
-        font-family: ${safeHeaderFontFamily};
-        font-size: 13px;
-        line-height: 1.5;
-      }
-      .header-top {
-        display: flex !important;
-        justify-content: space-between !important;
-        align-items: flex-start !important;
-        margin: 0 0 12px 0 !important;
-        gap: 16px !important;
-      }
-      .office-logo {
-        max-height: 100px;
-        min-height: 60px;
-        width: auto;
-        max-width: 300px;
-        min-width: 120px;
-        object-fit: contain;
-        display: block;
-      }
-
-      /* ── Attached SOAP encounter pages ──
-         Use "all: initial" to completely isolate from the narrative
-         document's CSS (its global p, *, body rules were leaking in
-         and causing visible paragraph-indent / tab artefacts).
-         The note layout itself lives in src/lib/print-soap.ts so this
-         attachment and Print Encounters break the same way.          */
-      .soap-pages {
-        all: initial !important;
-        display: block !important;
-        box-sizing: border-box !important;
-        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important;
-        font-size: 12px !important;
-        line-height: 1.45 !important;
-        color: #111 !important;
-        white-space: normal !important;
-        background: #fff !important;
-      }
-      /* Reset every child element to inherit from .soap-pages, not from body/global */
-      .soap-pages * {
-        all: unset;
-        display: revert;
-        box-sizing: border-box;
-        white-space: normal !important;
-        text-indent: 0 !important;
-        font-family: inherit;
-        font-size: inherit;
-        line-height: inherit;
-        color: inherit;
-      }
-      ${SOAP_PRINT_CSS}
-
-      /* ── Attached Billing Statement pages ── */
-      .billing-pages {
-        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-        font-size: 11px;
-        line-height: 1.4;
-        color: #121a27;
-        white-space: normal !important;
-      }
-      .billing-pages, .billing-pages * { white-space: normal !important; }
-      .billing-pages .bill-letterhead {
-        display: flex;
-        align-items: flex-start;
-        gap: 12px;
-        padding-bottom: 6px;
-        border-bottom: 2px solid #0d79bf;
-        margin-bottom: 8px;
-      }
-      .billing-pages .bill-logo {
-        height: 60px;
-        width: auto;
-        max-width: 160px;
-        object-fit: contain;
-        flex-shrink: 0;
-      }
-      .billing-pages .bill-office-info { flex: 1; text-align: right; }
-      .billing-pages .bill-office-name { font-size: 14px; font-weight: 700; color: #0d79bf; margin: 0; line-height: 1.2; }
-      .billing-pages .bill-office-detail { font-size: 10px; color: #444; line-height: 1.4; margin: 0; }
-      .billing-pages .bill-title { text-align: center; font-size: 16px; font-weight: 700; margin: 10px 0 8px 0; color: #0d79bf; }
-      .billing-pages .bill-meta-row {
-        border-top: 1px solid #d0dfe9;
-        padding-top: 6px;
-        margin-bottom: 8px;
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-        gap: 8px;
-        font-size: 10px;
-      }
-      .billing-pages .bill-section { margin-top: 8px; }
-      .billing-pages .bill-section h3 { margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: #0d79bf; }
-      .billing-pages table { width: 100%; border-collapse: collapse; }
-      .billing-pages th, .billing-pages td {
-        border: 1px solid #d0dfe9;
-        padding: 3px 6px;
-        font-size: 10px;
-        vertical-align: top;
-        text-align: left;
-      }
-      .billing-pages th {
-        background: #f0f6fb;
-        font-size: 9px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-        color: #5a7a8f;
-      }
-      .billing-pages .bill-totals { margin-top: 8px; display: flex; justify-content: flex-end; }
-      .billing-pages .bill-total-box {
-        background: #0d79bf !important;
-        color: #fff !important;
-        padding: 8px 18px;
-        font-size: 14px;
-        font-weight: 700;
-        border-radius: 4px;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-
-      @page {
-        size: Letter;
-        margin: 0.55in;
-      }
-    </style>
-  </head>
-  <body>
-    ${encounterPagesHtml}
-    <main class="wrapper"${encounterPagesHtml ? ' style="page-break-before: always;"' : ""}>
-      ${headerTopMarkup}
-      ${headerMarkup}
-      <div class="content">${bodyHtml}</div>
-    </main>
-    ${billingPagesHtml}
-  </body>
-</html>`;
 }
 
 /**
@@ -1986,12 +1578,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // Look up the patient's folder by its patientId field instead of
   // constructing the ID — after orphan-folder recovery the folder ID may
   // not follow the SYSTEM-PATIENT-<id> pattern.
-  const patientFolderId = useMemo(() => {
-    const folder = fileManagerState.folders.find(
-      (f) => f.patientId === patient.id && f.isSystemFolder && !f.deleted,
-    );
-    return folder?.id ?? `SYSTEM-PATIENT-${patient.id}`;
-  }, [fileManagerState.folders, patient.id]);
+  const patientFolderId = useMemo(
+    () => patientFolderIdFor(fileManagerState.folders, patient.id),
+    [fileManagerState.folders, patient.id],
+  );
 
   // Collect all files in the patient folder + any subfolders
   // Sort state for the Patient Files table. Default is date-desc
@@ -2133,29 +1723,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // For multi-referral cases blocks are separated by blank lines so
   // each entry stays readable. Falls back to the legacy global
   // findings field, then "-" if truly empty.
-  const buildFindingsString = useCallback(
-    (referrals: ImagingReferral[], mode: ImagingMode) => {
-      const blocks: string[] = [];
-      for (const referral of referrals) {
-        const text = referral.findings?.trim();
-        if (text) {
-          blocks.push(text);
-          continue;
-        }
-        if (referral.patientRefused) {
-          const regions =
-            referral.regions.length > 0
-              ? referral.regions
-                  .map((region) => formatRegionLabel(region, referral.lateralityByRegion))
-                  .join(", ")
-              : referral.modalityLabel;
-          blocks.push(`${regions}: Patient refused`);
-        }
-      }
-      return blocks.join("\n\n");
-    },
-    [],
-  );
+  const buildFindingsString = buildImagingFindingsString;
   const xrayFindingsForTemplates = useMemo(() => {
     const built = buildFindingsString(xrayReferrals, "xray");
     if (built) return built;
@@ -3046,62 +2614,36 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     router.push("/settings?section=reports");
   };
 
-  const getCommonDocumentContext = (): Record<string, string> => {
-    const patientFullName = `${firstName} ${lastName}`.trim();
-    // {{MR_MRS_MS_*}} tokens. getFormalTitle is the single source of
-    // truth — see src/lib/honorifics.ts for the rule table.
-    const formalTitle = getFormalTitle(patientSex, maritalStatus);
-    const titleLast = lastName.trim() ? `${formalTitle} ${lastName.trim()}` : formalTitle;
-    const titleFull = patientFullName ? `${formalTitle} ${patientFullName}` : formalTitle;
-    return {
-      TODAY_DATE: getTodayUsDate(),
-      OFFICE_NAME: officeSettings.officeName,
-      OFFICE_ADDRESS: officeSettings.address,
-      OFFICE_PHONE: officeSettings.phone,
-      OFFICE_FAX: officeSettings.fax,
-      OFFICE_EMAIL: officeSettings.email,
-      DOCTOR_NAME: officeSettings.doctorName,
-      PATIENT_FULL_NAME: patientFullName,
-      PATIENT_FIRST_NAME: firstName,
-      PATIENT_LAST_NAME: lastName,
-      MR_MRS_MS_LAST_NAME: titleLast,
-      MR_MRS_MS_FULL_NAME: titleFull,
-      PATIENT_DOB: toUsDate(patientDob),
-      PATIENT_SEX: patientSex,
-      MARITAL_STATUS: maritalStatus,
-      DATE_OF_INJURY: toUsDate(dateOfLoss),
-      ...doiTokens(toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss, serializeAdditionalDois(additionalDois)),
-      PATIENT_PHONE: patientPhone,
-      PATIENT_EMAIL: patientEmail,
-      CASE_NUMBER: caseNumber,
-      ATTORNEY_NAME: attorney,
-      ATTORNEY_PHONE: matchedAttorneyContact?.phone ?? "",
-      ATTORNEY_FAX: matchedAttorneyContact?.fax ?? "",
-      ATTORNEY_EMAIL: (matchedAttorneyContact ? mainEmailOf(matchedAttorneyContact) : ""),
-      ATTORNEY_ADDRESS: matchedAttorneyContact?.address ?? "",
-      SPECIALIST_NAME: "",
-      SPECIALIST_PHONE: "",
-      SPECIALIST_FAX: "",
-      SPECIALIST_EMAIL: "",
-      SPECIALIST_ADDRESS: "",
-      REFERRAL_SENT_DATE: "",
-      REFERRAL_SCHEDULED_DATE: "",
-      IMAGING_TYPE: "",
-      IMAGING_CENTER: "",
-      IMAGING_PHONE: "",
-      IMAGING_FAX: "",
-      IMAGING_EMAIL: "",
-      IMAGING_ADDRESS: "",
-      IMAGING_REGIONS: "",
-      IMAGING_SENT_DATE: "",
-      IMAGING_DONE_DATE: "",
-      IMAGING_REPORT_RECEIVED_DATE: "",
-      IMAGING_REPORT_REVIEWED_DATE: "",
-      XRAY_FINDINGS: xrayFindingsForTemplates,
-      MRI_CT_FINDINGS: mriCtFindingsForTemplates,
-      SPECIALIST_RECOMMENDATIONS: specialistRecommendationsForTemplates,
-    };
-  };
+  const getCommonDocumentContext = (): Record<string, string> =>
+    buildCommonDocumentContext({
+      todayUs: getTodayUsDate(),
+      office: officeSettings,
+      firstName,
+      lastName,
+      sex: patientSex,
+      maritalStatus,
+      dobUs: toUsDate(patientDob),
+      dateOfInjuryUs: toUsDate(dateOfLoss),
+      primaryDoiIso: toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss,
+      additionalDoisRaw: serializeAdditionalDois(additionalDois),
+      phone: patientPhone,
+      email: patientEmail,
+      caseNumber,
+      attorney,
+      attorneyContact: matchedAttorneyContact
+        ? {
+            phone: matchedAttorneyContact.phone ?? "",
+            fax: matchedAttorneyContact.fax ?? "",
+            email: mainEmailOf(matchedAttorneyContact),
+            address: matchedAttorneyContact.address ?? "",
+          }
+        : null,
+      findings: {
+        xray: xrayFindingsForTemplates,
+        mri: mriCtFindingsForTemplates,
+        specialist: specialistRecommendationsForTemplates,
+      },
+    });
 
   const handleAttorneyChange = (nextValue: string) => {
     setAttorney(isSelfRepresentedAttorney(nextValue) ? SELF_ATTORNEY_VALUE : nextValue);
@@ -3214,7 +2756,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const setEditingId = mode === "xray" ? setEditingXrayReferralId : setEditingMriReferralId;
     const setReferrals = mode === "xray" ? setXrayReferrals : setMriReferrals;
     const currentReferrals = mode === "xray" ? xrayReferrals : mriReferrals;
-    const label = mode === "xray" ? "X-Ray" : draft.isCt ? "CT" : "MRI";
+    const label = imagingStudyLabel(mode, draft);
 
     if (!draft.sentDate.trim()) {
       setMessage("Sent Date is required.");
@@ -3256,10 +2798,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const reviewedDateIso = toIsoDateFromUsDate(nextEntry.reportReviewedDate ?? "");
 
     const referralKey = mode === "xray" ? "xrayReferrals" : "mriReferrals";
-    const matrixFields =
-      mode === "xray"
-        ? { xraySent: sentDateIso, xrayDone: doneDateIso, xrayReceived: receivedDateIso, xrayReviewed: reviewedDateIso }
-        : { mriSent: sentDateIso, mriScheduled: scheduledDateIso, mriDone: doneDateIso, mriReceived: receivedDateIso, mriReviewed: reviewedDateIso };
+    const matrixFields = imagingMatrixFields(mode, {
+      sent: sentDateIso,
+      scheduled: scheduledDateIso,
+      done: doneDateIso,
+      received: receivedDateIso,
+      reviewed: reviewedDateIso,
+    });
 
     updatePatientRecordById(patient.id, {
       lastUpdate: new Date().toISOString().slice(0, 10),
@@ -3429,10 +2974,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const doneDateIso = toIsoDateFromUsDate(referral.doneDate ?? "");
     const receivedDateIso = toIsoDateFromUsDate(referral.reportReceivedDate ?? "");
     const reviewedDateIso = toIsoDateFromUsDate(referral.reportReviewedDate ?? "");
-    const matrixFields =
-      mode === "xray"
-        ? { xraySent: sentDateIso, xrayDone: doneDateIso, xrayReceived: receivedDateIso, xrayReviewed: reviewedDateIso }
-        : { mriSent: sentDateIso, mriScheduled: scheduledDateIso, mriDone: doneDateIso, mriReceived: receivedDateIso, mriReviewed: reviewedDateIso };
+    const matrixFields = imagingMatrixFields(mode, {
+      sent: sentDateIso,
+      scheduled: scheduledDateIso,
+      done: doneDateIso,
+      received: receivedDateIso,
+      reviewed: reviewedDateIso,
+    });
     updatePatientRecordById(patient.id, {
       lastUpdate: new Date().toISOString().slice(0, 10),
       [referralKey]: nextReferrals,
@@ -3733,18 +3281,19 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
     const context: Record<string, string> = {
       ...getCommonDocumentContext(),
-      IMAGING_TYPE: entry.modalityLabel,
-      IMAGING_CENTER: entry.center,
-      IMAGING_PHONE: imagingCenterContact?.phone ?? "",
-      IMAGING_FAX: imagingCenterContact?.fax ?? "",
-      IMAGING_EMAIL: (imagingCenterContact ? mainEmailOf(imagingCenterContact) : ""),
-      IMAGING_ADDRESS: imagingCenterContact?.address ?? "",
-      IMAGING_REGIONS: formatImagingRegionsSummary(entry, mode),
-      IMAGING_SENT_DATE: toUsDate(entry.sentDate),
-      IMAGING_DONE_DATE: toUsDate(entry.doneDate),
-      IMAGING_REPORT_RECEIVED_DATE: toUsDate(entry.reportReceivedDate),
-      IMAGING_REPORT_REVIEWED_DATE: toUsDate(entry.reportReviewedDate),
-      REFERRAL_SENT_DATE: toUsDate(entry.sentDate),
+      ...imagingRequestTokens(
+        entry,
+        mode,
+        imagingCenterContact
+          ? {
+              phone: imagingCenterContact.phone ?? "",
+              fax: imagingCenterContact.fax ?? "",
+              email: mainEmailOf(imagingCenterContact),
+              address: imagingCenterContact.address ?? "",
+            }
+          : null,
+        toUsDate,
+      ),
     };
 
     const renderedHeader = documentTemplates.header.active

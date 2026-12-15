@@ -95,7 +95,11 @@ const workspace = readFileSync(new URL("../../src/components/encounter-workspace
 const caseFile = readFileSync(new URL("../../src/components/patient-case-file.tsx", import.meta.url), "utf8");
 assert.match(workspace, /buildSoapPrintDocument/);
 assert.match(caseFile, /buildSoapPrintFragment/);
-assert.match(caseFile, /SOAP_PRINT_CSS/);
+// The case page's printable shell moved to a shared lib (also used by G.O.A.T.+ referral PDFs).
+const printable = readFileSync(new URL("../../src/lib/printable-document.ts", import.meta.url), "utf8");
+assert.match(caseFile, /buildPrintableDocumentHtml/);
+assert.match(printable, /SOAP_PRINT_CSS/);
+assert.doesNotMatch(printable, /break-before:\s*auto\s*!important/);
 assert.doesNotMatch(workspace, /break-before:\s*auto\s*!important/);
 assert.doesNotMatch(caseFile, /break-before:\s*auto\s*!important/);
 

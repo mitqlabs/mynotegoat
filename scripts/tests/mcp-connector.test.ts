@@ -306,7 +306,7 @@ test("sign-in server is Supabase Auth on the same project", () => {
   assert.equal(mcpAuthServerUrl({ NEXT_PUBLIC_SUPABASE_URL: "https://abc.supabase.co/" }), "https://abc.supabase.co/auth/v1");
 });
 test("office switch defaults off; SOAP text can't be on while the switch is off", () => {
-  assert.deepEqual(normalizeConnectorSwitch(null), { enabled: false, timezone: "America/Los_Angeles", soapText: false });
+  assert.deepEqual(normalizeConnectorSwitch(null), { enabled: false, timezone: "America/Los_Angeles", soapText: false, allowWrites: false });
   assert.equal(normalizeConnectorSwitch({ enabled: false, soapText: true }).soapText, false);
   assert.equal(normalizeConnectorSwitch({ enabled: true, timezone: "Not/AZone" }).timezone, "America/Los_Angeles");
 });
@@ -719,8 +719,8 @@ test("New Patient Intake follows the app rule: stays until a visit is Checked In
   assert.equal(inIntakeCtx(patient, intakeCtxOf([visit("Scheduled"), visit("Checked Out", "Re-Exam")] as never, "2026-12-14")), false, "any seen visit counts");
 });
 test("settings: owner switch and timezone save shape; SOAP sharing stays off", () => {
-  assert.deepEqual(nextConnectorSwitch(undefined, { enabled: true }), { enabled: true, timezone: "America/Los_Angeles", soapText: false });
-  assert.deepEqual(nextConnectorSwitch({ enabled: true, soapText: true }, { timezone: "America/Chicago" }), { enabled: true, timezone: "America/Chicago", soapText: false });
+  assert.deepEqual(nextConnectorSwitch(undefined, { enabled: true }), { enabled: true, timezone: "America/Los_Angeles", soapText: false, allowWrites: false });
+  assert.deepEqual(nextConnectorSwitch({ enabled: true, soapText: true }, { timezone: "America/Chicago" }), { enabled: true, timezone: "America/Chicago", soapText: false, allowWrites: false });
   assert.equal(nextConnectorSwitch({ enabled: true, timezone: "America/Denver" }, { timezone: "Mars/Olympus" }).timezone, "America/Los_Angeles");
   assert.equal(nextConnectorSwitch({ enabled: true }, { enabled: false }).enabled, false);
   assert.equal(canChangeConnector("owner"), true);
@@ -752,7 +752,7 @@ test("settings: Demo Office follows its saved switch and time zone", async () =>
 });
 test("settings screen: Title Case labels, Disconnect per app, owner-only controls, dark styling", () => {
   const apps = { state: "ready" as const, apps: connectedAppsFrom([{ client: { id: "c1", name: "Claude" }, granted_at: "2026-12-08T18:00:00Z" }, { client: { id: "c2", name: "Demo AI App" }, granted_at: "2026-12-01T18:00:00Z" }]) };
-  const props = { address: "https://demo.example/api/mcp", apps, copied: false, office: { enabled: true, timezone: "America/Los_Angeles", soapText: false }, onCopy: () => {}, onDisconnect: () => {}, onSave: () => {}, saveError: "", saving: false };
+  const props = { address: "https://demo.example/api/mcp", apps, copied: false, office: { enabled: true, timezone: "America/Los_Angeles", soapText: false, allowWrites: false }, onCopy: () => {}, onDisconnect: () => {}, onSave: () => {}, saveError: "", saving: false };
   const html = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: true }));
   for (const label of ["G.O.A.T.+", "G.O.A.T.+ For This Office", "Office Time Zone", "G.O.A.T.+ Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
   assert.equal(html.match(/>Disconnect</g)?.length, 2);
@@ -1282,6 +1282,12 @@ test("no write calls and no service-role key in connector code", () => {
       assert.deepEqual(inserts, [".insert(", ".insert("], `only the two inserts are allowed in ${f}`);
       assert.match(src, /from\("patients"\)\.insert\(row\)/);
       assert.match(src, /from\("schedule_appointments"\)\.insert\(row\)/);
+    } else if (f.endsWith(join("lib", "mcp", "case-writer.ts"))) {
+      // MRI referral: one guarded update of a case's imaging, guarded replace/insert of one shared list, nothing else.
+      assert.deepEqual(inserts, [".update(", ".insert(", ".update("], `only the MRI referral saves are allowed in ${f}`);
+      assert.match(src, /from\("patients"\)\s*\.update\(\{ mri_referrals: patch\.mri_referrals, matrix: patch\.matrix, last_update: patch\.last_update \}\)/);
+      assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)[\s\S]*\.eq\("updated_at", expectedUpdatedAt\)/);
+      assert.match(src, /upsert: false/);
     } else if (f.endsWith(join("lib", "mcp", "confirm-token.ts"))) {
       // The signing code's hash.update() is not a database call.
       assert.deepEqual(inserts, [".update("], `unexpected call in ${f}`);

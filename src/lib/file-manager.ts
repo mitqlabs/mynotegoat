@@ -92,9 +92,7 @@ export function createFolderId() {
   return `FOLDER-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function createFileId() {
-  return `FILE-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
+export { createFileId } from "@/lib/file-records";
 
 // ---------------------------------------------------------------------------
 // Persistence
@@ -343,19 +341,7 @@ export function deleteFolder(
 // File CRUD (metadata only — actual upload/delete handled by file-storage.ts)
 // ---------------------------------------------------------------------------
 
-export function addFileRecord(
-  state: FileManagerState,
-  record: Omit<FileRecord, "id" | "createdAt" | "updatedAt">,
-): FileManagerState {
-  const now = new Date().toISOString();
-  const file: FileRecord = {
-    ...record,
-    id: createFileId(),
-    createdAt: now,
-    updatedAt: now,
-  };
-  return { ...state, files: [...state.files, file] };
-}
+export { addFileRecord } from "@/lib/file-records";
 
 export function removeFileRecord(
   state: FileManagerState,

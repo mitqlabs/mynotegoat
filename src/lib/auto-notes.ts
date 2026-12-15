@@ -25,6 +25,9 @@ import type { CaseNoteEntry } from "@/lib/case-note-entries";
 
 export const AUTO_NOTES_KEY = "casemate.auto-notes.v1";
 
+/** The author name on a note an Auto-Note rule wrote. */
+export const AUTO_NOTE_AUTHOR = "Auto-Note";
+
 /**
  * The events, in the order Settings shows them. `field` names the real date
  * each one reads (for the code and the PR, never shown).

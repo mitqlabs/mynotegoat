@@ -7,6 +7,7 @@
  * merged with the cloud copy first). localStorage is only the cache.
  */
 import {
+  AUTO_NOTE_AUTHOR,
   AUTO_NOTES_KEY,
   buildAutoNote,
   getDefaultAutoNoteSettings,
@@ -29,7 +30,7 @@ import { getCurrentMembershipSync } from "@/lib/workspace-membership";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { logActivity } from "@/lib/activity-log";
 
-export const AUTO_NOTE_AUTHOR = "Auto-Note";
+export { AUTO_NOTE_AUTHOR };
 
 export function loadAutoNoteSettings(): AutoNoteSettings {
   if (typeof window === "undefined") return getDefaultAutoNoteSettings();
