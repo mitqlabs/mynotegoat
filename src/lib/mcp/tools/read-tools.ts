@@ -8,6 +8,7 @@ import { apptStatus, type GoatApptStatus } from "@/lib/goat-appointments";
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { searchDigits } from "@/lib/search-match";
 import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { chiefComplaintsFor } from "@/lib/mcp/chief-complaints";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { locationLabel } from "@/lib/office-settings";
 import { MCP_AREAS, roleLabel } from "@/lib/mcp/access";
@@ -211,7 +212,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
   name: "goat_get_patient",
   title: "Patient Details",
   description:
-    "One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
+    "One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
   kind: "read",
   area: "patients",
   input: getPatientInput,
@@ -268,6 +269,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
         in_new_patient_intake: intake,
         billing_summary: await billingSummaryFor(caller, p),
         case_dates: caseDates,
+        chief_complaints: await chiefComplaintsFor(caller, p.id),
         related_cases: hidden("relatedCases") ? [] : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
         visits: !canSchedule
           ? { available: false, why: "This person can't open the Schedule." }

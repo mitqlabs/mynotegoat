@@ -15,8 +15,9 @@ import { mcpConnectorEnabled, mcpDemoOnly, mcpAuthServerUrl, normalizeConnectorS
 import { resolveSession, bearerToken, CANT_VERIFY, type McpCaller } from "../../src/lib/mcp/session";
 import type { McpWriter } from "../../src/lib/mcp/writer";
 import type { AppointmentRow, PatientRow } from "../../src/lib/cloud-rows";
-import type { AppointmentRowLite, AuditRowInput, EncounterRowLite, FileRowLite, McpBackend, McpReader, McpUser, PatientRowLite } from "../../src/lib/mcp/reader";
-import { caseReadTool, listTodosTool, listCasesTool, billingForPatientTool, billingTotalsTool, listEncountersTool } from "../../src/lib/mcp/tools/case-tools";
+import type { EncounterNoteTextRow, AppointmentRowLite, AuditRowInput, EncounterRowLite, FileRowLite, McpBackend, McpReader, McpUser, PatientRowLite } from "../../src/lib/mcp/reader";
+import { caseReadTool, listTodosTool, listCasesTool, billingForPatientTool, billingTotalsTool, listEncountersTool, readEncounterTool } from "../../src/lib/mcp/tools/case-tools";
+import { extractChiefComplaints } from "../../src/lib/mcp/chief-complaints";
 import { dailyBriefingTool, attentionTodayTool, listKeyDatesTool, listContactsTool, listFilesTool, officeClock } from "../../src/lib/mcp/tools/office-tools";
 import { resetRateLimits, takeRateLimit, RATE_LIMIT_PER_MINUTE } from "../../src/lib/mcp/activity";
 import { safeConsentPath, consentPathFor } from "../../src/lib/mcp/consent-path";
@@ -210,6 +211,14 @@ function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean
     async files() {
       return { ok: true as const, data: fileRows };
     },
+    async encounterNotesForPatient(ws: string, patientId: string) {
+      noteReads.push({ ws, patientId });
+      return { ok: true as const, data: noteRows.filter((n) => n.patient_id === patientId) };
+    },
+    async encounterNoteById(ws: string, id: string) {
+      noteReads.push({ ws, id });
+      return { ok: true as const, data: noteRows.find((n) => n.id === id) ?? null };
+    },
   }, {
     get(target, prop) {
       if (!(prop in target)) writes.push(String(prop));
@@ -229,6 +238,14 @@ function fakeBackend(opts: { kv?: Record<string, unknown>; memberError?: boolean
     }),
   };
 }
+
+const noteReads: Record<string, string>[] = [];
+const CC_HTML =
+  '<p><b><u>History of Injury<br></u></b>Rosa was the driver.</p><blockquote><span style="font-weight: bolder;"><u>Chief Complaints</u></span></blockquote><blockquote>Ms. Quill stated their chief complaints as the following: <span class="macro-prompt" data-macro-run-id="r1" data-prompt-id="what_are_your_chief_complaints">neck, upper back, low back, right knee, and left shoulder</span>.</blockquote><blockquote><b><u>Cervical Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable</blockquote>';
+const noteRows: EncounterNoteTextRow[] = [
+  { id: "e1", patient_id: "p1", patient_name: "Quill, Rosa", provider: "Dr. Wren", appointment_type: "Office Visit", encounter_date: "11/20/2026", signed: true, signed_at: "2026-11-20", soap: { subjective: "", objective: CC_HTML, assessment: "", plan: "" } },
+  { id: "e2", patient_id: "p1", patient_name: "Quill, Rosa", provider: "Dr. Wren", appointment_type: "Re-Exam", encounter_date: "12/01/2026", signed: false, signed_at: null, soap: { subjective: "<p>Feeling better.</p>", objective: "<p><b><u>Chief Complaint</u></b></p><div>Ms. Quill stated their chief complaints as the following: neck and low back.</div>", assessment: "", plan: "<p>Continue care.</p>" } },
+];
 
 const SECRET = "test-secret-0123456789-abcdefghij";
 function fakeWriter(fails: boolean): McpWriter {
@@ -790,11 +807,11 @@ function ENCOUNTER_COLUMNS_SAFE() {
 }
 
 // ---- Registry and MCP handshake -------------------------------------------
-test("with the writes switch off, only the 16 read tools are registered", () => {
+test("with the writes switch off, only the 17 read tools are registered", () => {
   const tools = registeredTools({ writesEnabled: false });
   assert.deepEqual(tools.map((t) => t.name), [
     "goat_whoami", "goat_search_patients", "goat_get_patient", "goat_schedule_day", "goat_visits",
-    "goat_case_read", "goat_list_todos", "goat_list_cases", "goat_billing_for_patient", "goat_billing_totals", "goat_list_encounters",
+    "goat_case_read", "goat_list_todos", "goat_list_cases", "goat_billing_for_patient", "goat_billing_totals", "goat_list_encounters", "goat_read_encounter",
     "goat_daily_briefing", "goat_attention_today", "goat_list_key_dates", "goat_list_contacts", "goat_list_files",
   ]);
   assert.ok(tools.every((t) => t.kind === "read"));
@@ -820,7 +837,7 @@ test("real MCP handshake: initialize, tools/list, tools/call", async () => {
   assert.equal(init.body.result.serverInfo.name, "mynotegoat");
   const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
   const names = list.body.result.tools.map((t: { name: string }) => t.name);
-  assert.equal(names.length, 16);
+  assert.equal(names.length, 17);
   assert.ok(list.body.result.tools.every((t: { annotations?: { readOnlyHint?: boolean } }) => t.annotations?.readOnlyHint === true));
   const call = await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "goat_schedule_day", arguments: { date: "today" } } });
   const payload = JSON.parse(call.body.result.content[0].text);
@@ -850,7 +867,7 @@ test("registry: four write tools, only with the writes switch; they are not read
   assert.ok(WRITE_TOOLS.every((t) => t.kind !== "read"));
   assert.ok(registeredTools({ writesEnabled: false }).every((t) => t.kind === "read"));
   const tools = registeredTools({ writesEnabled: true });
-  assert.equal(tools.length, 20);
+  assert.equal(tools.length, 21);
   assert.deepEqual(tools.filter((t) => t.kind !== "read").map((t) => `${t.name}:${t.kind}`), [
     "goat_prepare_new_patient:prepare", "goat_confirm_new_patient:confirm", "goat_prepare_booking:prepare", "goat_confirm_booking:confirm",
   ]);
@@ -863,7 +880,7 @@ test("registry: four write tools, only with the writes switch; they are not read
   };
   await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
   const list = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }[];
-  assert.equal(list.length, 20);
+  assert.equal(list.length, 21);
   for (const t of list) {
     const write = /prepare|confirm/.test(t.name);
     assert.equal(t.annotations.readOnlyHint, !write, t.name);
@@ -883,7 +900,7 @@ test("a role that can't edit never sees the write tools, and the server refuses 
   };
   await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
   const names = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools.map((t: { name: string }) => t.name) as string[];
-  assert.equal(names.length, 16);
+  assert.equal(names.length, 17);
   assert.ok(!names.some((n) => /prepare|confirm/.test(n)));
   for (const [tool, args] of [[prepPatient, NEW_PATIENT], [confPatient, { confirm_token: "x".repeat(40) }], [prepBooking, { patient: "Rosa Quill", date: "12/09/2026" }], [confBooking, { confirm_token: "x".repeat(40) }]] as const) {
     const r = await run(tool, staff, args);
@@ -1343,6 +1360,69 @@ test("patient and case lookups include the billing summary (same figures as goat
 });
 test("tools only used the reader's read methods", () => {
   assert.deepEqual(writes.filter((w) => !["then", "constructor"].includes(w)), []);
+});
+
+// ---- Chief complaints and goat_read_encounter ------------------------------
+test("chief complaints: extractor returns only the Chief Complaints section", () => {
+  const hit = extractChiefComplaints(CC_HTML);
+  assert.deepEqual(hit?.complaints, ["neck", "upper back", "low back", "right knee", "left shoulder"]);
+  assert.doesNotMatch(hit!.text, /Abrasions|driver/);
+  assert.equal(extractChiefComplaints("<p>No heading here.</p>"), null);
+});
+test("goat_case_read and goat_get_patient: chief_complaints from notes, unsigned flagged", async () => {
+  for (const tool of [caseReadTool, getPatientTool]) {
+    const d = (await ok(tool, await callerFor("tok-owner"), { patient: "p1" })).data;
+    const cc = d.chief_complaints;
+    assert.equal(cc.available, true);
+    assert.equal(cc.found, true);
+    assert.equal(cc.entries.length, 2);
+    assert.equal(cc.entries[0].signed, true);
+    assert.equal(cc.latest.encounter_id, "e2");
+    assert.equal(cc.latest.from_unsigned_note, true);
+    assert.equal(cc.latest.note_status, "From the unsigned 12/01/2026 note");
+    assert.deepEqual(cc.latest.complaints, ["neck", "low back"]);
+    assert.doesNotMatch(JSON.stringify(cc), /Feeling better|Continue care|Abrasions/);
+  }
+  const none = (await ok(caseReadTool, await callerFor("tok-owner"), { patient: "p6" })).data.chief_complaints;
+  assert.equal(none.found, false);
+});
+test("goat_list_encounters stays light and points to goat_read_encounter", async () => {
+  noteReads.length = 0;
+  const list = (await ok(listEncountersTool, await callerFor("tok-owner"), { patient: "p1" })).data;
+  assert.equal(noteReads.length, 0, "goat_list_encounters never reads note text");
+  assert.deepEqual(list.encounters.map((e: { encounter_id: string }) => e.encounter_id), ["e1", "e2"]);
+  assert.doesNotMatch(JSON.stringify(list), /chief complaints as/i);
+  assert.match(listEncountersTool.description, /goat_read_encounter/);
+});
+test("goat_read_encounter: one note's text, signed status, logged, unknown id refused", async () => {
+  const before = auditRows.length;
+  const d = (await ok(readEncounterTool, await callerFor("tok-owner"), { encounter_id: "e2" })).data;
+  assert.equal(auditRows.length, before + 1);
+  assert.equal(auditRows.at(-1)!.action, "connector.goat_read_encounter");
+  assert.doesNotMatch(JSON.stringify(auditRows.at(-1)), /Feeling better/);
+  assert.equal(d.signed, false);
+  assert.equal(d.status, "Unsigned");
+  assert.equal(d.date, "12/01/2026");
+  assert.equal(d.provider, "Dr. Wren");
+  assert.match(d.sections.subjective, /Feeling better/);
+  assert.match(d.sections.plan, /Continue care/);
+  assert.doesNotMatch(d.sections.objective, /<span/);
+  const missing = await runTool(readEncounterTool as unknown as ToolDef, await callerFor("tok-owner"), { encounter_id: "nope" }, NOW);
+  assert.equal(missing.ok, false);
+});
+
+test("goat_read_encounter: hidden and refused for a role that can't open Encounters; chief complaints withheld too", async () => {
+  const kv = { "casemate.role-settings.v1": { rolePages: { staff: { encounters: "none" } } } };
+  const staff = await callerFor("tok-staff", { kv });
+  assert.ok(readEncounterTool.gate?.(staff), "hidden from the tool list");
+  noteReads.length = 0;
+  const r = await runTool(readEncounterTool as unknown as ToolDef, staff, { encounter_id: "e1" }, NOW);
+  assert.equal(r.ok, false);
+  assert.equal(noteReads.length, 0, "no note text is read for a refused role");
+  const d = (await ok(caseReadTool, await callerFor("tok-staff", { kv }), { patient: "p1" })).data;
+  assert.equal(d.chief_complaints.available, false);
+  assert.equal(noteReads.length, 0);
+  assert.equal(readEncounterTool.gate?.(await callerFor("tok-owner")), null);
 });
 
 (async () => {
