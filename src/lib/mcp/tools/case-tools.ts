@@ -15,6 +15,7 @@ import type { McpCaller } from "@/lib/mcp/session";
 import type { EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, dollars, encounterChargeTotal, normalizeBilling, normalizeCaseNotes, normalizeOverrides, patientMoney, round2, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
+import { canOpenNotes, chiefComplaintsFor, noteSectionText } from "@/lib/mcp/chief-complaints";
 import { LIST_CAP, locationArg, patientSummary, pickPatient } from "@/lib/mcp/tools/read-tools";
 import {
   MONEY_HIDDEN,
@@ -60,7 +61,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
   name: "goat_case_read",
   title: "Case Details",
   description:
-    "One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, extra dates of injury, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. Use it for discharge, case-status, and \"what happened with this case\" questions, and include the billing summary in the answer. Panels hidden for this person's role are left out. No SOAP text.",
+    "One case in depth: General Notes, Case Flow rows and the patient's to-dos, X-Ray / MRI / specialist referrals with results and findings, Patient Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care, discharge, R&B sent, lien, review, related cases, extra dates of injury, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. Use it for discharge, case-status, and \"what happened with this case\" questions, and include the billing summary in the answer. Panels hidden for this person's role are left out. No SOAP text.",
   kind: "read",
   area: "patients",
   input: caseInput,
@@ -154,6 +155,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
         details,
         billing_summary: billingSummary,
         related_cases: hidden("relatedCases") ? null : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
+        chief_complaints: await chiefComplaintsFor(caller, p.id),
         hidden_for_your_role: hiddenPanels,
         schedule_known: world.appts !== null,
       },
@@ -456,7 +458,7 @@ export const listEncountersTool: ToolDef<typeof encInput> = {
   name: "goat_list_encounters",
   title: "Encounters",
   description:
-    "Visit notes (encounters) by date: patient, visit type, provider, signed or not, and diagnosis codes; charge totals only for people who can see billing. Never includes the SOAP note text.",
+    "Visit notes (encounters) by date: patient, visit type, provider, signed or not, and diagnosis codes; charge totals only for people who can see billing. Never includes the note text. To read one note's text, call goat_read_encounter with that encounter's id (only for people who can open notes).",
   kind: "read",
   area: "encounters",
   input: encInput,
@@ -498,6 +500,7 @@ export const listEncountersTool: ToolDef<typeof encInput> = {
         soap_text_shared: false,
         charges_shown: money,
         encounters: rows.slice(-LIST_CAP).map((e) => ({
+          encounter_id: e.id,
           date: usDate(toIso(e.encounter_date)),
           patient: displayName(byId.get(e.patient_id)?.full_name ?? e.patient_name),
           patient_id: e.patient_id,
@@ -512,6 +515,61 @@ export const listEncountersTool: ToolDef<typeof encInput> = {
   },
 };
 
+const readEncounterInput = z.object({
+  encounter_id: z.string().min(1).max(120).describe("Encounter id from goat_list_encounters (or from chief_complaints)."),
+});
+
+export const readEncounterTool: ToolDef<typeof readEncounterInput> = {
+  name: "goat_read_encounter",
+  title: "Read Encounter Note",
+  description:
+    "One visit note's full text (Subjective, Objective, Assessment, Plan), with its date, visit type, provider, and whether it is signed or unsigned. Takes one encounter id from goat_list_encounters. Only for people who can open notes in NoteGoat. Read-only.",
+  kind: "read",
+  area: "encounters",
+  input: readEncounterInput,
+  gate(caller) {
+    if (!caller.access.canView("encounters")) {
+      return { reason: "role", message: "Your NoteGoat role can't open Encounters, so G.O.A.T. can't read notes for you." };
+    }
+    if (caller.access.sectionHidden("appointments")) {
+      return { reason: "role", message: "Encounter notes are hidden for your NoteGoat role, so G.O.A.T. can't read notes for you." };
+    }
+    return null;
+  },
+  async run(caller, args) {
+    if (!canOpenNotes(caller)) return { ok: false, reason: "role", refusal: "Your NoteGoat role can't open encounter notes, so G.O.A.T. can't read notes for you." };
+    const world = await loadCaseWorld(caller, { appointments: false });
+    if (!world) return { ok: false, refusal: CANT_VERIFY };
+    const res = await caller.reader.encounterNoteById(caller.workspaceId, args.encounter_id.trim());
+    if (!res.ok) return { ok: false, refusal: CANT_VERIFY };
+    const e = res.data;
+    // Same office scoping as the other tools: the note's patient must be one this person can see.
+    const patient = e ? world.patients.find((p) => p.id === e.patient_id) : undefined;
+    if (!e || (e.patient_id && !patient)) return { ok: false, reason: "input", refusal: "G.O.A.T. couldn't find that encounter. Use an encounter id from goat_list_encounters." };
+    const soap = e.soap ?? {};
+    const sections: Record<string, string> = {};
+    for (const k of ["subjective", "objective", "assessment", "plan"]) sections[k] = noteSectionText(typeof soap[k] === "string" ? (soap[k] as string) : "");
+    for (const [k, v] of Object.entries(soap)) if (!(k in sections) && typeof v === "string") sections[k] = noteSectionText(v);
+    const signed = e.signed === true;
+    const name = displayName(patient?.full_name ?? e.patient_name);
+    return {
+      ok: true,
+      about: { id: e.patient_id, name },
+      data: {
+        encounter_id: e.id,
+        patient: name,
+        patient_id: e.patient_id,
+        date: usDate(toIso(e.encounter_date)) || e.encounter_date,
+        visit_type: e.appointment_type,
+        provider: e.provider,
+        signed,
+        status: signed ? "Signed" : "Unsigned",
+        sections,
+      },
+    };
+  },
+};
+
 export const CASE_TOOLS: ToolDef[] = [
   caseReadTool as unknown as ToolDef,
   listTodosTool as unknown as ToolDef,
@@ -519,6 +577,7 @@ export const CASE_TOOLS: ToolDef[] = [
   billingForPatientTool as unknown as ToolDef,
   billingTotalsTool as unknown as ToolDef,
   listEncountersTool as unknown as ToolDef,
+  readEncounterTool as unknown as ToolDef,
 ];
 
 export { inIntake };
