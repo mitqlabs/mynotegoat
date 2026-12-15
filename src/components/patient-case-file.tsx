@@ -767,10 +767,11 @@ function AskCalculator({ billed }: { billed: number }) {
   const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
   const disc = pct === null ? null : 100 - pct;
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @min-[28rem]:w-48">
+    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-[26rem] sm:max-w-full">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
       </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
       <div>
         <div className="flex items-center gap-2">
           <span className="shrink-0 font-medium text-[var(--text-muted)]">Offer</span>
@@ -800,7 +801,7 @@ function AskCalculator({ billed }: { billed: number }) {
           </div>
         </dl>
       </div>
-      <div className="mt-2 border-t border-[var(--line-soft)] pt-2">
+      <div className="mt-2 border-t border-[var(--line-soft)] pt-2 sm:mt-0 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
       <div className="mb-1.5 flex items-center justify-between">
         <span className="font-medium text-[var(--text-muted)]">Ask</span>
         <div className="flex overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
@@ -845,6 +846,7 @@ function AskCalculator({ billed }: { billed: number }) {
           </dd>
         </div>
       </dl>
+      </div>
       </div>
     </div>
   );
@@ -8205,7 +8207,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 @min-[28rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 @min-[46rem]:grid-cols-[minmax(0,1fr)_auto]">
                 <dl className="min-w-0 space-y-2 text-sm sm:text-base">
                   <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
