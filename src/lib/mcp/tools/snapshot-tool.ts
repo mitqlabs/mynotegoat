@@ -67,7 +67,7 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
   name: "goat_patient_snapshot",
   title: "Patient Snapshot",
   description:
-    "START HERE for any question about one patient (by patient id or name). In one call: patient basics, the case summary (status, attorney, date of injury, case number, key dates including discharge and R&B sent), the initial exam date (falls back to the first visit date, labeled as a fallback, when the Initial Exam box is blank), the encounter list (encounter id, date, type, provider, signed or not, diagnoses; no note text), chief_complaints, the last checked-out and next scheduled appointment, and billing_summary (balance owed etc.) only for people who can see billing. If the name matches several patients, it returns a short candidate list (id, name, DOB): ask which one. For one note's full text, call goat_read_encounter with its encounter id.",
+    "START HERE for any question about one patient (by patient id or name). In one call: patient basics, the case summary (status, attorney, date of injury, case number, key dates including discharge and R&B sent), the initial exam date (falls back to the first visit date, labeled as a fallback, when the Initial Exam box is blank), the encounter list (encounter id, date, type, provider, signed or not, diagnoses; no note text), chief_complaints (the Chief Complaints section under Objective in the initial visit's note, with date, visit type and signed flag; later notes' complaint sections go in later_complaints), the last checked-out and next scheduled appointment, and billing_summary (balance owed etc.) only for people who can see billing. If the name matches several patients, it returns a short candidate list (id, name, DOB): ask which one. For one note's full text, call goat_read_encounter with its encounter id.",
   kind: "read",
   area: "patients",
   input: snapshotInput,
@@ -93,7 +93,7 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
       caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] }),
       caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }),
       billingSummaryFor(caller, p),
-      chiefComplaintsFor(caller, p.id),
+      chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam),
     ]);
     const m = p.matrix ?? {};
     const hidden = caller.access.sectionHidden;

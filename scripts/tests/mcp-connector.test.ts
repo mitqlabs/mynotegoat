@@ -1376,12 +1376,19 @@ test("goat_case_read and goat_get_patient: chief_complaints from notes, unsigned
     const cc = d.chief_complaints;
     assert.equal(cc.available, true);
     assert.equal(cc.found, true);
-    assert.equal(cc.entries.length, 2);
-    assert.equal(cc.entries[0].signed, true);
-    assert.equal(cc.latest.encounter_id, "e2");
-    assert.equal(cc.latest.from_unsigned_note, true);
-    assert.equal(cc.latest.note_status, "From the unsigned 12/01/2026 note");
-    assert.deepEqual(cc.latest.complaints, ["neck", "low back"]);
+    // p1's Initial Exam date (10/05/2026) has no note, so the initial visit is the earliest note, e1.
+    assert.equal(cc.encounter_id, "e1");
+    assert.equal(cc.from, "initial visit");
+    assert.equal(cc.date, "11/20/2026");
+    assert.equal(cc.visit_type, "Office Visit");
+    assert.equal(cc.signed, true);
+    assert.deepEqual(cc.complaints, ["neck", "upper back", "low back", "right knee", "left shoulder"]);
+    assert.equal(cc.entries, undefined);
+    assert.equal(cc.latest, undefined);
+    assert.equal(cc.later_complaints.entries.length, 1);
+    assert.equal(cc.later_complaints.entries[0].encounter_id, "e2");
+    assert.equal(cc.later_complaints.entries[0].from_unsigned_note, true);
+    assert.deepEqual(cc.later_complaints.entries[0].complaints, ["neck", "low back"]);
     assert.doesNotMatch(JSON.stringify(cc), /Feeling better|Continue care|Abrasions/);
   }
   const none = (await ok(caseReadTool, await callerFor("tok-owner"), { patient: "p6" })).data.chief_complaints;

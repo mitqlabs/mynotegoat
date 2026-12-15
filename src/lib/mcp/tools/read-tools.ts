@@ -212,7 +212,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
   name: "goat_get_patient",
   title: "Patient Details",
   description:
-    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (only the Chief Complaints section from the patient's notes, marked signed or unsigned with its date; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
+    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (the Chief Complaints section under Objective in the INITIAL visit's note, with its date, visit type and signed flag; complaint sections from later notes, if any, are listed separately as later_complaints; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
   kind: "read",
   area: "patients",
   input: getPatientInput,
@@ -232,7 +232,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
     const [apptRes, billing, complaints, fallbackEnc] = await Promise.all([
       canSchedule || initialBlank ? caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
       billingSummaryFor(caller, p),
-      chiefComplaintsFor(caller, p.id),
+      chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam),
       initialBlank ? caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
     ]);
     let visits: AppointmentRowLite[] = [];
