@@ -1,3 +1,4 @@
+import type { EncounterNoteTextRow } from "@/lib/mcp/reader";
 import type { McpCaller } from "@/lib/mcp/session";
 /**
  * G.O.A.T.+ chief complaints: pulls ONLY the "Chief Complaints" section out of
@@ -130,7 +131,32 @@ function sectionHtml(soap: Record<string, unknown> | null, key: string): string 
  * Reads only this patient's notes, and only for people who can open notes.
  * Returns the Chief Complaints section only, never the rest of the note.
  */
-export async function chiefComplaintsFor(caller: McpCaller, patientId: string): Promise<Record<string, unknown>> {
+const INITIAL_TYPE = /new\s*patient|initial/i;
+
+/**
+ * The initial visit's note: the encounter on the Initial Exam date when that
+ * is set (a new-patient / initial type first if several share the date),
+ * else the earliest new-patient / initial encounter, else the earliest encounter.
+ */
+export function pickInitialVisit<T extends { encounter_date: string; appointment_type: string }>(rows: { r: T; iso: string }[], initialExam: string | undefined): { r: T; iso: string } | null {
+  if (!rows.length) return null;
+  const sorted = [...rows].sort((a, b) => a.iso.localeCompare(b.iso));
+  const want = isoOf(initialExam ?? "");
+  if (want) {
+    const sameDay = sorted.filter((x) => x.iso === want);
+    if (sameDay.length) return sameDay.find((x) => INITIAL_TYPE.test(x.r.appointment_type ?? "")) ?? sameDay[0];
+  }
+  return sorted.find((x) => INITIAL_TYPE.test(x.r.appointment_type ?? "")) ?? sorted[0];
+}
+
+/**
+ * chief_complaints for goat_patient_snapshot, goat_case_read and goat_get_patient.
+ * The main result is the INITIAL visit's Chief Complaints section, from the
+ * Objective part of that note. Later notes' complaint sections go in
+ * later_complaints. Reads only this patient's notes, and only for people who
+ * can open notes. Never returns the rest of the note.
+ */
+export async function chiefComplaintsFor(caller: McpCaller, patientId: string, initialExam?: string): Promise<Record<string, unknown>> {
   if (!canOpenNotes(caller)) {
     return { available: false, why: "Your NoteGoat role can't open encounter notes, so G.O.A.T. can't read chief complaints for you." };
   }
@@ -140,41 +166,48 @@ export async function chiefComplaintsFor(caller: McpCaller, patientId: string): 
     .filter((r) => r.patient_id === patientId)
     .map((r) => ({ r, iso: isoOf(r.encounter_date) }))
     .sort((a, b) => a.iso.localeCompare(b.iso));
-  const entries: Record<string, unknown>[] = [];
-  for (const { r, iso } of rows) {
-    let hit = null;
-    let from = "";
-    const keys = [...SECTION_ORDER, ...Object.keys(r.soap ?? {}).filter((k) => !SECTION_ORDER.includes(k))];
-    for (const k of keys) {
-      hit = extractChiefComplaints(sectionHtml(r.soap, k));
-      if (hit) {
-        from = k;
-        break;
-      }
-    }
-    if (!hit) continue;
+  const initial = pickInitialVisit(rows, initialExam);
+  const describe = (r: EncounterNoteTextRow, iso: string, hit: { complaints: string[]; text: string }) => {
     const signed = r.signed === true;
     const date = usOf(iso, r.encounter_date);
-    entries.push({
+    return {
       encounter_id: r.id,
       date,
       visit_type: r.appointment_type,
       provider: r.provider,
       signed,
       from_unsigned_note: !signed,
-      note_status: signed ? `From the signed ${date} note` : `From the unsigned ${date} note`,
-      section: from,
+      note_status: signed ? "From the signed " + date + " note" : "From the unsigned " + date + " note",
       complaints: hit.complaints,
       text: hit.text,
-    });
+    };
+  };
+  let main: Record<string, unknown> | null = null;
+  let initialInfo: Record<string, unknown> | null = null;
+  if (initial) {
+    const { r, iso } = initial;
+    const date = usOf(iso, r.encounter_date);
+    initialInfo = { encounter_id: r.id, date, visit_type: r.appointment_type, signed: r.signed === true };
+    const hit = extractChiefComplaints(sectionHtml(r.soap, "objective"));
+    if (hit) main = { found: true, from: "initial visit", ...describe(r, iso, hit), section: "objective" };
   }
-  const latest = entries.at(-1) ?? null;
+  const later: Record<string, unknown>[] = [];
+  for (const { r, iso } of rows) {
+    if (initial && r.id === initial.r.id) continue;
+    const hit = extractChiefComplaints(sectionHtml(r.soap, "objective"));
+    if (!hit) continue;
+    const d = describe(r, iso, hit);
+    later.push({ encounter_id: d.encounter_id, date: d.date, visit_type: d.visit_type, signed: d.signed, from_unsigned_note: d.from_unsigned_note, complaints: d.complaints });
+  }
   return {
     available: true,
-    found: entries.length > 0,
-    ...(entries.length ? {} : { why: "No Chief Complaints section was found in this patient's notes." }),
-    latest,
-    entries,
+    found: Boolean(main),
+    source: "The Chief Complaints section of the initial visit's note (Objective).",
+    ...(main ?? {
+      from: "initial visit",
+      ...(initialInfo ? { initial_visit: initialInfo } : {}),
+      why: initial ? "The initial visit's note has no Chief Complaints section." : "This patient has no encounter notes.",
+    }),
+    ...(later.length ? { later_complaints: { label: "Chief Complaints sections in later notes (not the initial visit)", entries: later } } : {}),
   };
 }
-
