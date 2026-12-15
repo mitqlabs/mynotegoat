@@ -90,6 +90,13 @@ export function referralGate(caller: McpCaller): Gate {
       message: `Your NoteGoat role (${roleLabel(caller.access.roleTier)}) can't edit cases in NoteGoat, so G.O.A.T.+ can't add an MRI referral either. Nothing was saved.`,
     };
   }
+  // The PDF goes into the patient's file, so this also needs what the chart's Patient Files panel needs.
+  if (caller.access.access("myFiles") !== "edit" || caller.access.sectionHidden("patientFiles")) {
+    return {
+      reason: "role",
+      message: `Your NoteGoat role (${roleLabel(caller.access.roleTier)}) can't add files to a patient's file in NoteGoat, so G.O.A.T.+ can't save the referral PDF either. Nothing was saved.`,
+    };
+  }
   return null;
 }
 

@@ -211,6 +211,10 @@ test("off by default: env flag, office switch (owner, default Off), role, Demo-o
   assert.equal(r.ok, false);
   const viewOnly = { ...on, access: { ...on.access, access: () => "view" as const } };
   assert.equal(referralGate(viewOnly)?.reason, "role");
+  const noFiles = { ...on, access: { ...on.access, access: (f: string) => (f === "myFiles" ? ("view" as const) : on.access.access(f as never)) } };
+  assert.match(referralGate(noFiles as McpCaller)!.message, /can't add files/);
+  const panelHidden = { ...on, access: { ...on.access, sectionHidden: (k: string) => k === "patientFiles" } };
+  assert.equal(referralGate(panelHidden)?.reason, "role");
   assert.equal(referralGate({ ...on, demo: false, demoOnly: true })?.reason, "demo");
   assert.deepEqual(w.log, []);
 });

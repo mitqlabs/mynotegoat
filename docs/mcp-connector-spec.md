@@ -516,6 +516,16 @@ The patient and case workflows call the existing helpers. They do not reimplemen
 
 ### MRI referral
 
+**As built in the first version (this section's plan below still describes the full goal):**
+
+- Behind its own server flag, `MCP_CONNECTOR_REFERRAL_WRITES_ENABLED` (plus `MCP_CONFIRM_SECRET`), default off, and a per-office owner switch **G.O.A.T.+ Can Save Changes** (`allowWrites` in `casemate.mcp-connector.v1`), default off for every office including the Demo Office. While `MCP_CONNECTOR_DEMO_ONLY` is on, only the Demo Office can save. The Phase 2 flag does not turn this on, and this flag does not turn Phase 2 on.
+- Needs edit access to Patients and My Files, and the Patient Files panel visible.
+- **Imaging Center** must match a saved Imaging Center contact by its full name (case and spacing ignored). Anything else returns `needs_confirmation` with the office's imaging centers. G.O.A.T.+ never guesses and never adds a contact.
+- **Regions** come in as a list (`{ region, side }`); the AI turns "CL left shoulder" into Cervical, Lumbar, Shoulder (L).
+- The PDF is the chart's Imaging Request document (same template, same tokens, same printable HTML), printed by headless Chromium on the server and saved into the patient's folder in My Files. Confirm returns a 15-minute signed download link and the attorney's and imaging center's emails. NoteGoat sends nothing.
+- If the office has the MRI Sent Auto-Note on, confirm adds the same Auto-Note the chart adds.
+- Every preview and save is in the Activity Log as "G.O.A.T.+: Previewed MRI Referral" / "G.O.A.T.+: Added MRI Referral".
+
 People will say "send MRI for Zhora to Insight cervical lumbar" or "send MRI for Zhora to Insight CL R shoulder." This follows the MRI panel on the chart, in the same order, through the same save and the same Generate PDF path. The word **send** is the chart button **Add MRI / CT Sent**. It does not email, fax, or call a delivery API. Phone, fax, and email from the imaging center may be printed on the PDF because the template already prints them. They are not used to transmit anything.
 
 This needs edit access to patients and to My Files, and the Patient Files panel must be visible. Without both, prepare refuses and confirm writes nothing. A referral row without its PDF, or a PDF without the row, is not allowed.
@@ -664,6 +674,8 @@ Two switches, both default off:
 2. The per-office owner switch. Off means a signed-in user of that office gets 404 even if the server flag is on.
 
 Phase 2 has its own server flag, `MCP_CONNECTOR_WRITES_ENABLED`, also default off, plus the office switch already being on. Writes cannot turn on while reads are off.
+
+The MRI referral save has its own server flag, `MCP_CONNECTOR_REFERRAL_WRITES_ENABLED`, default off, plus the owner switch **G.O.A.T.+ Can Save Changes**, default off.
 
 Rollout:
 
