@@ -16,6 +16,7 @@ import type { EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, dollars, encounterChargeTotal, normalizeBilling, normalizeCaseNotes, normalizeOverrides, patientMoney, round2, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { canOpenNotes, chiefComplaintsFor, noteSectionText } from "@/lib/mcp/chief-complaints";
+import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { LIST_CAP, locationArg, patientSummary, pickPatient } from "@/lib/mcp/tools/read-tools";
 import {
   MONEY_HIDDEN,
@@ -55,7 +56,7 @@ function flagWords(f: { patientRefused: boolean; completedPriorCare: boolean; no
 
 // ---------------------------------------------------------------------------
 
-const caseInput = z.object({ patient: patientArg });
+const caseInput = z.object({ ...patientLookupShape });
 
 export const caseReadTool: ToolDef<typeof caseInput> = {
   name: "goat_case_read",
@@ -68,7 +69,9 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
   async run(caller, args) {
     const world = await loadCaseWorld(caller, { appointments: true });
     if (!world) return { ok: false, refusal: CANT_VERIFY };
-    const pick = pickPatient(caller, world.patients, args.patient);
+    const who = patientArgOf(args);
+    if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+    const pick = pickPatient(caller, world.patients, who);
     if (!("patient" in pick)) return pick;
     const p = pick.patient;
     const hidden = caller.access.sectionHidden;

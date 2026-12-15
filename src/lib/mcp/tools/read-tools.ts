@@ -9,6 +9,7 @@ import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { searchDigits } from "@/lib/search-match";
 import { isInNewPatientIntake } from "@/lib/patient-list-intake";
 import { chiefComplaintsFor } from "@/lib/mcp/chief-complaints";
+import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { initialExamWithFallback } from "@/lib/mcp/tools/snapshot-tool";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { locationLabel } from "@/lib/office-settings";
@@ -205,9 +206,7 @@ export const searchPatientsTool: ToolDef<typeof searchInput> = {
   },
 };
 
-const getPatientInput = z.object({
-  patient: z.string().min(1).max(120).describe("Patient id (from goat_search_patients) or a name."),
-});
+const getPatientInput = z.object({ ...patientLookupShape });
 
 export const getPatientTool: ToolDef<typeof getPatientInput> = {
   name: "goat_get_patient",
@@ -220,7 +219,9 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
   async run(caller, args, now) {
     const patients = await loadPatients(caller);
     if (!patients) return { ok: false, refusal: CANT_VERIFY };
-    const pick = pickPatient(caller, patients, args.patient);
+    const who = patientArgOf(args);
+    if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+    const pick = pickPatient(caller, patients, who);
     if (!("patient" in pick)) return pick;
     const p = pick.patient;
     const today = isoDateInZone(now, caller.timezone);

@@ -3,6 +3,7 @@
  * needs, in ONE call. Read-only. The lookups run in parallel.
  */
 import { z } from "zod";
+import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { AppointmentRowLite, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { loadPatients } from "@/lib/mcp/data";
@@ -60,9 +61,7 @@ function diagnosisList(e: EncounterRowLite) {
     .filter((d) => d.code || d.description);
 }
 
-const snapshotInput = z.object({
-  patient: z.string().min(1).max(120).describe("Patient id, or the patient's name. A name that matches several patients returns a short candidate list (id, name, DOB)."),
-});
+const snapshotInput = z.object({ ...patientLookupShape });
 
 export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
   name: "goat_patient_snapshot",
@@ -75,7 +74,9 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
   async run(caller, args, now) {
     const patients = await loadPatients(caller);
     if (!patients) return { ok: false, refusal: CANT_VERIFY };
-    const pick = pickPatient(caller, patients, args.patient);
+    const who = patientArgOf(args);
+    if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+    const pick = pickPatient(caller, patients, who);
     if (!("patient" in pick)) {
       const d = pick.ok ? (pick.data as { needs_choice?: boolean; question?: string; matches?: Record<string, unknown>[] }) : null;
       if (d?.needs_choice) {
