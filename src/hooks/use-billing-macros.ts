@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { onLocalChange } from "@/lib/local-sync";
 import { logActivity } from "@/lib/activity-log";
 import {
   GENERAL_DIAGNOSIS_FOLDER_ID,
@@ -42,6 +43,11 @@ export function useBillingMacros() {
     loadBillingMacroLibrary(),
   );
 
+  useEffect(
+    () => onLocalChange("casemate.billing-macros.v1", () => setBillingMacros(loadBillingMacroLibrary())),
+    [],
+  );
+
   const updateLibrary = useCallback((updater: (current: BillingMacroLibraryConfig) => BillingMacroLibraryConfig) => {
     setBillingMacros((current) => {
       const base = typeof window === "undefined" ? current : loadBillingMacroLibrary();
@@ -52,7 +58,7 @@ export function useBillingMacros() {
   }, []);
 
   const addTreatment = useCallback(
-    (draft: Omit<TreatmentMacro, "id" | "active">) => {
+    (draft: Omit<TreatmentMacro, "id" | "active" | "unitPrice"> & { unitPrice?: number }) => {
       const name = draft.name.trim();
       const procedureCode = draft.procedureCode.trim().toUpperCase();
       if (!name || !procedureCode) {
@@ -68,16 +74,19 @@ export function useBillingMacros() {
         return false;
       }
 
-      updateLibrary((base) => ({
+      // The id is made once, outside the updater, so a repeated updater call
+      // (React dev mode runs updaters twice) can't add the treatment twice.
+      const newId = createId("tx");
+      updateLibrary((base) => base.treatments.some((entry) => entry.id === newId) ? base : ({
         ...base,
         treatments: [
           ...base.treatments,
           {
-            id: createId("tx"),
+            id: newId,
             name,
             procedureCode,
             modifier: (draft.modifier ?? "").trim().toUpperCase(),
-            unitPrice: Math.max(0, draft.unitPrice),
+            unitPrice: Math.max(0, draft.unitPrice ?? 0),
             defaultUnits: Math.max(1, Math.round(draft.defaultUnits)),
             active: true,
           },

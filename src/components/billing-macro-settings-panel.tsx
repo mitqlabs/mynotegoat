@@ -7,11 +7,8 @@ import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { appConfirm } from "@/components/app-dialog";
 
 import { PriceSchedulesSection } from "@/components/price-schedules-section";
-import { treatmentColLabel, treatmentField, treatmentTableGrid, treatmentTableRow } from "@/components/treatment-table-grid";
-import { usePriceSchedules } from "@/hooks/use-price-schedules";
-import { priceListLabels } from "@/lib/price-schedules";
-
-type TreatmentSortKey = "name" | "procedureCode" | "unitPrice";
+import { treatmentColLabel, treatmentField, treatmentMacroTableGrid, treatmentTableRow } from "@/components/treatment-table-grid";
+type TreatmentSortKey = "name" | "procedureCode";
 type SortDir = "asc" | "desc";
 
 export function BillingMacroSettingsPanel() {
@@ -23,13 +20,11 @@ export function BillingMacroSettingsPanel() {
     removeTreatment,
     resetToDefaults,
   } = macros;
-  const { priceSchedules } = usePriceSchedules();
 
   const [treatmentDraft, setTreatmentDraft] = useState({
     name: "",
     procedureCode: "",
     modifier: "",
-    unitPrice: 0,
     defaultUnits: 1,
   });
   const [treatmentSortKey, setTreatmentSortKey] = useState<TreatmentSortKey | null>(null);
@@ -49,12 +44,7 @@ export function BillingMacroSettingsPanel() {
   const sortedTreatments = useMemo(() => {
     if (!treatmentSortKey) return billingMacros.treatments;
     return [...billingMacros.treatments].sort((a, b) => {
-      let cmp = 0;
-      if (treatmentSortKey === "unitPrice") {
-        cmp = a.unitPrice - b.unitPrice;
-      } else {
-        cmp = a[treatmentSortKey].localeCompare(b[treatmentSortKey]);
-      }
+      const cmp = a[treatmentSortKey].localeCompare(b[treatmentSortKey]);
       return treatmentSortDir === "desc" ? -cmp : cmp;
     });
   }, [billingMacros.treatments, treatmentSortKey, treatmentSortDir]);
@@ -73,7 +63,6 @@ export function BillingMacroSettingsPanel() {
       name: "",
       procedureCode: "",
       modifier: "",
-      unitPrice: 0,
       defaultUnits: 1,
     });
   };
@@ -101,26 +90,21 @@ export function BillingMacroSettingsPanel() {
           <div>
             <h4 className="text-lg font-semibold">Treatment Macros</h4>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              These define CPT/procedure code, price per unit, and default units used when adding ledger charges.
+              These define the CPT/procedure code, modifier, and default units used when adding ledger charges. Prices are set in Price Schedules below.
             </p>
           </div>
           <span className="ml-3 shrink-0 text-xl">{treatmentOpen ? "▾" : "▸"}</span>
         </button>
         {treatmentOpen && <div className="border-t border-[var(--line-soft)] p-4">
-        {priceSchedules.schedules.length > 0 && (
-          <p className="tone-info mb-3 rounded-lg border px-3 py-2 text-xs" data-testid="treatment-macros-base-note">
-            Prices here are the {priceListLabels(priceSchedules)[0].label} list. Newer prices are in Price Schedules below.
-          </p>
-        )}
         <p className="text-xs text-[var(--text-muted)]">
           Default Units are auto-filled when you add this treatment to Billing. Most services are set to 1.
         </p>
 
         {/* One shared column grid for the add row, the header and every row,
             so labels and boxes line up. Scrolls sideways on narrow widths. */}
-        <div className="mt-3 overflow-x-auto">
-          <div className={treatmentTableGrid}>
-            <p className="col-span-7 text-sm font-semibold text-[var(--text-main)]">
+        <div className="mt-3 overflow-x-auto" data-testid="treatment-macros-table">
+          <div className={treatmentMacroTableGrid}>
+            <p className="col-span-full text-sm font-semibold text-[var(--text-main)]">
               Add New Treatment Macro
             </p>
             <div className={`${treatmentTableRow} items-end pb-3`}>
@@ -160,21 +144,6 @@ export function BillingMacroSettingsPanel() {
                 />
               </label>
               <label className="grid min-w-0 gap-1">
-                <span className={treatmentColLabel}>Price ($)</span>
-                <NumberInput
-                  aria-label="Price ($)"
-                  className={`${treatmentField} px-2 py-2`}
-                  min={0}
-                  onChange={(n) =>
-                    setTreatmentDraft((current) => ({ ...current, unitPrice: n }))
-                  }
-                  placeholder="$"
-                  step="0.01"
-                  fallback={0}
-                  value={treatmentDraft.unitPrice}
-                />
-              </label>
-              <label className="grid min-w-0 gap-1">
                 <span className={treatmentColLabel}>Units</span>
                 <NumberInput
                   aria-label="Default Units"
@@ -208,9 +177,6 @@ export function BillingMacroSettingsPanel() {
                 CPT Code {treatmentSortKey === "procedureCode" ? (treatmentSortDir === "asc" ? "▲" : "▼") : ""}
               </button>
               <span className="text-center">Mod</span>
-              <button type="button" className="text-left hover:text-[var(--brand-primary)]" onClick={() => toggleTreatmentSort("unitPrice")}>
-                Price ($) {treatmentSortKey === "unitPrice" ? (treatmentSortDir === "asc" ? "▲" : "▼") : ""}
-              </button>
               <span className="text-center">Units</span>
               <span>Status</span>
               <span>Action</span>
@@ -238,15 +204,6 @@ export function BillingMacroSettingsPanel() {
                   maxLength={2}
                   onChange={(event) => updateTreatment(entry.id, { modifier: event.target.value })}
                   value={entry.modifier ?? ""}
-                />
-                <NumberInput
-                  aria-label="Price ($)"
-                  className={`${treatmentField} px-2 py-1`}
-                  min={0}
-                  onChange={(n) => updateTreatment(entry.id, { unitPrice: n })}
-                  step="0.01"
-                  fallback={0}
-                  value={entry.unitPrice}
                 />
                 <NumberInput
                   aria-label="Default Units"

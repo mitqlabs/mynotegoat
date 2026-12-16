@@ -4632,6 +4632,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                       {priceSchedules.schedules.length > 0 && (
                         <PriceListChip
                           label={priceListLabelFor(selectedEncounter.encounterDate, priceSchedules)}
+                          compact
                           suffix="Prices"
                           testId="visit-price-list"
                         />
