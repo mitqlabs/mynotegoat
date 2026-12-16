@@ -438,7 +438,7 @@ function AppointmentsOverview({
   /** Close a Checked Out visit's open note (note only). */
   onCloseNote?: (encounterId: string, dateLabel: string) => Promise<void>;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
 
   // Use local date, not UTC — toISOString() returns UTC which shifts
   // the date forward in US timezones during evening hours.
