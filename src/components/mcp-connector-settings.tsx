@@ -8,7 +8,7 @@
  * while the connector is off. Saves only the existing office setting row; the
  * app list lives in Supabase Auth (each person's own grants).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ToggleSwitch } from "@/components/toggle-switch";
 import { appConfirm } from "@/components/app-dialog";
@@ -32,7 +32,7 @@ type Apps = { state: "loading" } | { state: "ready"; apps: ConnectedApp[] } | { 
 
 const rowClass = "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2.5";
 
-export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?: string }) {
+export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH, renderSection }: { probe?: string; renderSection?: (args: { children: ReactNode; visible: boolean }) => ReactNode }) {
   const { roleTier } = useWorkspaceAccess();
   const owner = canChangeConnector(roleTier);
   const [available, setAvailable] = useState<boolean | null>(null);
@@ -104,10 +104,11 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
     await loadApps();
   };
 
-  if (!visible) return null;
+  if (!visible) return renderSection ? <>{renderSection({ children: null, visible: false })}</> : null;
 
-  return (
+  const view = (
     <McpConnectorSettingsView
+      embedded={Boolean(renderSection)}
       address={address}
       apps={apps}
       copied={copied}
@@ -125,6 +126,7 @@ export function McpConnectorSettings({ probe = CONNECTOR_PROBE_PATH }: { probe?:
       saving={saving}
     />
   );
+  return renderSection ? <>{renderSection({ children: view, visible: true })}</> : view;
 }
 
 export type ConnectorAppsState = Apps;
@@ -132,6 +134,7 @@ export type ConnectorAppsState = Apps;
 /** The screen itself (no data calls), so it can be tested and previewed with demo data. */
 export function McpConnectorSettingsView({
   address,
+  embedded = false,
   apps,
   copied,
   office,
@@ -143,6 +146,8 @@ export function McpConnectorSettingsView({
   saving,
 }: {
   address: string;
+  /** Inside a Settings G.O.A.T. collapsible group: no own card or title (the group header is the title). */
+  embedded?: boolean;
   apps: Apps;
   copied: boolean;
   office: OfficeConnectorSwitch | null;
@@ -154,8 +159,8 @@ export function McpConnectorSettingsView({
   saving: boolean;
 }) {
   return (
-    <section className="panel-card space-y-3 p-4" data-mcp-connector-settings id="goat-connector">
-      <h2 className="text-xl font-semibold">G.O.A.T.+</h2>
+    <section className={embedded ? "space-y-3" : "panel-card space-y-3 p-4"} data-mcp-connector-settings id="goat-connector">
+      {embedded ? null : <h2 className="text-xl font-semibold">G.O.A.T.+</h2>}
       {office ? (
         <>
           <div className={rowClass}>
