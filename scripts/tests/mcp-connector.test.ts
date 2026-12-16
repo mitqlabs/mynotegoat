@@ -808,12 +808,13 @@ function ENCOUNTER_COLUMNS_SAFE() {
 }
 
 // ---- Registry and MCP handshake -------------------------------------------
-test("with the writes switch off, only the 18 read tools are registered", () => {
+test("with the writes switch off, only the 20 read tools are registered", () => {
   const tools = registeredTools({ writesEnabled: false });
   assert.deepEqual(tools.map((t) => t.name), [
     "goat_patient_snapshot", "goat_whoami", "goat_search_patients", "goat_get_patient", "goat_schedule_day", "goat_visits",
     "goat_case_read", "goat_list_todos", "goat_list_cases", "goat_billing_for_patient", "goat_billing_totals", "goat_list_encounters", "goat_read_encounter",
     "goat_daily_briefing", "goat_attention_today", "goat_list_key_dates", "goat_list_contacts", "goat_list_files",
+    "goat_case_flow", "goat_mri_due",
   ]);
   assert.ok(tools.every((t) => t.kind === "read"));
 });
@@ -838,7 +839,7 @@ test("real MCP handshake: initialize, tools/list, tools/call", async () => {
   assert.equal(init.body.result.serverInfo.name, "mynotegoat");
   const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
   const names = list.body.result.tools.map((t: { name: string }) => t.name);
-  assert.equal(names.length, 18);
+  assert.equal(names.length, 20);
   assert.ok(list.body.result.tools.every((t: { annotations?: { readOnlyHint?: boolean } }) => t.annotations?.readOnlyHint === true));
   const call = await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "goat_schedule_day", arguments: { date: "today" } } });
   const payload = JSON.parse(call.body.result.content[0].text);
@@ -868,7 +869,7 @@ test("registry: four write tools, only with the writes switch; they are not read
   assert.ok(WRITE_TOOLS.every((t) => t.kind !== "read"));
   assert.ok(registeredTools({ writesEnabled: false }).every((t) => t.kind === "read"));
   const tools = registeredTools({ writesEnabled: true });
-  assert.equal(tools.length, 22);
+  assert.equal(tools.length, 24);
   assert.deepEqual(tools.filter((t) => t.kind !== "read").map((t) => `${t.name}:${t.kind}`), [
     "goat_prepare_new_patient:prepare", "goat_confirm_new_patient:confirm", "goat_prepare_booking:prepare", "goat_confirm_booking:confirm",
   ]);
@@ -881,7 +882,7 @@ test("registry: four write tools, only with the writes switch; they are not read
   };
   await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
   const list = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }[];
-  assert.equal(list.length, 22);
+  assert.equal(list.length, 24);
   for (const t of list) {
     const write = /prepare|confirm/.test(t.name);
     assert.equal(t.annotations.readOnlyHint, !write, t.name);
@@ -901,7 +902,7 @@ test("a role that can't edit never sees the write tools, and the server refuses 
   };
   await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
   const names = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools.map((t: { name: string }) => t.name) as string[];
-  assert.equal(names.length, 18);
+  assert.equal(names.length, 20);
   assert.ok(!names.some((n) => /prepare|confirm/.test(n)));
   for (const [tool, args] of [[prepPatient, NEW_PATIENT], [confPatient, { confirm_token: "x".repeat(40) }], [prepBooking, { patient: "Rosa Quill", date: "12/09/2026" }], [confBooking, { confirm_token: "x".repeat(40) }]] as const) {
     const r = await run(tool, staff, args);

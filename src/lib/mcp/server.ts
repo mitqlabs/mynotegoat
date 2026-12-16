@@ -12,6 +12,7 @@ import { READ_TOOLS } from "@/lib/mcp/tools/read-tools";
 import { patientSnapshotTool } from "@/lib/mcp/tools/snapshot-tool";
 import { CASE_TOOLS } from "@/lib/mcp/tools/case-tools";
 import { OFFICE_TOOLS } from "@/lib/mcp/tools/office-tools";
+import { caseFlowTool, mriDueTool } from "@/lib/mcp/tools/case-flow-tool";
 import { WRITE_TOOLS } from "@/lib/mcp/tools/write-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
@@ -43,7 +44,7 @@ export const GOAT_PERSONA =
   "Say visit statuses in ordinary words: checked in, checked out, canceled, a no-show, rescheduled, scheduled (on a past date: never checked in).";
 
 export function registeredTools(opts: { writesEnabled: boolean }): ToolDef[] {
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, ...(opts.writesEnabled ? WRITE_TOOLS : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : [])];
   for (const t of tools) {
     if (t.kind !== "read" && !opts.writesEnabled) throw new Error(`Write tool ${t.name} needs MCP_CONNECTOR_WRITES_ENABLED.`);
   }
