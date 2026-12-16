@@ -22,19 +22,21 @@ assert.equal(patientFilesDropHint({ caseCount: 3 }), "Drop files, then pick whic
 assert.equal(patientFilesDropHint({ caseCount: 3, dragging: true }), "Drop files here to upload");
 assert.equal(patientFilesDropHint({ caseCount: 1, onlyLabel: "Cash", dragging: false }).includes("latest"), false);
 
-const files = readFileSync("src/components/patient-folder-files.tsx", "utf8");
-assert.ok(files.includes("planPatientPageUpload") && files.includes("UploadCasePicker"));
-assert.ok(files.includes('data-testid="patient-upload-case-picker"'));
+const picker = readFileSync("src/components/patient-case-picker.tsx", "utf8");
+// The case picker now lives in the shared patient-case-picker.tsx (also used by Copy To).
+const files = readFileSync("src/components/patient-case-picker.tsx", "utf8") + "\n" + readFileSync("src/components/patient-folder-files.tsx", "utf8");
+assert.ok(files.includes("planPatientPageUpload") && files.includes("PatientCasePicker"));
+assert.ok(files.includes("data-testid={`${testIdPrefix}-picker`}") && files.includes('testIdPrefix = "patient-upload-case"'));
 assert.ok(files.includes("Upload to which case?"));
-assert.ok(files.includes("TypeBadge") && files.includes("row.date") && files.includes("row.firm"));
+assert.ok(files.includes("CaseTypeBadge") && files.includes("row.date") && files.includes("row.firm"));
 assert.ok(files.includes("uploadFileToStorage(folderId, file)") && files.includes("addFileRecord"));
 assert.ok(files.includes('uploadFileToStorage(folderId, file)'), "same storage helper as the case page");
 assert.ok(files.includes("ensureFolder(caseId)"), "uploads still go through that case's system folder");
 assert.equal(files.includes("latest record"), false, "no longer promises the latest record");
 assert.equal(files.includes("const uploadCaseId = filter === \"all\" ? latestCaseId"), false, "All no longer silently uploads to the latest case");
 assert.ok(files.includes("panel-card") && files.includes("bg-[var(--bg-panel)]"));
-assert.equal(/UploadCasePicker[\s\S]*bg-white/.test(files), false, "picker is not a light box");
-assert.equal(/UploadCasePicker[\s\S]*bg-blue-50/.test(files), false, "picker is not a cream or blue panel");
+assert.equal(/PatientCasePicker[\s\S]*bg-white/.test(picker), false, "picker is not a light box");
+assert.equal(/PatientCasePicker[\s\S]*bg-blue-50/.test(picker), false, "picker is not a cream or blue panel");
 assert.ok(files.includes("onCancel={cancelPending}"), "Cancel closes the picker without uploading");
 assert.ok(files.includes("begin({ kind: \"files\", files })"), "a drop uses the same ask-or-direct path");
 assert.ok(files.includes('begin({ kind: "scan" })'), "Scan asks first when there are several cases");

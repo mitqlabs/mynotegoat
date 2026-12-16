@@ -88,6 +88,41 @@ export async function uploadFileToStorage(
 }
 
 // ---------------------------------------------------------------------------
+// Copy a stored file to a new path (Copy To). The copy is its own object, so
+// deleting either file never removes the other.
+// ---------------------------------------------------------------------------
+
+export async function copyFileInStorage(
+  fromPath: string,
+  folderId: string,
+  name: string,
+): Promise<{ storagePath: string; error: string | null }> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return { storagePath: "", error: "Supabase not configured" };
+  const userId = await getAuthUserId();
+  if (!userId) return { storagePath: "", error: "Not authenticated" };
+
+  const timestamp = Date.now();
+  const safeName = name.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const storagePath = `${userId}/${folderId}/${timestamp}-${safeName}`;
+
+  const { error } = await supabase.storage.from(BUCKET_NAME).copy(fromPath, storagePath);
+  if (error) return { storagePath: "", error: error.message };
+
+  // G.O.A.T.'s saved text for the original, copied to the new file's own sidecar (best effort).
+  const fromSide = goatSidecarPath(fromPath);
+  const toSide = goatSidecarPath(storagePath);
+  if (fromSide && toSide) {
+    try {
+      await supabase.storage.from(BUCKET_NAME).copy(fromSide, toSide);
+    } catch {
+      // The copy is still fine; G.O.A.T. can read it again later.
+    }
+  }
+  return { storagePath, error: null };
+}
+
+// ---------------------------------------------------------------------------
 // Get a signed URL for preview/download (1 hour expiry)
 // ---------------------------------------------------------------------------
 
