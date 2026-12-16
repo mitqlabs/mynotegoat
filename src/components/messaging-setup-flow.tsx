@@ -64,7 +64,7 @@ export function MessagingSetupEntry({
   /** Used when this page cannot open the steps itself. */
   href?: string;
 }) {
-  const label = complete ? "Redo setup" : "Set up automatic Reminders and Messaging";
+  const label = complete ? "Redo Setup" : "Set up automatic Reminders and Messaging";
   const className = complete
     ? "text-base font-semibold text-[var(--brand-primary)] underline"
     : primary;

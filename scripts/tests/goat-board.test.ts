@@ -114,8 +114,8 @@ const registry = readFileSync(new URL("../../src/lib/cloud-key-registry.ts", imp
 assert.match(registry, /"casemate\.goat-board-layout\.v1": "user"/);
 assert.match(registry, /"casemate\.goat-page-office-default\.v1": "workspace"/);
 const settingsPage = readFileSync(new URL("../../src/app/(portal)/settings/page.tsx", import.meta.url), "utf8");
-assert.match(settingsPage, /href="\/settings\/goat"/);
-const goatSettings = readFileSync(new URL("../../src/app/(portal)/settings/goat/page.tsx", import.meta.url), "utf8");
+assert.match(settingsPage, /<GoatSettingsSections \/>/);
+const goatSettings = readFileSync(new URL("../../src/components/goat-settings-sections.tsx", import.meta.url), "utf8");
 assert.match(goatSettings, /G\.O\.A\.T\. Page/);
 assert.match(goatSettings, /G\.O\.A\.T\. Mail/);
 

@@ -478,7 +478,7 @@ function MailHeader({
             Disconnect
           </button>
         ) : null}
-        <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--brand-primary)] underline" href="/settings/goat#goat-mail">
+        <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-[var(--brand-primary)] underline" href="/settings?tab=goat#goat-mail">
           G.O.A.T. Settings
         </Link>
       </div>
