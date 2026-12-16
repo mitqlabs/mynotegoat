@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { ageOn } from "@/lib/age";
 import { PatientCaseHeaderFields, type PatientPersonDraft } from "@/components/patient-person-fields";
+import { MissingInfoWarning } from "@/components/missing-info";
+import type { MissingInfoKey } from "@/lib/missing-info";
 import { PatientPhotoControl } from "@/components/patient-photo-cropper";
 
 type Crumb = { id: string; name: string };
@@ -27,6 +29,7 @@ export function PatientFileHeader({
   alertDraft,
   onAlertDraftChange,
   onAddAlert,
+  missingInfo,
 }: {
   folderCrumb: Crumb | null;
   /** First sidebar list. Case List when that is set first; otherwise Patient List. */
@@ -46,6 +49,8 @@ export function PatientFileHeader({
   alertDraft: string;
   onAlertDraftChange: (value: string) => void;
   onAddAlert: (text: string) => void;
+  /** Missing Info: blank must-have fields. Shows the warning and amber outlines. */
+  missingInfo?: readonly MissingInfoKey[];
 }) {
   const age = ageOn(person.dob);
   const listPath = listHref === "/cases" ? "/cases" : "/patients";
@@ -131,11 +136,13 @@ export function PatientFileHeader({
             + Alert
           </button>
         </div>
+        {missingInfo && missingInfo.length > 0 && <MissingInfoWarning className="mt-1.5" keys={missingInfo} />}
       </div>
       <div className="case-header-info @container min-w-0" data-patient-demographics>
         <PatientCaseHeaderFields
           onAddToContacts={onAddToContacts}
           onChange={onPersonChange}
+          missingInfo={missingInfo}
           onTextRemindersOff={onTextRemindersOff}
           value={person}
         />

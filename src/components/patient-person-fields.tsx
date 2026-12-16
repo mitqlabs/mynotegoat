@@ -7,6 +7,8 @@ import { EmailTemplateMenu } from "@/components/email-template-menu";
 import { maritalStatusOptions, type MaritalStatus } from "@/lib/marital-status";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { downloadVCard } from "@/lib/vcard";
+import { missingInfoClass } from "@/components/missing-info";
+import type { MissingInfoKey } from "@/lib/missing-info";
 
 export type PatientSexValue = "" | "Male" | "Female" | "Other";
 
@@ -306,7 +308,11 @@ export function PatientCaseHeaderFields({
   onChange,
   onTextRemindersOff,
   onAddToContacts,
-}: Omit<IdentityProps, "emailClassName">) {
+  missingInfo,
+}: Omit<IdentityProps, "emailClassName"> & {
+  /** Missing Info: blank must-have fields to outline in amber. */
+  missingInfo?: readonly MissingInfoKey[];
+}) {
   const set = (patch: Partial<PatientPersonDraft>) => onChange({ ...value, ...patch });
   const phoneDigits = value.phone.replace(/\D/g, "");
   return (
@@ -314,16 +320,16 @@ export function PatientCaseHeaderFields({
       <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 @xl:grid-cols-3">
         <label className="grid min-w-0 gap-0.5">
           <span className={caseLabel}>Last Name</span>
-          <input className={caseInput} onChange={(event) => set({ lastName: event.target.value })} value={value.lastName} />
+          <input className={`${caseInput}${missingInfoClass(missingInfo, "lastName")}`} onChange={(event) => set({ lastName: event.target.value })} value={value.lastName} />
         </label>
         <label className="grid min-w-0 gap-0.5">
           <span className={caseLabel}>First Name</span>
-          <input className={caseInput} onChange={(event) => set({ firstName: event.target.value })} value={value.firstName} />
+          <input className={`${caseInput}${missingInfoClass(missingInfo, "firstName")}`} onChange={(event) => set({ firstName: event.target.value })} value={value.firstName} />
         </label>
         <label className="col-span-2 grid min-w-0 gap-0.5 @xl:col-span-1">
           <span className={caseLabel}>DOB</span>
           <input
-            className={caseInput}
+            className={`${caseInput}${missingInfoClass(missingInfo, "dob")}`}
             inputMode="numeric"
             maxLength={10}
             onChange={(event) => set({ dob: formatUsDateInput(event.target.value) })}
@@ -337,7 +343,7 @@ export function PatientCaseHeaderFields({
           <span className={caseLabel}>Phone</span>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <input
-              className="min-w-[7.5rem] flex-1 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-1.5 text-[var(--text-main)]"
+              className={`min-w-[7.5rem] flex-1 rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-1.5 text-[var(--text-main)]${missingInfoClass(missingInfo, "phone")}`}
               inputMode="numeric"
               maxLength={12}
               onChange={(event) => set({ phone: formatUsPhoneInput(event.target.value) })}
@@ -412,7 +418,7 @@ export function PatientCaseHeaderFields({
         <label className="grid min-w-0 gap-0.5">
           <span className={caseLabel}>Sex</span>
           <select
-            className={caseInput}
+            className={`${caseInput}${missingInfoClass(missingInfo, "sex")}`}
             onChange={(event) => set({ sex: event.target.value as PatientSexValue })}
             value={value.sex}
           >
@@ -425,7 +431,7 @@ export function PatientCaseHeaderFields({
         <label className="grid min-w-0 gap-0.5">
           <span className={caseLabel}>Marital Status</span>
           <select
-            className={caseInput}
+            className={`${caseInput}${missingInfoClass(missingInfo, "maritalStatus")}`}
             onChange={(event) => set({ maritalStatus: event.target.value as MaritalStatus | "" })}
             value={value.maritalStatus}
           >
@@ -455,6 +461,16 @@ export function PatientCaseHeaderFields({
         </div>
         <AddressFieldGroup
           embedded
+          missing={
+            missingInfo
+              ? {
+                  address1: missingInfo.includes("address1"),
+                  city: missingInfo.includes("city"),
+                  state: missingInfo.includes("state"),
+                  zip: missingInfo.includes("zip"),
+                }
+              : undefined
+          }
           onChange={(address) => set({ address })}
           tight
           value={value.address}

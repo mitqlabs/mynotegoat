@@ -156,6 +156,8 @@ import { TreatmentPlanSection } from "@/components/treatment-plan-section";
 import { usePatientPackages } from "@/hooks/use-patient-packages";
 import { useCashPayments } from "@/hooks/use-cash-payments";
 import { AddressFieldGroup } from "@/components/address-field-group";
+import { missingInfoClass } from "@/components/missing-info";
+import { missingInfoKeys } from "@/lib/missing-info";
 import { forceSyncNow, reportCloudWriteError, reportCloudWriteStart, reportCloudWriteSuccess } from "@/lib/storage-sync-interceptor";
 import { buildFollowUpItems } from "@/lib/follow-up-queue";
 import { renderCaseNumber } from "@/lib/case-number";
@@ -2448,6 +2450,21 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const caseInfoMissing = !dateOfLoss.trim() && (!attorney.trim() || attorney.trim().toLowerCase() === "self");
   const [caseFieldsOpen, setCaseFieldsOpen] = useState(false);
   const showCaseFields = !caseInfoMissing || caseFieldsOpen;
+  // Missing Info (display only): must-have fields still blank, from the live
+  // boxes, so the warning and amber outlines update as staff type.
+  const missingInfo = missingInfoKeys({
+    lastName,
+    firstName,
+    dob: patientDob,
+    phone: patientPhone,
+    sex: patientSex,
+    maritalStatus,
+    address: patientAddress,
+    attorney,
+    initialExam: effectiveInitialExam,
+    dateOfInjury: dateOfLoss,
+    isCashPatient,
+  });
   // Auto-fill the Discharge date when the case moves to a closed
   // status (Discharged / Settled / Reduced / etc.) and the user
   // hasn't already entered one. The most-recent encounter date is the
@@ -5429,6 +5446,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             setPatientAddress(next.address);
           }}
           onRemoveAlert={(index) => setPatientAlerts((current) => current.filter((_, i) => i !== index))}
+          missingInfo={missingInfo}
           onTextRemindersOff={handleTextRemindersChange}
           person={{
             lastName,
@@ -5544,6 +5562,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   else if (choice.type === "self") handleAttorneyChange(SELF_ATTORNEY_VALUE);
                   else handleAttorneyChange("");
                 }}
+                selectClassName={missingInfoClass(missingInfo, "attorney").trim() || undefined}
                 selectTestId="patient-attorney"
               />
             </label>
@@ -5585,7 +5604,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     initialExamInfo.source === "visit"
                       ? "border-[color-mix(in_srgb,var(--brand-primary)_45%,var(--line-soft))] bg-[color-mix(in_srgb,var(--brand-primary)_12%,var(--field-bg))] font-semibold text-[var(--brand-ink)]"
                       : "border-[var(--line-soft)] bg-[var(--field-bg)]"
-                  }`}
+                  }${missingInfoClass(missingInfo, "initialExam")}`}
                   data-initial-exam-source={initialExamInfo.source}
                   inputMode="numeric"
                   maxLength={10}
@@ -5646,7 +5665,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 </button>
               </div>
               <input
-                className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]"
+                className={`rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]${missingInfoClass(missingInfo, "dateOfInjury")}`}
                 id="patient-doi-input"
                 inputMode="numeric"
                 maxLength={10}

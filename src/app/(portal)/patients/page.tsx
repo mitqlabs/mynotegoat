@@ -1,6 +1,8 @@
 "use client";
 
 import { maritalStatusOptions, type MaritalStatus } from "@/lib/marital-status";
+import { MissingInfoChip } from "@/components/missing-info";
+import { missingInfoForRecord } from "@/lib/missing-info";
 import { matchesPatientListQuery, matchesSearchQuery } from "@/lib/patient-name-match";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
@@ -2593,7 +2595,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         </div>
       </section>
 
-      <NewPatientIntakeSection onAddCase={(patientId) => openCasePopup({ source: "intake", patientId })} patients={intakePatients} schedule={intakeVisitIndex} />
+      <NewPatientIntakeSection onAddCase={(patientId) => openCasePopup({ source: "intake", patientId })} missingInfoFor={(patient) => missingInfoForRecord(patient as PatientRecord, splitFullName, initialExamOf(patient as PatientRecord, initialExamIndex))} patients={intakePatients} schedule={intakeVisitIndex} />
 
       {activeView === "list" && mode === "cases" && section === "cash" && (
         <section className="panel-card overflow-hidden" data-testid="case-list-non-pi-table">
@@ -2646,6 +2648,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                             >
                               {patient.fullName}
                             </Link>
+                            <MissingInfoChip keys={missingInfoForRecord(patient, splitFullName, initialExamOf(patient, initialExamIndex))} />
                             {patient.phone && (
                               <p className="text-sm text-[var(--text-muted)]">
                                 <SmsSendMenu
@@ -2784,6 +2787,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                                       readOnly={!canEdit("patients")}
                                     />
                                   )}
+                                  <MissingInfoChip keys={missingInfoForRecord(patient, splitFullName, initialExamOf(patient, initialExamIndex))} />
                                 </div>
                                 {patient.phone && (
                                   <p className="text-sm text-[var(--text-muted)]">
