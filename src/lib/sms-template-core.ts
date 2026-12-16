@@ -13,9 +13,20 @@ export interface SmsTemplate {
   deleted?: boolean;
 }
 
-/** Built-in appointment reminder text. */
+import { isBlankOffice } from "@/lib/office-starter";
+
+/** Built-in appointment reminder text (offices that existed before blank sign-ups). Never change it: those offices rely on it. */
 export const DEFAULT_REMINDER_BODY =
   "Hello {{FIRST_NAME}}, just wanted to send over a reminder for your appointment on {{APPT_DATE}} at {{TIME}}. For any questions feel free to contact us! Thank you!\n\n-Prime Spine & Wellness";
+
+/** The same reminder for a new office: signed with the office's own name. */
+export const NEW_OFFICE_REMINDER_BODY =
+  "Hello {{FIRST_NAME}}, just wanted to send over a reminder for your appointment on {{APPT_DATE}} at {{TIME}}. For any questions feel free to contact us! Thank you!\n\n-{{OFFICE_NAME}}";
+
+/** The built-in reminder wording for this office (see office-starter.ts). */
+export function defaultReminderBody(blank: boolean = isBlankOffice()): string {
+  return blank ? NEW_OFFICE_REMINDER_BODY : DEFAULT_REMINDER_BODY;
+}
 
 function nowIso() {
   return new Date().toISOString();

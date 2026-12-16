@@ -10,6 +10,7 @@ import { expandTokens } from "@/lib/sms-render";
 import { keyDateHoursForDate, keyDateHasHours, normalizeKeyDates, type KeyDateHours } from "@/lib/key-dates";
 import { normalizeSmsTemplates, type SmsTemplate } from "@/lib/sms-template-core";
 import { resolveBirthdayMessage, resolveReminderMessage } from "@/lib/message-library";
+import { OFFICE_STARTER_KEY, isBlankOfficeMarker } from "@/lib/office-starter";
 import { normalizeSmsReminderSettings, type SmsReminderSettings } from "@/lib/sms-reminders";
 import { normalizeShortcutRuns, SHORTCUT_HASH_PREFIX, SHORTCUT_RUNS_KEY, SHORTCUT_SEAL_PREFIX, type ShortcutRun } from "@/lib/text-rules";
 import { openDeviceToken, sealDeviceToken } from "@/lib/shortcut-ticket";
@@ -227,6 +228,7 @@ export async function loadWorkspaceConfig(
     "casemate.office-settings.v1",
     "casemate.schedule-settings.v1",
     "casemate.key-dates.v1",
+    OFFICE_STARTER_KEY,
   ];
   const { data } = await admin.from("workspace_kv").select("key, value").eq("workspace_id", workspaceId).in("key", keys);
   const kv: Kv = {};
@@ -236,7 +238,8 @@ export async function loadWorkspaceConfig(
   // The Messages library (deleted ones are markers and never used). Same picking code the Settings page uses.
   const templates = normalizeSmsTemplates(kv["casemate.sms-templates.v1"]);
   const template = resolveReminderMessage(settings, templates);
-  const birthday = resolveBirthdayMessage(settings, templates);
+  // A new office's built-in birthday text is signed with its own name, never another office's.
+  const birthday = resolveBirthdayMessage(settings, templates, isBlankOfficeMarker(kv[OFFICE_STARTER_KEY], workspaceId));
   const officeRaw = (kv["casemate.office-settings.v1"] ?? {}) as Record<string, unknown>;
   const scheduleRaw = (kv["casemate.schedule-settings.v1"] ?? {}) as Record<string, unknown>;
   const officeHours = Array.isArray(scheduleRaw.officeHours)

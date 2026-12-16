@@ -5,6 +5,7 @@ import type { OfficeSettings } from "@/lib/office-settings";
 import type { SmsTemplate } from "@/lib/sms-template-core";
 export type { SmsTemplate } from "@/lib/sms-template-core";
 import { DEFAULT_REMINDER_BODY, normalizeSmsTemplates } from "@/lib/sms-template-core";
+import { isBlankOffice } from "@/lib/office-starter";
 export { DEFAULT_REMINDER_BODY, normalizeSmsTemplates };
 
 export type { SmsTokenContext } from "@/lib/sms-render";
@@ -43,6 +44,8 @@ function nowIso() {
  * hardcode becomes PII/brand leakage across accounts.
  */
 export function getDefaultSmsTemplates(): SmsTemplate[] {
+  // A new office starts with no messages (office-starter.ts).
+  if (isBlankOffice()) return [];
   const created = nowIso();
   const mk = (name: string, body: string): SmsTemplate => ({
     id: createId(),

@@ -774,7 +774,7 @@ export function TeamSettingsSection({ isOpen, onToggle }: { isOpen: boolean; onT
                 <input
                   className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm"
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="min. 6 characters"
+                  placeholder="min. 8 characters"
                   value={password}
                 />
               </label>
@@ -826,7 +826,7 @@ export function TeamSettingsSection({ isOpen, onToggle }: { isOpen: boolean; onT
             <div className="mt-3 flex items-center gap-2">
               <button
                 className="btn btn-primary disabled:opacity-40"
-                disabled={busy || !firstName.trim() || !email.trim() || password.length < 6}
+                disabled={busy || !firstName.trim() || !email.trim() || password.length < 8}
                 onClick={addMember}
                 type="button"
               >

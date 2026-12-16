@@ -1,3 +1,5 @@
+import { isBlankOffice } from "@/lib/office-starter";
+
 export interface AppointmentTypePatientTypes {
   pi: boolean;
   cash: boolean;
@@ -117,6 +119,8 @@ function ensureSingleDefault(types: AppointmentTypeConfig[]) {
 }
 
 export function getDefaultAppointmentTypes(): AppointmentTypeConfig[] {
+  // A new office starts with no appointment types; it adds its own (office-starter.ts).
+  if (isBlankOffice()) return [];
   return defaultAppointmentTypes.map((type, index) => ({
     ...type,
     id: createTypeId(`default-${index + 1}`),

@@ -1,4 +1,5 @@
 import { soapMacroButtons } from "@/lib/mock-data";
+import { isBlankOffice } from "@/lib/office-starter";
 
 export const soapSections = [
   "subjective",
@@ -51,6 +52,9 @@ function normalizeMacroList(value: unknown) {
 }
 
 export function getDefaultSoapMacros(): SoapMacroConfig {
+  // A new office starts with no quick buttons (office-starter.ts). The four
+  // S/O/A/P sections themselves are structural and always exist.
+  if (isBlankOffice()) return { subjective: [], objective: [], assessment: [], plan: [] };
   return {
     subjective: [...soapMacroButtons.subjective],
     objective: [...soapMacroButtons.objective],
