@@ -767,16 +767,14 @@ function AskCalculator({ billed }: { billed: number }) {
   const pct = valid ? (mode === "pct" ? n : (n / billed) * 100) : null;
   const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
   const disc = pct === null ? null : 100 - pct;
+  const pill = "h-8 w-[3.75rem] shrink-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-md border border-[var(--line-soft)] bg-white py-1 tabular-nums";
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-[26rem] sm:max-w-full">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
-      </div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
-      <div>
-        <div className="flex items-center gap-2">
+    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-2 py-2 text-sm sm:w-auto">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-0">
+      <div className="grid min-w-0 content-start gap-y-1.5 sm:pr-2">
+        <div className="flex h-8 min-w-0 items-center gap-1.5">
           <span className="shrink-0 font-medium text-[var(--text-muted)]">Offer</span>
-          <div className="relative min-w-0 flex-1">
+          <div className="relative h-8 w-[3.75rem] shrink-0">
             <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>
             <input
               type="number"
@@ -787,66 +785,62 @@ function AskCalculator({ billed }: { billed: number }) {
               onChange={(e) => setOffer(e.target.value)}
               placeholder="0"
               aria-label="Offer amount"
-              className="w-full rounded-md border border-[var(--line-soft)] bg-white py-1 pl-5 pr-2 tabular-nums"
+              className={`${pill} w-full pl-5 pr-1`}
             />
           </div>
         </div>
-        <dl className="mt-1.5 space-y-0.5 tabular-nums">
-          <div className="flex justify-between gap-2">
-            <dt className="text-[var(--text-muted)]">Reduction</dt>
-            <dd className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[var(--text-muted)]">Discount</dt>
-            <dd className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</dd>
-          </div>
-        </dl>
-      </div>
-      <div className="mt-2 border-t border-[var(--line-soft)] pt-2 sm:mt-0 sm:border-l sm:border-t-0 sm:pl-3 sm:pt-0">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="font-medium text-[var(--text-muted)]">Ask</span>
-        <div className="flex overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
-          {(["pct", "amt"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => { setMode(m); setValue(""); }}
-              className={`px-2 py-0.5 font-medium ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
-            >
-              {m === "pct" ? "%" : "$"}
-            </button>
-          ))}
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="text-[var(--text-muted)]">Reduction</span>
+          <span className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</span>
+        </div>
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="text-[var(--text-muted)]">Discount</span>
+          <span className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</span>
         </div>
       </div>
-      <div className="relative">
-        {mode === "amt" && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>}
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="any"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={mode === "pct" ? "50" : "1000"}
-          aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
-          className={`w-full rounded-md border border-[var(--line-soft)] bg-white py-1 tabular-nums ${mode === "amt" ? "pl-5 pr-2" : "pl-2 pr-6"}`}
-        />
-        {mode === "pct" && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">%</span>}
-      </div>
-      <dl className="mt-1.5 space-y-0.5 tabular-nums">
-        <div className="flex justify-between gap-2">
-          <dt className="text-[var(--text-muted)]">{mode === "pct" ? "Ask For" : "% of Billed"}</dt>
-          <dd className="font-medium text-[var(--text-main)]">
+      <div className="grid min-w-0 content-start gap-y-1.5 border-t border-[var(--line-soft)] pt-2 sm:border-l sm:border-t-0 sm:pl-2 sm:pt-0">
+        <div className="flex h-8 min-w-0 items-center gap-1">
+          <span className="shrink-0 font-medium text-[var(--text-muted)]">Ask</span>
+          <div className="flex h-8 shrink-0 overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
+            {(["pct", "amt"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => { setMode(m); setValue(""); }}
+                className={`px-1 font-medium ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
+              >
+                {m === "pct" ? "%" : "$"}
+              </button>
+            ))}
+          </div>
+          <div className="relative h-8 w-[3.75rem] shrink-0">
+            {mode === "amt" && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>}
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={mode === "pct" ? "50" : "1000"}
+              aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
+              className={`${pill} w-full ${mode === "amt" ? "pl-5 pr-1" : "pl-2 pr-5"}`}
+            />
+            {mode === "pct" && <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">%</span>}
+          </div>
+        </div>
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="text-[var(--text-muted)]">{mode === "pct" ? "Ask For" : "% of Billed"}</span>
+          <span className="font-medium text-[var(--text-main)]">
             {mode === "pct" ? (amt === null ? "-" : formatCalcMoney(amt)) : formatPercentage(pct)}
-          </dd>
+          </span>
         </div>
-        <div className="flex justify-between gap-2">
-          <dt className="text-[var(--text-muted)]">Discount</dt>
-          <dd className="text-right font-medium text-[var(--text-main)]">
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="shrink-0 text-[var(--text-muted)]">Discount</span>
+          <span className="text-right font-medium text-[var(--text-main)]">
             {disc === null || amt === null ? "-" : `${formatPercentage(disc)} (${formatCalcMoney(billed - amt)})`}
-          </dd>
+          </span>
         </div>
-      </dl>
       </div>
       </div>
     </div>
@@ -8208,25 +8202,25 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 @min-[46rem]:grid-cols-[minmax(0,1fr)_auto]">
-                <dl className="min-w-0 space-y-2 text-sm sm:text-base">
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                <div className="@container"><div className="grid grid-cols-1 items-start gap-3 @min-[27rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <dl className="min-w-0 space-y-1.5 text-sm sm:text-base">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{initialToDischarge}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">Discharge To R&amp;B:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{dischargeToRb}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">R&amp;B To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">% Paid:</dt>
                     <dd className="flex flex-wrap items-baseline gap-x-4 font-medium tabular-nums text-[var(--text-main)]">
                       <span>{formatPercentage(percentagePaid)}</span>
