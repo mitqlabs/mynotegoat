@@ -1,0 +1,21 @@
+import assert from "node:assert/strict";
+import { displayFileName, downloadFileName, realFileExtension, withRealFileExtension } from "../../src/lib/file-display-name";
+
+assert.equal(displayFileName("MRI Report.pdf"), "MRI Report");
+assert.equal(displayFileName("101526SMJO Smith, John - MRI Report.PDF"), "101526SMJO Smith, John - MRI Report");
+assert.equal(displayFileName("photo.JPG"), "photo");
+assert.equal(displayFileName("Letter.docx"), "Letter");
+assert.equal(displayFileName("Scan 12-16-2026"), "Scan 12-16-2026");
+assert.equal(displayFileName("Dr. Smith note"), "Dr. Smith note");
+assert.equal(displayFileName("Report v1.2"), "Report v1.2");
+assert.equal(displayFileName(".pdf"), ".pdf");
+assert.equal(realFileExtension("Old name", "u/f/123-Old_name.pdf"), "pdf");
+assert.equal(withRealFileExtension("New Name", "Old.pdf", "u/f/1-Old.pdf"), "New Name.pdf");
+assert.equal(withRealFileExtension("New Name.pdf", "Old.pdf"), "New Name.pdf");
+assert.equal(withRealFileExtension("New Name.docx", "Old.pdf"), "New Name.pdf");
+assert.equal(withRealFileExtension("New Name", "Old name", "u/f/1-Old_name.jpg"), "New Name.jpg");
+assert.equal(withRealFileExtension("  ", "Old.pdf"), "");
+assert.equal(downloadFileName("Report.pdf", "u/f/1-Report.pdf"), "Report.pdf");
+assert.equal(downloadFileName("Report", "u/f/1-Report.pdf"), "Report.pdf");
+assert.equal(downloadFileName("Report", "u/f/1-Report"), "Report");
+console.log("file-display-name: ok");

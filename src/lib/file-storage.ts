@@ -2,6 +2,7 @@
 
 import { getSupabaseBrowserClient, getSessionUser } from "@/lib/supabase-browser";
 import { forgetGoatText, goatSidecarPath, readUploadedFile } from "@/lib/goat-files";
+import { downloadFileName } from "@/lib/file-display-name";
 import { patientIdForFolder, splitCaseNumberPrefix, withCaseNumberPrefix } from "@/lib/file-naming";
 import { loadFileManagerState } from "@/lib/file-manager";
 import { getPatientById } from "@/lib/mock-data";
@@ -175,7 +176,7 @@ export async function downloadFile(storagePath: string, fileName: string) {
 
     const a = document.createElement("a");
     a.href = blobUrl;
-    a.download = fileName;
+    a.download = downloadFileName(fileName, storagePath);
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

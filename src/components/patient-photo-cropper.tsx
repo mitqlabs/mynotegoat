@@ -1,5 +1,6 @@
 "use client";
 
+import { displayFileName } from "@/lib/file-display-name";
 import { photoInitials } from "@/components/patient-avatar";
 import { useEffect, useRef, useState } from "react";
 import { onLocalChange } from "@/lib/local-sync";
@@ -398,7 +399,7 @@ export function PatientPhotoControl({
                         {isPdfFile(file) ? "PDF" : "…"}
                       </span>
                     )}
-                    <span className="min-w-0 truncate">{file.name}</span>
+                    <span className="min-w-0 truncate">{displayFileName(file.name)}</span>
                   </button>
                 ))
               )}

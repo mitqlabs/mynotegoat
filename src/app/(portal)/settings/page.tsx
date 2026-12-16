@@ -1,5 +1,6 @@
 "use client";
 
+import { displayFileName } from "@/lib/file-display-name";
 import { CaseNumberFormatField } from "@/components/case-number-format-field";
 import { NON_PI_LABEL } from "@/lib/case-kind";
 import { NumberInput } from "@/components/number-input";
@@ -2580,7 +2581,7 @@ function TrashSubsection() {
                       >
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                            {f.name}
+                            {displayFileName(f.name)}
                           </p>
                           <p className="font-mono text-[10px] text-[var(--text-muted)]">
                             {(f.sizeBytes / 1024).toFixed(1)} KB · Deleted{" "}
@@ -2596,14 +2597,14 @@ function TrashSubsection() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleRestoreFile(f.id, f.name)}
+                            onClick={() => handleRestoreFile(f.id, displayFileName(f.name))}
                             className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700"
                           >
                             Restore
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handlePermanentDeleteFile(f.id, f.name)}
+                            onClick={() => void handlePermanentDeleteFile(f.id, displayFileName(f.name))}
                             className="rounded-lg bg-red-500 px-2.5 py-0.5 text-[10px] font-semibold text-white"
                           >
                             Delete Forever
@@ -4997,7 +4998,7 @@ export default function SettingsPage() {
                 type="file"
               />
               {importBackupFile && (
-                <p className="mt-2 text-xs text-[var(--text-muted)]">Selected file: {importBackupFile.name}</p>
+                <p className="mt-2 text-xs text-[var(--text-muted)]">Selected file: {displayFileName(importBackupFile.name)}</p>
               )}
               <button
                 className="btn btn-secondary mt-3 w-full"
