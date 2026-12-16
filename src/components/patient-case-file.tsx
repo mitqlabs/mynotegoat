@@ -7,6 +7,13 @@ import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
 import { normalizeReferralDates, normalizeReferralList } from "@/lib/imaging-dates";
+import {
+  buildIncludeImagingSection,
+  includeImagingFields,
+  realFindingsText,
+  specialistIncludesImaging,
+  templateUsesImagingTokens,
+} from "@/lib/specialist-include-imaging";
 
 import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
@@ -1700,6 +1707,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const [specialistDraft, setSpecialistDraft] = useState({
     specialist: "",
     sentDate: "",
+    includeImaging: false,
   });
   const [specialistReferrals, setSpecialistReferrals] = useState<SpecialistReferral[]>(() => {
     if (!Array.isArray(patient.specialistReferrals)) return [];
@@ -3561,6 +3569,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       id: `sp-${Date.now()}`,
       specialist: specialistName,
       sentDate: specialistDraft.sentDate,
+      ...includeImagingFields(specialistDraft.includeImaging),
       scheduledDate: "",
       completedDate: "",
       reportReceivedDate: "",
@@ -3573,6 +3582,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     setSpecialistDraft({
       specialist: "",
       sentDate: "",
+      includeImaging: false,
     });
     setSpecialistDraftTyping(false);
     setSpecialistMessage(`${specialistName} added. Use Edit to update scheduling/report status.`);
@@ -3693,31 +3703,37 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     // (the headers disappear too), but the inner-token approach
     // is the safe default if a template was written before this
     // flag existed.
-    const imagingMode =
-      entry.imagingFindingsMode ??
-      (entry.includeImagingFindings ? "both" : "none");
-    const includeXray = imagingMode === "both" || imagingMode === "xray";
-    const includeMri = imagingMode === "both" || imagingMode === "mri";
-    context.INCLUDE_IMAGING_FINDINGS = imagingMode === "none" ? "" : "yes";
-    // Blank the excluded modality so it doesn't emit an empty
-    // "X-Ray Findings: -" section in older templates.
-    if (!includeXray) context.XRAY_FINDINGS = "";
-    if (!includeMri) context.MRI_CT_FINDINGS = "";
-    // One-token section: "Imaging Findings:" header + ONLY the selected
-    // modalities, or "" when none. Lets a template replace the whole
-    // hand-wrapped {{#if}} imaging block with a single {{IMAGING_FINDINGS}}
-    // token — no stray "Xray:" label when only MRI is selected.
-    const imagingParts: string[] = [];
-    if (includeXray) imagingParts.push(`Xray:\n${xrayFindingsForTemplates}`);
-    if (includeMri) imagingParts.push(`MRI:\n${mriCtFindingsForTemplates}`);
-    context.IMAGING_FINDINGS = imagingParts.length
-      ? `Imaging Findings:\n${imagingParts.join("\n\n")}`
+    // "Include Imaging" (one checkbox per specialist referral). Any old
+    // chip choice (XR/MR, MR, XR) reads as on. When on, add only the
+    // imaging findings that exist; when off, everything is blank, as before.
+    const includeImaging = specialistIncludesImaging(entry);
+    const xrayReal = includeImaging ? realFindingsText(xrayFindingsForTemplates) : "";
+    const mriReal = includeImaging ? realFindingsText(mriCtFindingsForTemplates) : "";
+    context.INCLUDE_IMAGING_FINDINGS = xrayReal || mriReal ? "yes" : "";
+    context.XRAY_FINDINGS = xrayReal;
+    context.MRI_CT_FINDINGS = mriReal;
+    const imagingSection = includeImaging
+      ? buildIncludeImagingSection(xrayFindingsForTemplates, mriCtFindingsForTemplates)
       : "";
+    context.IMAGING_FINDINGS = imagingSection;
 
     const renderedHeader = documentTemplates.header.active
       ? renderDocumentTemplate(documentTemplates.header.body, context, undefined, promptAnswers)
       : "";
-    const renderedBody = renderDocumentTemplate(specialistReferralTemplate.body, context, undefined, promptAnswers);
+    let renderedBody = renderDocumentTemplate(specialistReferralTemplate.body, context, undefined, promptAnswers);
+    // If the template doesn't place imaging findings itself, add the
+    // section at the end so Include Imaging still shows in the PDF.
+    if (
+      imagingSection &&
+      !templateUsesImagingTokens(
+        specialistReferralTemplate.body,
+        documentTemplates.header.active ? documentTemplates.header.body : "",
+      )
+    ) {
+      renderedBody = `${renderedBody.replace(/\s+$/, "")}
+
+${imagingSection}`;
+    }
     const docTitle = buildDocumentTitle(caseNumber, lastName, firstName, `${specialistReferralTemplate.name} - ${entry.specialist}`);
     const printableHtml = buildPrintableDocumentHtml({
       title: docTitle,
@@ -6662,6 +6678,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     value={specialistDraft.sentDate}
                   />
                 </label>
+                <label className="inline-flex items-center gap-2 self-end py-2 text-sm font-semibold text-[var(--text-muted)]">
+                  <input
+                    checked={specialistDraft.includeImaging}
+                    data-testid="specialist-draft-include-imaging"
+                    onChange={(event) =>
+                      setSpecialistDraft((current) => ({ ...current, includeImaging: event.target.checked }))
+                    }
+                    type="checkbox"
+                  />
+                  Include Imaging
+                </label>
                 <button
                   className="btn btn-secondary w-full self-end"
                   onClick={addSpecialist}
@@ -6739,59 +6766,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   {entry.recommendations.trim() && (
                     <p className="mt-1 text-[var(--text-muted)]">{entry.recommendations}</p>
                   )}
-                  {/* Which imaging findings to inject into the generated
-                      referral PDF: XR/MR (both), MR (MRI only), XR (X-ray
-                      only). Pick one, or click the active one again to
-                      include none (the default) — so a patient without an
-                      X-ray never emits an empty X-ray section. */}
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-[var(--text-muted)]">Include imaging in PDF:</span>
-                    {([
-                      { value: "both", label: "XR/MR" },
-                      { value: "mri", label: "MR" },
-                      { value: "xray", label: "XR" },
-                    ] as const).map((opt) => {
-                      const currentMode =
-                        entry.imagingFindingsMode ??
-                        (entry.includeImagingFindings ? "both" : "none");
-                      const active = currentMode === opt.value;
-                      return (
-                        <button
-                          className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-                            active
-                              ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
-                              : "tone-neutral border text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-                          }`}
-                          key={opt.value}
-                          onClick={() => {
-                            const nextMode: SpecialistReferral["imagingFindingsMode"] =
-                              active ? "none" : opt.value;
-                            const nextSpecialists = specialistReferrals.map((existing) =>
-                              existing.id === entry.id
-                                ? {
-                                    ...existing,
-                                    imagingFindingsMode: nextMode,
-                                    includeImagingFindings: nextMode !== "none",
-                                  }
-                                : existing,
-                            );
-                            setSpecialistReferrals(nextSpecialists);
-                            autoSavePatientFile({ specialistReferrals: nextSpecialists });
-                          }}
-                          title={
-                            opt.value === "both"
-                              ? "Include both X-ray and MRI findings"
-                              : opt.value === "mri"
-                                ? "Include MRI findings only"
-                                : "Include X-ray findings only"
-                          }
-                          type="button"
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {specialistIncludesImaging(entry) && (
+                    <p className="mt-1 text-[var(--text-muted)]" data-testid={`specialist-include-imaging-${entry.id}`}>
+                      Include Imaging
+                    </p>
+                  )}
                   <div className="mt-2 flex gap-2">
                     <button
                       className="btn btn-secondary btn-sm"
@@ -9246,6 +9225,22 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 suggestion={specialistGoatSuggestion}
                 suggestionText={specialistGoatSuggestion.status === "found" ? specialistGoatSuggestion.text : ""}
               />
+
+              <label className="flex items-center gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-sm font-semibold">
+                <input
+                  checked={specialistIncludesImaging(editingSpecialist)}
+                  className="accent-[var(--brand-primary)]"
+                  data-testid="specialist-edit-include-imaging"
+                  onChange={(event) => {
+                    const on = event.target.checked;
+                    setEditingSpecialist((current) =>
+                      current ? { ...current, ...includeImagingFields(on) } : current,
+                    );
+                  }}
+                  type="checkbox"
+                />
+                <span>Include Imaging</span>
+              </label>
 
               <label className="flex items-center gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-sm font-semibold">
                 <input
