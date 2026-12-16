@@ -6389,8 +6389,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       </span>
                     )}
                   </div>
-                  <ContactEmailLine
-                    contact={findEmailContact(contacts, entry.center)}
+                  <ContactEmailLine contact={findEmailContact(contacts, entry.center)}
                     key={`em-${entry.center}`}
                     onEmailReferral={entry.isPrior ? undefined : (to) => generateImagingRequestPdf("xray", entry, undefined, to)}
                   />
@@ -6612,8 +6611,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       </span>
                     )}
                   </div>
-                  <ContactEmailLine
-                    contact={findEmailContact(contacts, entry.center)}
+                  <ContactEmailLine contact={findEmailContact(contacts, entry.center)}
                     key={`em-${entry.center}`}
                     onEmailReferral={entry.isPrior ? undefined : (to) => generateImagingRequestPdf("mri", entry, undefined, to)}
                   />
@@ -6812,8 +6810,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       </span>
                     )}
                   </div>
-                  <ContactEmailLine
-                    contact={findEmailContact(contacts, entry.specialist)}
+                  <ContactEmailLine contact={findEmailContact(contacts, entry.specialist)}
                     key={`em-${entry.specialist}`}
                     onEmailReferral={(to) => generateSpecialistReferralPdf(entry, undefined, to)}
                   />
