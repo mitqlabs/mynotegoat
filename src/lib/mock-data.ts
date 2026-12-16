@@ -168,12 +168,17 @@ export interface EncounterRecord {
  *  contact must be exactly one of these. Users can attach an optional
  *  subCategory (e.g. "Pain Management" under "Specialist") which they
  *  manage in Settings → Contact Categories. */
-export type ContactCategory =
+/** Built-in top-level contact categories (the prefilled defaults). */
+export type BuiltInContactCategory =
   | "Attorney"
   | "Imaging Center"
   | "Specialist"
   | "Acute Care"
   | "Insurance Agent";
+
+/** A top-level contact category. Offices can add their own, so this is
+ *  any name; the built-in ones keep their original stored names. */
+export type ContactCategory = BuiltInContactCategory | (string & {});
 
 export const CONTACT_CATEGORIES: ContactCategory[] = [
   "Attorney",

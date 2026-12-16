@@ -44,6 +44,7 @@ import {
   type PatientPageSectionMode,
 } from "@/lib/patient-page-prefs";
 import { useContactCategories } from "@/hooks/use-contact-categories";
+import { ContactCategoriesSettingsPanel } from "@/components/contact-categories-settings-panel";
 import { ComplianceCategoriesEditor } from "@/components/compliance-categories-editor";
 import { useFileManager } from "@/hooks/use-file-manager";
 import {
@@ -64,7 +65,7 @@ import { appointmentStatusOptions, formatAppointmentStatusLabel } from "@/lib/sc
 import { formatDurationMinutes } from "@/lib/schedule-appointment-types";
 import { appointmentIntervalOptions } from "@/lib/schedule-settings";
 import { formatUsPhoneInput } from "@/lib/phone-format";
-import { CONTACT_CATEGORIES, PATIENTS_STORAGE_KEY, type ContactCategory } from "@/lib/mock-data";
+import { PATIENTS_STORAGE_KEY } from "@/lib/mock-data";
 import {
   dismissDuplicateGroup,
   isDuplicateDismissed,
@@ -2631,10 +2632,6 @@ export default function SettingsPage() {
     resetToDefaults: resetOfficeSettingsToDefaults,
   } = useOfficeSettings();
   const {
-    categories: contactCategories,
-    subCategories: contactSubCategories,
-    addSubCategory: addContactSubCategory,
-    removeSubCategory: removeContactSubCategory,
     resetToDefaults: resetContactCategoriesToDefaults,
   } = useContactCategories();
   // Settings is owner/admin territory: a member without edit access sees the switch but can't flip it.
@@ -2748,17 +2745,6 @@ export default function SettingsPage() {
   const [roomNameDraft, setRoomNameDraft] = useState("");
   const [roomColorDraft, setRoomColorDraft] = useState("#0d79bf");
   const [roomError, setRoomError] = useState("");
-  // Per-top-level sub-category input drafts
-  const [subCategoryDrafts, setSubCategoryDrafts] = useState<
-    Record<ContactCategory, string>
-  >({
-    Attorney: "",
-    "Imaging Center": "",
-    Specialist: "",
-    "Acute Care": "",
-    "Insurance Agent": "",
-  });
-  const [contactCategoryError, setContactCategoryError] = useState("");
   const [officeSettingsMessage, setOfficeSettingsMessage] = useState("");
   // Change-Account-Password card is collapsed by default per user
   // request — the form was always visible before, which was visual
@@ -3052,26 +3038,6 @@ export default function SettingsPage() {
     setRoomError("");
     setRoomNameDraft("");
     setRoomColorDraft("#0d79bf");
-  };
-
-  const handleAddSubCategory = (category: ContactCategory) => {
-    const draft = subCategoryDrafts[category];
-    const result = addContactSubCategory(category, draft);
-    if (!result.ok) {
-      setContactCategoryError(result.reason);
-      return;
-    }
-    setContactCategoryError("");
-    setSubCategoryDrafts((current) => ({ ...current, [category]: "" }));
-  };
-
-  const handleRemoveSubCategory = (category: ContactCategory, label: string) => {
-    const result = removeContactSubCategory(category, label);
-    if (!result.ok) {
-      setContactCategoryError(result.reason);
-      return;
-    }
-    setContactCategoryError("");
   };
 
   const handleOfficeLogoUpload = async (file: File | null) => {
@@ -4575,103 +4541,7 @@ export default function SettingsPage() {
         onToggle={() => toggleSection("contactCategories")}
         title="Contacts"
       >
-        <div className="space-y-3">
-          {contactCategoryError && (
-            <p className="text-sm font-semibold text-[#b43b34]">{contactCategoryError}</p>
-          )}
-          {CONTACT_CATEGORIES.map((category) => {
-            const subs = contactSubCategories[category] ?? [];
-            return (
-              <div
-                key={`contact-top-${category}`}
-                className="rounded-xl border border-[var(--line-soft)] bg-white p-4"
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <h4 className="text-base font-semibold">{category}</h4>
-                  <span className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Fixed top-level
-                  </span>
-                </div>
-                <p className="mb-3 text-xs text-[var(--text-muted)]">
-                  {category === "Attorney" &&
-                    "Law firms and attorneys. Sub-categories are optional (e.g. by practice area)."}
-                  {category === "Imaging Center" &&
-                    "X-Ray, MRI, CT facilities. Sub-categories are optional (e.g. by modality)."}
-                  {category === "Specialist" &&
-                    "Physicians and clinicians you refer out to. Use sub-categories for specialty (Pain Management, Orthopedic, Neurologist, Mental Health, etc.)."}
-                  {category === "Acute Care" &&
-                    "Hospitals, emergency rooms, and urgent care centers. Use sub-categories to distinguish facility type."}
-                </p>
-
-                <div className="flex flex-wrap items-end gap-2">
-                  <label className="grid min-w-[220px] grow gap-1">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                      New Sub-Category
-                    </span>
-                    <input
-                      className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
-                      onChange={(event) =>
-                        setSubCategoryDrafts((current) => ({
-                          ...current,
-                          [category]: event.target.value,
-                        }))
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault();
-                          handleAddSubCategory(category);
-                        }
-                      }}
-                      placeholder={
-                        category === "Specialist"
-                          ? "e.g. Pain Management"
-                          : category === "Acute Care"
-                            ? "e.g. Hospital"
-                            : "Optional label"
-                      }
-                      value={subCategoryDrafts[category]}
-                    />
-                  </label>
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => handleAddSubCategory(category)}
-                    type="button"
-                  >
-                    Add
-                  </button>
-                </div>
-
-                {subs.length === 0 ? (
-                  <p className="mt-3 text-sm text-[var(--text-muted)]">
-                    No sub-categories yet.
-                  </p>
-                ) : (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {subs.map((sub) => (
-                      <span
-                        key={`${category}-sub-${sub}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--line-soft)] bg-[var(--bg-soft)] px-2.5 py-1 text-xs font-semibold"
-                      >
-                        {sub}
-                        <button
-                          className="text-[var(--text-muted)] hover:text-red-500"
-                          onClick={() => handleRemoveSubCategory(category, sub)}
-                          title={`Remove "${sub}"`}
-                          type="button"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          {/* Silence unused-var warning — contactCategories is exposed for
-              backward compat but not rendered directly here. */}
-          <div className="hidden">{contactCategories.length}</div>
-        </div>
+        <ContactCategoriesSettingsPanel />
       </SettingsSection>
 
       <SettingsSection

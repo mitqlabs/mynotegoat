@@ -1146,6 +1146,8 @@ async function bootstrapTableBackedEntities() {
           // Written to the cloud but never pulled back before (lost on a
           // workspace switch / sign-out). Union-merged — see UNION_MERGE_KEYS.
           "casemate.contact-subcategories.v1",
+          // Settings → Templates → Contacts: office top-level categories.
+          "casemate.contact-top-categories.v1",
         ],
         tasks: [
           "casemate.tasks.v1",
