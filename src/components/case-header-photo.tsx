@@ -28,7 +28,10 @@ export function useCasePatientPhoto(folderId: string | null): string {
         if (!cancelled) setSrc("");
         return;
       }
-      if (!path) {
+      // The shared person-record copy is what the patient profile shows. Use it
+      // first so both pages show the same picture; sign the bucket copy only
+      // when there is no shared copy.
+      if (!path || dataUrl) {
         if (!cancelled) setSrc(dataUrl);
         return;
       }

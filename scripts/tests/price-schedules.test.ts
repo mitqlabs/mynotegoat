@@ -15,6 +15,9 @@ import {
   crossesPriceCutover,
   normalizePriceSchedules,
   packagePriceFor,
+  basePriceOf,
+  basePriceSnapshot,
+  currentPriceOf,
   priceFor,
   priceForCharge,
   priceForCopiedCharge,
@@ -24,6 +27,7 @@ import {
   scheduleFor,
   type PriceScheduleConfig,
 } from "../../src/lib/price-schedules";
+import { shortPriceListLabel } from "../../src/components/price-list-chip";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 
@@ -144,10 +148,10 @@ assert.ok(packagesHook.includes("discountedPrice: packagePriceFor(input.template
 assert.ok(read("src/lib/patient-packages.ts").includes("Frozen snapshot of the template at the moment of purchase."));
 
 // ── Copy Current Prices ──────────────────────────────────────────────
-const copied = copyPricesForNewList("01/01/2028", library, y2027);
-assert.deepEqual(copied.prices, { "tx-cmt": 75, "tx-massage": 50 }, "copies the list in effect on the new date");
+const copied = copyPricesForNewList(library, y2027);
+assert.deepEqual(copied.prices, { "tx-cmt": 75, "tx-massage": 50 }, "copies the latest list");
 assert.deepEqual(copied.packagePrices, { "pkg-gold": 550 });
-assert.deepEqual(copyPricesForNewList("01/01/2027", library, none).prices, { "tx-cmt": 65, "tx-massage": 45 });
+assert.deepEqual(copyPricesForNewList(library, none).prices, { "tx-cmt": 65, "tx-massage": 45 });
 
 // ── Moving a visit across a cutover ──────────────────────────────────
 assert.equal(crossesPriceCutover("12/30/2026", "01/02/2027", y2027), true);
@@ -169,10 +173,72 @@ assert.equal(read("src/lib/billing-macros.ts").includes("price-schedules"), fals
 
 // ── Settings UI labels (Title Case) ──────────────────────────────────
 const section = read("src/components/price-schedules-section.tsx");
-for (const label of ["Price Schedules", "Add Price Schedule", "Effective Date", "Copy Current Prices", "Read Only", "Edit Prices", "View Prices", "In Use Now", "Upcoming"]) {
+for (const label of ["Price Schedules", "Add Price Schedule", "Effective Date", "Copy Latest Prices", "Read Only", "Edit Prices", "View Prices", "In Use Now", "Upcoming"]) {
   assert.ok(section.includes(label), `label: ${label}`);
 }
 assert.ok(section.includes("treatment-table-grid"), "reuses the Treatment Macros table grid");
 assert.ok(read("src/components/billing-macro-settings-panel.tsx").includes('from "@/components/treatment-table-grid"'));
 
 console.log("price-schedules: all tests pass");
+
+// ── v2: prices live in Price Schedules; base list editable ───────────
+// Existing offices have no basePrices saved: the base list is exactly the
+// Treatment Macro prices, so nothing changes on release.
+assert.equal(priceFor("tx-cmt", "06/01/2026", library, y2027), 65);
+assert.equal(priceFor("tx-cmt", "06/01/2026", library, none), 65);
+assert.equal(packagePriceFor(gold, "06/01/2026", y2027), 500);
+
+// After the base list is edited in Price Schedules, base dates use it.
+const baseEdited: PriceScheduleConfig = { ...y2027, basePrices: { "tx-cmt": 70 }, basePackagePrices: { "pkg-gold": 480 } };
+assert.equal(priceFor("tx-cmt", "06/01/2026", library, baseEdited), 70);
+assert.equal(priceFor("tx-massage", "06/01/2026", library, baseEdited), 45, "a treatment missing from basePrices keeps its old price");
+assert.equal(priceFor("tx-cmt", "01/05/2027", library, baseEdited), 75, "dated lists are unaffected");
+assert.equal(packagePriceFor(gold, "06/01/2026", baseEdited), 480);
+assert.equal(packagePriceFor(gold, "01/05/2027", baseEdited), 550);
+
+// Saved base prices win over a later change to the old Treatment Macro price.
+const macroChanged = { ...library, treatments: library.treatments.map((t) => (t.id === "tx-cmt" ? { ...t, unitPrice: 1 } : t)) };
+assert.equal(priceFor("tx-cmt", "06/01/2026", macroChanged, baseEdited), 70);
+assert.equal(basePriceOf(macroChanged.treatments[0], y2027), macroChanged.treatments[0].unitPrice);
+
+// The snapshot saved on the first base edit keeps every current price.
+const snap = basePriceSnapshot(library, y2027);
+assert.deepEqual(snap.basePrices, { "tx-cmt": 65, "tx-massage": 45 });
+assert.deepEqual(snap.basePackagePrices, { "pkg-gold": 500 });
+
+// normalize keeps base prices and drops junk.
+const norm = normalizePriceSchedules({ schedules: [], basePrices: { "tx-cmt": "70", bad: "x" }, basePackagePrices: { "pkg-gold": 480 } });
+assert.deepEqual(norm.basePrices, { "tx-cmt": 70 });
+assert.deepEqual(norm.basePackagePrices, { "pkg-gold": 480 });
+assert.equal("basePrices" in normalizePriceSchedules({ schedules: [] }), false, "no basePrices key = old data, unchanged");
+
+// Copy Latest Prices copies the newest list even when the new date is earlier.
+const twoLists: PriceScheduleConfig = {
+  schedules: [
+    { ...y2027.schedules[0], id: "a", effectiveFrom: "01/01/2027" },
+    { ...y2027.schedules[0], id: "b", effectiveFrom: "01/01/2028", prices: { "tx-cmt": 80, "tx-massage": 55 } },
+  ],
+};
+assert.deepEqual(copyPricesForNewList(library, twoLists).prices, { "tx-cmt": 80, "tx-massage": 55 });
+
+// Settings shows the price of the list in use today.
+assert.equal(currentPriceOf(library.treatments[0], none, new Date(2026, 5, 1)), 65);
+
+// Treatment Macros no longer edits prices.
+const tmPanel = read("src/components/billing-macro-settings-panel.tsx");
+assert.equal(tmPanel.includes('aria-label="Price ($)"'), false, "Treatment Macros has no price boxes");
+assert.equal(tmPanel.includes("unitPrice"), false, "Treatment Macros does not touch prices");
+const psSection = read("src/components/price-schedules-section.tsx");
+assert.ok(psSection.includes("setSchedulePrice(editId, \"treatment\", t.id, n)"), "base list prices are editable in Price Schedules");
+assert.ok(psSection.includes("Copy Latest Prices"));
+
+// The visit chip is short and quiet: "24/26 PS", "27+ PS", full name on hover.
+assert.equal(shortPriceListLabel("2024–2026"), "24/26 PS");
+assert.equal(shortPriceListLabel("2027–Present"), "27+ PS");
+assert.equal(shortPriceListLabel("2027"), "27 PS");
+assert.equal(shortPriceListLabel("Through 2026"), "≤26 PS");
+const chipSrc = read("src/components/price-list-chip.tsx");
+assert.ok(chipSrc.includes("title={full}"), "full name on hover");
+assert.ok(read("src/components/encounter-workspace.tsx").includes("compact\n                          suffix=\"Prices\""), "visit chip uses the compact chip");
+
+console.log("price-schedules v2 checks passed");

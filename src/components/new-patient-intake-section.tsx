@@ -11,6 +11,8 @@ import {
   type NewPatientIntakeVisit,
 } from "@/lib/patient-list-intake";
 import type { PatientRecord } from "@/lib/mock-data";
+import { MissingInfoChip } from "@/components/missing-info";
+import type { MissingInfoKey } from "@/lib/missing-info";
 
 /** "Last, First" (or a plain full name) into the same parts the Patient List phone uses. */
 function splitFullName(fullName: string): { firstName: string; lastName: string } {
@@ -93,11 +95,14 @@ export function NewPatientIntakeSection({
   patients,
   onAddCase,
   schedule,
+  missingInfoFor,
 }: {
   patients: IntakeRow[];
   onAddCase?: (patientId: string) => void;
   /** The full schedule (or its intake index), to show each row's New Patient visit date and time. */
   schedule?: NewPatientIntakeVisit[] | NewPatientIntakeIndex;
+  /** Missing Info chip for a row (same shared check as the Case List). */
+  missingInfoFor?: (patient: IntakeRow) => MissingInfoKey[];
 }) {
   if (patients.length === 0) return null;
   return (
@@ -113,6 +118,11 @@ export function NewPatientIntakeSection({
               <Link className="font-semibold text-[var(--brand-primary)] hover:underline" href={`/patients/${patient.id}`}>
                 {patient.fullName}
               </Link>
+              {missingInfoFor && (
+                <span className="ml-2 inline-flex align-middle">
+                  <MissingInfoChip keys={missingInfoFor(patient)} />
+                </span>
+              )}
               {patient.phone && (
                 <p className="text-sm text-[var(--text-muted)]">
                   <SmsSendMenu

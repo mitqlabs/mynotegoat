@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { logActivity } from "@/lib/activity-log";
 import { onLocalChange } from "@/lib/local-sync";
+import { loadBillingMacroLibrary } from "@/lib/billing-macros";
 import {
+  BASE_PRICE_LIST_ID,
+  basePriceSnapshot,
   PRICE_SCHEDULES_KEY,
   loadPriceSchedules,
   normalizePriceSchedules,
@@ -61,14 +64,32 @@ export function usePriceSchedules() {
     [update],
   );
 
+  /**
+   * Sets one price on a list. scheduleId "base" edits the base list: the
+   * first base edit saves a full copy of the base prices (each treatment's
+   * current base price), so later changes to Treatment Macros can't move them.
+   */
   const setSchedulePrice = useCallback(
     (scheduleId: string, kind: "treatment" | "package", itemId: string, price: number) => {
+      const value = Math.max(0, Number(price) || 0);
+      if (scheduleId === BASE_PRICE_LIST_ID) {
+        const snapshot = basePriceSnapshot(loadBillingMacroLibrary(), loadPriceSchedules());
+        update((c) => ({
+          ...c,
+          basePrices: { ...(c.basePrices ?? snapshot.basePrices), ...(kind === "treatment" ? { [itemId]: value } : {}) },
+          basePackagePrices: {
+            ...(c.basePackagePrices ?? snapshot.basePackagePrices),
+            ...(kind === "package" ? { [itemId]: value } : {}),
+          },
+        }));
+        return;
+      }
       update((c) => ({
         ...c,
         schedules: c.schedules.map((s) => {
           if (s.id !== scheduleId) return s;
           const field = kind === "treatment" ? "prices" : "packagePrices";
-          return { ...s, [field]: { ...s[field], [itemId]: Math.max(0, Number(price) || 0) }, updatedAt: new Date().toISOString() };
+          return { ...s, [field]: { ...s[field], [itemId]: value }, updatedAt: new Date().toISOString() };
         }),
       }));
     },

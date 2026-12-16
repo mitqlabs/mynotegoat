@@ -6,6 +6,8 @@ import { isDecompressionSinglePick } from "@/lib/treatment-plans";
 import { matchesSearchQuery } from "@/lib/search-match";
 import { useRef, useMemo, useState } from "react";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
+import { usePriceSchedules } from "@/hooks/use-price-schedules";
+import { currentPriceOf, priceForCharge } from "@/lib/price-schedules";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { RichTextTemplateEditor, type RichTextTemplateEditorHandle } from "@/components/rich-text-template-editor";
 import { macroDateSources, readMacroDateSource } from "@/lib/macro-date-sources";
@@ -179,6 +181,8 @@ export function MacroSettingsPanel() {
   // a CPT/price change in Billing Macros automatically flows through to
   // anything this macro links to — no duplicate typing, no drift.
   const { billingMacros } = useBillingMacros();
+  // Prices shown next to treatments come from Price Schedules (list in use today).
+  const { priceSchedules } = usePriceSchedules();
   const activeTreatments = useMemo(
     () => billingMacros.treatments.filter((t) => t.active),
     [billingMacros.treatments],
@@ -1190,7 +1194,9 @@ export function MacroSettingsPanel() {
                               }}
                               title={
                                 linked
-                                  ? `Linked charge: ${linked.procedureCode} ${linked.name} — $${linked.unitPrice.toFixed(2)} • drag to reorder`
+                                  ? `Linked charge: ${linked.procedureCode} ${linked.name} — $${(
+                                      priceForCharge(linked, "", linked.unitPrice, billingMacros, priceSchedules)
+                                    ).toFixed(2)} • drag to reorder`
                                   : "Drag to reorder"
                               }
                             >
@@ -1356,7 +1362,7 @@ export function MacroSettingsPanel() {
                                                     name: treatment.name.trim(),
                                                     unitPrice: Math.max(
                                                       0,
-                                                      Number(treatment.unitPrice) || 0,
+                                                      Number(currentPriceOf(treatment, priceSchedules)) || 0,
                                                     ),
                                                   },
                                                 },
@@ -1373,7 +1379,7 @@ export function MacroSettingsPanel() {
                                             {treatment.name}
                                           </span>
                                           <span className="text-[var(--text-muted)]">
-                                            ${treatment.unitPrice.toFixed(2)}
+                                            ${currentPriceOf(treatment, priceSchedules).toFixed(2)}
                                           </span>
                                           {isCurrent && (
                                             <span className="text-emerald-700">✓</span>

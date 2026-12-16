@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { ageOn } from "@/lib/age";
 import { PatientCaseHeaderFields, type PatientPersonDraft } from "@/components/patient-person-fields";
+import { MissingInfoWarning } from "@/components/missing-info";
+import type { MissingInfoKey } from "@/lib/missing-info";
+import { PatientPhotoControl } from "@/components/patient-photo-cropper";
 
 type Crumb = { id: string; name: string };
 
@@ -16,6 +19,7 @@ export function PatientFileHeader({
   recordLabel,
   name,
   photoSrc,
+  photoUpload,
   person,
   onPersonChange,
   onTextRemindersOff,
@@ -25,6 +29,7 @@ export function PatientFileHeader({
   alertDraft,
   onAlertDraftChange,
   onAddAlert,
+  missingInfo,
 }: {
   folderCrumb: Crumb | null;
   /** First sidebar list. Case List when that is set first; otherwise Patient List. */
@@ -33,6 +38,8 @@ export function PatientFileHeader({
   recordLabel: string;
   name: string;
   photoSrc?: string;
+  /** Same photo button as the patient profile. When set, it replaces the display-only photo. */
+  photoUpload?: { caseIds: string[]; onSave: (dataUrl: string) => void } | null;
   person: PatientPersonDraft;
   onPersonChange: (next: PatientPersonDraft) => void;
   onTextRemindersOff?: (off: boolean) => void;
@@ -42,6 +49,8 @@ export function PatientFileHeader({
   alertDraft: string;
   onAlertDraftChange: (value: string) => void;
   onAddAlert: (text: string) => void;
+  /** Missing Info: blank must-have fields. Shows the warning and amber outlines. */
+  missingInfo?: readonly MissingInfoKey[];
 }) {
   const age = ageOn(person.dob);
   const listPath = listHref === "/cases" ? "/cases" : "/patients";
@@ -55,7 +64,11 @@ export function PatientFileHeader({
 
   return (
     <div className="case-header">
-      {photoSrc ? (
+      {photoUpload ? (
+        <div className="case-header-photo-upload">
+          <PatientPhotoControl caseIds={photoUpload.caseIds} name={name} onSave={photoUpload.onSave} photo={photoSrc || undefined} />
+        </div>
+      ) : photoSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img alt="" className="case-header-photo rounded-xl object-cover" src={photoSrc} />
       ) : null}
@@ -123,11 +136,13 @@ export function PatientFileHeader({
             + Alert
           </button>
         </div>
+        {missingInfo && missingInfo.length > 0 && <MissingInfoWarning className="mt-1.5" keys={missingInfo} />}
       </div>
       <div className="case-header-info @container min-w-0" data-patient-demographics>
         <PatientCaseHeaderFields
           onAddToContacts={onAddToContacts}
           onChange={onPersonChange}
+          missingInfo={missingInfo}
           onTextRemindersOff={onTextRemindersOff}
           value={person}
         />
