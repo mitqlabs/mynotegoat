@@ -1,6 +1,7 @@
 "use client";
 
 import { displayFileName } from "@/lib/file-display-name";
+import { calcAsk, calcOffer, type AskMode } from "@/lib/ask-calculator";
 import { mainEmailOf } from "@/lib/contact-email";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
@@ -759,93 +760,116 @@ function formatCalcMoney(value: number) {
 
 // Scratch "what should we ask for" tool. Nothing here is saved.
 function AskCalculator({ billed }: { billed: number }) {
-  const [mode, setMode] = useState<"pct" | "amt">("pct");
+  const [mode, setMode] = useState<AskMode>("pct");
   const [value, setValue] = useState("");
   const [offer, setOffer] = useState("");
-  const o = Number.parseFloat(offer);
-  const offerValid = billed > 0 && Number.isFinite(o) && o >= 0;
-  const reduction = offerValid ? billed - o : null;
-  const offerDisc = offerValid ? ((billed - o) / billed) * 100 : null;
-  const n = Number.parseFloat(value);
-  const valid = billed > 0 && Number.isFinite(n) && n >= 0;
-  const pct = valid ? (mode === "pct" ? n : (n / billed) * 100) : null;
-  const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
-  const disc = pct === null ? null : 100 - pct;
-  const pill = "h-8 w-[3.75rem] shrink-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-md border border-[var(--line-soft)] bg-white py-1 tabular-nums";
+  const offerResult = calcOffer(billed, offer);
+  const askResult = calcAsk(billed, mode, value);
+  const input =
+    "h-11 w-full min-w-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-lg border border-[var(--line-soft)] bg-white py-1.5 text-lg tabular-nums";
+  const row = "flex items-baseline justify-between gap-3 py-0.5";
+  const label = "text-base text-[var(--text-muted)]";
+  const amount = "text-lg font-semibold tabular-nums text-[var(--text-main)]";
+  const money = (v: number | undefined) => (v === undefined ? "-" : formatCalcMoney(v));
+  const percent = (v: number | undefined) => formatPercentage(v === undefined ? null : v);
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-2 py-2 text-sm sm:w-auto">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-0">
-      <div className="grid min-w-0 content-start gap-y-1.5 sm:pr-2">
-        <div className="flex h-8 min-w-0 items-center gap-1.5">
-          <span className="shrink-0 font-medium text-[var(--text-muted)]">Offer</span>
-          <div className="relative h-8 w-[3.75rem] shrink-0">
-            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={offer}
-              onChange={(e) => setOffer(e.target.value)}
-              placeholder="0"
-              aria-label="Offer amount"
-              className={`${pill} w-full pl-5 pr-1`}
-            />
+    <div className="w-full rounded-xl border border-[var(--line-soft)] bg-white/60 px-4 py-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-0">
+        <div className="grid min-w-0 content-start gap-y-2.5 sm:pr-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="w-14 shrink-0 text-lg font-semibold text-[var(--text-main)]">Offer</span>
+            <div className="relative min-w-0 flex-1 sm:max-w-[12rem]">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">$</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={offer}
+                onChange={(e) => setOffer(e.target.value)}
+                placeholder="0"
+                aria-label="Offer amount"
+                className={`${input} pl-8 pr-3`}
+              />
+            </div>
+          </div>
+          <div className={row}>
+            <span className={label}>Reduction</span>
+            <span className={amount}>{money(offerResult?.reduction)}</span>
+          </div>
+          <div className={row}>
+            <span className={label}>Discount</span>
+            <span className={amount}>{percent(offerResult?.discountPct)}</span>
+          </div>
+          <div className={row}>
+            <span className={label}>% Of Bill Paid</span>
+            <span className={amount}>{percent(offerResult?.paidPct)}</span>
           </div>
         </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="text-[var(--text-muted)]">Reduction</span>
-          <span className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</span>
-        </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="text-[var(--text-muted)]">Discount</span>
-          <span className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</span>
-        </div>
-      </div>
-      <div className="grid min-w-0 content-start gap-y-1.5 border-t border-[var(--line-soft)] pt-2 sm:border-l sm:border-t-0 sm:pl-2 sm:pt-0">
-        <div className="flex h-8 min-w-0 items-center gap-1">
-          <span className="shrink-0 font-medium text-[var(--text-muted)]">Ask</span>
-          <div className="flex h-8 shrink-0 overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
-            {(["pct", "amt"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => { setMode(m); setValue(""); }}
-                className={`px-1 font-medium ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
-              >
-                {m === "pct" ? "%" : "$"}
-              </button>
-            ))}
+        <div className="grid min-w-0 content-start gap-y-2.5 border-t border-[var(--line-soft)] pt-4 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="shrink-0 text-lg font-semibold text-[var(--text-main)]">Ask</span>
+            <div className="flex h-11 shrink-0 overflow-hidden rounded-lg border border-[var(--line-soft)] text-base">
+              {(["pct", "amt"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => { setMode(m); setValue(""); }}
+                  aria-pressed={mode === m}
+                  className={`px-3 font-semibold ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
+                >
+                  {m === "pct" ? "%" : "$"}
+                </button>
+              ))}
+            </div>
+            <div className="relative min-w-0 flex-1 sm:max-w-[12rem]">
+              {mode === "amt" && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">$</span>}
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder={mode === "pct" ? "50" : "1000"}
+                aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
+                className={`${input} ${mode === "amt" ? "pl-8 pr-3" : "pl-3 pr-8"}`}
+              />
+              {mode === "pct" && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">%</span>}
+            </div>
           </div>
-          <div className="relative h-8 w-[3.75rem] shrink-0">
-            {mode === "amt" && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>}
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={mode === "pct" ? "50" : "1000"}
-              aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
-              className={`${pill} w-full ${mode === "amt" ? "pl-5 pr-1" : "pl-2 pr-5"}`}
-            />
-            {mode === "pct" && <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">%</span>}
-          </div>
+          {mode === "pct" ? (
+            <>
+              <div className={row}>
+                <span className={label}>Ask For</span>
+                <span className={amount}>{money(askResult?.askFor)}</span>
+              </div>
+              <div className={row}>
+                <span className={label}>Discount Amount</span>
+                <span className={amount}>{money(askResult?.discountAmt)}</span>
+              </div>
+              <div className={row}>
+                <span className={label}>Discount %</span>
+                <span className={amount}>{percent(askResult?.discountPct)}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={row}>
+                <span className={label}>Discount Amount</span>
+                <span className={amount}>{money(askResult?.discountAmt)}</span>
+              </div>
+              <div className={row}>
+                <span className={label}>% Of Bill Paid</span>
+                <span className={amount}>{percent(askResult?.paidPct)}</span>
+              </div>
+              <div className={row}>
+                <span className={label}>Discount %</span>
+                <span className={amount}>{percent(askResult?.discountPct)}</span>
+              </div>
+            </>
+          )}
         </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="text-[var(--text-muted)]">{mode === "pct" ? "Ask For" : "% of Billed"}</span>
-          <span className="font-medium text-[var(--text-main)]">
-            {mode === "pct" ? (amt === null ? "-" : formatCalcMoney(amt)) : formatPercentage(pct)}
-          </span>
-        </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="shrink-0 text-[var(--text-muted)]">Discount</span>
-          <span className="text-right font-medium text-[var(--text-main)]">
-            {disc === null || amt === null ? "-" : `${formatPercentage(disc)} (${formatCalcMoney(billed - amt)})`}
-          </span>
-        </div>
-      </div>
       </div>
     </div>
   );
@@ -8254,7 +8278,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="@container"><div className="grid grid-cols-1 items-start gap-3 @min-[27rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="grid grid-cols-1 items-start gap-3">
                 <dl className="min-w-0 space-y-1.5 text-sm sm:text-base">
                   <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
@@ -8284,7 +8308,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </div>
                 </dl>
                 <AskCalculator billed={billedAmountValue} />
-                </div></div>
+                </div>
               </div>
 
               {/* Review lives in the pill beside Lien and Case Status at the top. */}
