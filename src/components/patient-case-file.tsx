@@ -2,6 +2,7 @@
 
 import { displayFileName } from "@/lib/file-display-name";
 import { mainEmailOf } from "@/lib/contact-email";
+import { PatientFileCopyToDialog } from "@/components/patient-file-copy-to";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
@@ -7931,6 +7932,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                             canShare={canShare}
                             emailing={emailingFileId === file.id}
                             file={file}
+                            onCopyTo={fileActions.startCopyToFile}
                             onDelete={handlePatientFileDelete}
                             onDownload={downloadPatientFile}
                             onEmail={handleEmailPatientFile}
@@ -9803,6 +9805,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         onClose={() => setScannerOpen(false)}
         open={scannerOpen}
       />}
+
+      {fileActions.copyToFile && (
+        <PatientFileCopyToDialog
+          file={fileActions.copyToFile}
+          onClose={fileActions.closeCopyToFile}
+          onCopied={setFileManagerState}
+        />
+      )}
 
 
       {showDeleteModal && (
