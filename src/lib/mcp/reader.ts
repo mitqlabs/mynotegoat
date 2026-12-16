@@ -83,6 +83,19 @@ export interface AuditRowInput {
   details: Record<string, unknown>;
 }
 
+/** One patient's encounter notes, with the note text (only for chief complaints / goat_read_encounter). */
+export interface EncounterNoteTextRow {
+  id: string;
+  patient_id: string;
+  patient_name: string;
+  provider: string;
+  appointment_type: string;
+  encounter_date: string;
+  signed: boolean | null;
+  signed_at: string | null;
+  soap: Record<string, unknown> | null;
+}
+
 export interface AppointmentRowLite {
   id: string;
   patient_id: string;
@@ -102,6 +115,9 @@ export const PATIENT_COLUMNS =
 /** Never includes `soap` or `macro_runs` (the note text). */
 export const ENCOUNTER_COLUMNS =
   "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at";
+/** Note text columns, read only by the chief complaints lookup and goat_read_encounter. */
+export const NOTE_TEXT_COLUMNS =
+  "id, patient_id, patient_name, provider, appointment_type, encounter_date, signed, signed_at, soap";
 export const FILE_COLUMNS = "id, folder_id, name, mime_type, size_bytes, deleted, created_at_record";
 export const APPOINTMENT_COLUMNS =
   "id, patient_id, patient_name, provider, location, appointment_type, room, date, start_time, duration_min, status";
@@ -118,6 +134,10 @@ export interface McpReader {
   /** Encounter dates are stored as MM/DD/YYYY text, so date ranges are filtered by the tool, not here. */
   encounters(workspaceId: string, range: { patientIds?: string[] }): Promise<Lookup<EncounterRowLite[]>>;
   files(workspaceId: string): Promise<Lookup<FileRowLite[]>>;
+  /** One patient's notes with their text. Read-only; only called for people who can open notes. */
+  encounterNotesForPatient(workspaceId: string, patientId: string): Promise<Lookup<EncounterNoteTextRow[]>>;
+  /** One note by id, with its text. Read-only; only called for people who can open notes. */
+  encounterNoteById(workspaceId: string, encounterId: string): Promise<Lookup<EncounterNoteTextRow | null>>;
 }
 
 /**
@@ -197,6 +217,22 @@ export function supabaseReader(db: SupabaseClient): McpReader {
         if (range.patientIds?.length) q = q.in("patient_id", range.patientIds.slice(0, 50));
         return q.order("id", { ascending: true }).range(from, to);
       });
+    },
+    async encounterNotesForPatient(workspaceId, patientId) {
+      return pageAll<EncounterNoteTextRow>((from, to) =>
+        db.from("encounter_notes").select(NOTE_TEXT_COLUMNS).eq("workspace_id", workspaceId).eq("patient_id", patientId).order("id", { ascending: true }).range(from, to),
+      );
+    },
+    async encounterNoteById(workspaceId, encounterId) {
+      const { data, error } = await db
+        .from("encounter_notes")
+        .select(NOTE_TEXT_COLUMNS)
+        .eq("workspace_id", workspaceId)
+        .eq("id", encounterId)
+        .limit(1)
+        .maybeSingle();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, data: (data as EncounterNoteTextRow | null) ?? null };
     },
     files(workspaceId) {
       return pageAll<FileRowLite>((from, to) =>

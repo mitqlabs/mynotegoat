@@ -8,6 +8,9 @@ import { apptStatus, type GoatApptStatus } from "@/lib/goat-appointments";
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { searchDigits } from "@/lib/search-match";
 import { isInNewPatientIntake } from "@/lib/patient-list-intake";
+import { chiefComplaintsFor } from "@/lib/mcp/chief-complaints";
+import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
+import { initialExamWithFallback } from "@/lib/mcp/tools/snapshot-tool";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { locationLabel } from "@/lib/office-settings";
 import { MCP_AREAS, roleLabel } from "@/lib/mcp/access";
@@ -32,6 +35,8 @@ import {
 } from "@/lib/mcp/tools/shared";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import { loadPatients } from "@/lib/mcp/data";
+import { billingSummaryFor } from "@/lib/mcp/billing-summary";
+import { newPatientsForDay } from "@/lib/mcp/new-patients";
 
 export const LIST_CAP = 50;
 
@@ -201,36 +206,41 @@ export const searchPatientsTool: ToolDef<typeof searchInput> = {
   },
 };
 
-const getPatientInput = z.object({
-  patient: z.string().min(1).max(120).describe("Patient id (from goat_search_patients) or a name."),
-});
+const getPatientInput = z.object({ ...patientLookupShape });
 
 export const getPatientTool: ToolDef<typeof getPatientInput> = {
   name: "goat_get_patient",
   title: "Patient Details",
   description:
-    "One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, key case dates, and their last checked-out and next scheduled visit when this person can open the Schedule. No SOAP text and no billing figures.",
+    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (the Chief Complaints section under Objective in the INITIAL visit's note, with its date, visit type and signed flag; complaint sections from later notes, if any, are listed separately as later_complaints; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
   kind: "read",
   area: "patients",
   input: getPatientInput,
   async run(caller, args, now) {
     const patients = await loadPatients(caller);
     if (!patients) return { ok: false, refusal: CANT_VERIFY };
-    const pick = pickPatient(caller, patients, args.patient);
+    const who = patientArgOf(args);
+    if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+    const pick = pickPatient(caller, patients, who);
     if (!("patient" in pick)) return pick;
     const p = pick.patient;
     const today = isoDateInZone(now, caller.timezone);
     const canSchedule = caller.access.canView("appointments");
+    const m = p.matrix ?? {};
+    const initialBlank = !((m.initialExam ?? "").trim()) || (m.initialExam ?? "").trim() === "-";
+    // Independent lookups run side by side.
+    const [apptRes, billing, complaints, fallbackEnc] = await Promise.all([
+      canSchedule || initialBlank ? caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
+      billingSummaryFor(caller, p),
+      chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam),
+      initialBlank ? caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
+    ]);
     let visits: AppointmentRowLite[] = [];
     let visitsKnown = false;
-    if (canSchedule) {
-      const res = await caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] });
-      if (res.ok) {
-        visits = visitsFor(p, res.data);
-        visitsKnown = true;
-      }
+    if (canSchedule && apptRes?.ok) {
+      visits = visitsFor(p, apptRes.data);
+      visitsKnown = true;
     }
-    const m = p.matrix ?? {};
     const hidden = caller.access.sectionHidden;
     const caseDates: Record<string, string> = {};
     const put = (key: string, label: string) => {
@@ -238,6 +248,13 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
       if (v && v !== "-") caseDates[label] = v;
     };
     put("initialExam", "initial_exam");
+    let initialExamFallback: ReturnType<typeof initialExamWithFallback> | null = null;
+    if (initialBlank) {
+      const allVisits = apptRes?.ok ? visitsFor(p, apptRes.data) : [];
+      const encs = fallbackEnc?.ok ? fallbackEnc.data.filter((e) => e.patient_id === p.id) : [];
+      initialExamFallback = initialExamWithFallback("", encs, allVisits);
+      if (initialExamFallback.fallback) caseDates.initial_exam = initialExamFallback.date;
+    }
     if (!hidden("reExam")) {
       put("reExam1", "re_exam_1");
       put("reExam2", "re_exam_2");
@@ -264,7 +281,10 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
         address: p.address || "",
         alerts: (p.alerts ?? []).filter((a) => typeof a === "string" && a.trim()),
         in_new_patient_intake: intake,
+        billing_summary: billing,
         case_dates: caseDates,
+        chief_complaints: complaints,
+        ...(initialExamFallback?.fallback ? { initial_exam_fallback: { date: initialExamFallback.date, fallback: true, from: initialExamFallback.fallback_from, note: "The Initial Exam box is blank, so this is the first visit date (fallback)." } } : {}),
         related_cases: hidden("relatedCases") ? [] : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
         visits: !canSchedule
           ? { available: false, why: "This person can't open the Schedule." }
@@ -288,9 +308,11 @@ const scheduleInput = z.object({
 
 export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
   name: "goat_schedule_day",
-  title: "Schedule For A Day",
+  title: "Schedule And New Patients For A Day",
   description:
-    "The schedule for one day: time, patient, visit type, status, provider, room, and location, plus counts by status. \"Who hasn't checked in\" means visits still Scheduled that day.",
+    "The schedule for one day: time, patient, visit type, status, provider, room, and location, plus counts by status. \"Who hasn't checked in\" means visits still Scheduled that day. " +
+    "For any new-patient question (\"who do I have left for new patients today\", \"new patients today\", \"new patient intake\"), use this tool and answer from its new_patients part: " +
+    "new patients means BOTH the new-patient visits booked that day (Booked Today) AND everyone still in New Patient Intake, including people not booked yet and people with no case. Always list both groups.",
   kind: "read",
   area: "appointments",
   input: scheduleInput,
@@ -311,9 +333,17 @@ export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
       const s = apptStatus(a.status);
       counts[s] = (counts[s] ?? 0) + 1;
     }
+    let newPatients: unknown = { available: false, why: "Your NoteGoat role can't open the Patient List, so G.O.A.T. can't check New Patient Intake." };
+    if (caller.access.canView("patients")) {
+      const all = await caller.reader.appointments(caller.workspaceId, {});
+      newPatients = all.ok
+        ? newPatientsForDay({ caller, scope: loc.scope, day, today, patients, appts: all.data })
+        : { available: false, why: "New Patient Intake couldn't be read just now." };
+    }
     return {
       ok: true,
       data: {
+        new_patients: newPatients,
         date: usDate(day),
         weekday: weekdayName(day),
         is_today: day === today,

@@ -13,6 +13,7 @@ import {
 } from "@/lib/file-manager";
 import { joinCaseNumberPrefix, patientIdForFolder, splitCaseNumberPrefix } from "@/lib/file-naming";
 import { caseNamePrefixFor, deleteFileFromStorage, downloadFile, getSignedUrl } from "@/lib/file-storage";
+import { displayFileName, downloadFileName, withRealFileExtension } from "@/lib/file-display-name";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { getPatientById, type PatientRecord } from "@/lib/mock-data";
 import { loadOfficeSettings } from "@/lib/office-settings";
@@ -64,7 +65,7 @@ export function usePatientFileActions(options?: {
     async (file: FileRecord) => {
       if (
         !(await appConfirm(
-          `Permanently delete "${file.name}"?\n\nThis file will be removed from the cloud forever and cannot be recovered.`,
+          `Permanently delete "${displayFileName(file.name)}"?\n\nThis file will be removed from the cloud forever and cannot be recovered.`,
         ))
       ) {
         return;
@@ -93,13 +94,17 @@ export function usePatientFileActions(options?: {
         caseNamePrefixFor(file.folderId, file.name) ??
         (patient ? splitCaseNumberPrefix(file.name, caseNumberOf(patient), `${lastName}, ${firstName}`) : null);
       setRenamePrefix(split ? split.prefix : null);
-      setRenameDraft(split ? split.label : file.name);
+      setRenameDraft(displayFileName(split ? split.label : file.name));
     },
     [fallbackPatient],
   );
 
   const commitRenameFile = useCallback(() => {
-    const trimmed = renamePrefix ? joinCaseNumberPrefix(renamePrefix, renameDraft) : renameDraft.trim();
+    const original = loadFileManagerState().files.find((f) => f.id === renamingFileId);
+    const edited = original
+      ? withRealFileExtension(renameDraft, original.name, original.storagePath)
+      : renameDraft.trim();
+    const trimmed = renamePrefix ? joinCaseNumberPrefix(renamePrefix, edited) : edited;
     if (!renamingFileId || !trimmed) {
       setRenamingFileId(null);
       return;
@@ -138,7 +143,7 @@ export function usePatientFileActions(options?: {
 
         await downloadFile(file.storagePath, file.name);
 
-        setEmailToast(`"${file.name}" downloaded — check your Downloads folder to attach it.`);
+        setEmailToast(`"${displayFileName(file.name)}" downloaded — check your Downloads folder to attach it.`);
         setTimeout(() => setEmailToast(""), 6000);
 
         // Compose only — open the user's mail app. Never send on its own.
@@ -162,7 +167,7 @@ export function usePatientFileActions(options?: {
       if (error || !url) return;
       const response = await fetch(url);
       const blob = await response.blob();
-      const shareFile = new File([blob], file.name, { type: file.mimeType });
+      const shareFile = new File([blob], downloadFileName(file.name, file.storagePath), { type: file.mimeType });
       const shareData: ShareData = { title: file.name, files: [shareFile] };
       if (navigator.canShare && navigator.canShare(shareData)) {
         await navigator.share(shareData);

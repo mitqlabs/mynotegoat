@@ -5,6 +5,7 @@ import { ageOn } from "@/lib/age";
 import { PatientCaseHeaderFields, type PatientPersonDraft } from "@/components/patient-person-fields";
 import { MissingInfoWarning } from "@/components/missing-info";
 import type { MissingInfoKey } from "@/lib/missing-info";
+import { PatientPhotoControl } from "@/components/patient-photo-cropper";
 
 type Crumb = { id: string; name: string };
 
@@ -18,6 +19,7 @@ export function PatientFileHeader({
   recordLabel,
   name,
   photoSrc,
+  photoUpload,
   person,
   onPersonChange,
   onTextRemindersOff,
@@ -36,6 +38,8 @@ export function PatientFileHeader({
   recordLabel: string;
   name: string;
   photoSrc?: string;
+  /** Same photo button as the patient profile. When set, it replaces the display-only photo. */
+  photoUpload?: { caseIds: string[]; onSave: (dataUrl: string) => void } | null;
   person: PatientPersonDraft;
   onPersonChange: (next: PatientPersonDraft) => void;
   onTextRemindersOff?: (off: boolean) => void;
@@ -60,7 +64,11 @@ export function PatientFileHeader({
 
   return (
     <div className="case-header">
-      {photoSrc ? (
+      {photoUpload ? (
+        <div className="case-header-photo-upload">
+          <PatientPhotoControl caseIds={photoUpload.caseIds} name={name} onSave={photoUpload.onSave} photo={photoSrc || undefined} />
+        </div>
+      ) : photoSrc ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img alt="" className="case-header-photo rounded-xl object-cover" src={photoSrc} />
       ) : null}

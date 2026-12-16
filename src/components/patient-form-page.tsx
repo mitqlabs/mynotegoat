@@ -13,7 +13,10 @@ import {
   type PatientAnswer,
   type PatientAnswers,
   type SnapshotQuestion,
+  withoutOfficeVitals,
 } from "@/lib/patient-forms";
+import { MedicationInput } from "@/components/medication-input";
+import { isMedicationLabel } from "@/lib/medication-suggest";
 import { FORM_STRINGS, type FormLang } from "@/lib/patient-forms-i18n";
 
 type Loaded =
@@ -58,11 +61,13 @@ export function PatientFormPage({ token }: { token: string }) {
         if (res.status === 404) return setLoaded({ kind: "inactive", message: json.message ?? "" });
         return setLoaded({ kind: "error" });
       }
+      // Links sent before vitals moved to the office stop asking for them too (saved answers are kept).
+      const snap = withoutOfficeVitals(json.snapshot as FormSnapshot);
       const a = (json.answers ?? {}) as PatientAnswers;
       latest.current = { answers: a, step: json.step ?? 0 };
       setAnswers(a);
-      setStep(Math.min(json.step ?? 0, (json.snapshot as FormSnapshot).sections.length + 1));
-      setLoaded({ kind: "open", snapshot: json.snapshot, officeName: json.officeName ?? "", formName: json.formName ?? "" });
+      setStep(Math.min(json.step ?? 0, snap.sections.length + 1));
+      setLoaded({ kind: "open", snapshot: snap, officeName: json.officeName ?? "", formName: json.formName ?? "" });
       if (typeof navigator !== "undefined" && /^es\b/i.test(navigator.language) && (json.snapshot as FormSnapshot).introEs) setLang("es");
     } catch {
       setLoaded({ kind: "error" });
@@ -234,6 +239,25 @@ export function PatientFormPage({ token }: { token: string }) {
     const picks = a.picks ?? [];
     const label = pick(q.label, q.labelEs);
     const onlyNo = q.kind === "single" && q.options.length === 1 && /^no\b/i.test(q.options[0].label);
+    const isMedication = isMedicationLabel(q.label) || isMedicationLabel(q.labelEs ?? "");
+    if (q.kind === "text" && isMedication && q.input !== "number" && !q.dateInput) {
+      // Medication Names: suggestions from the built-in list only (nothing from the office's records).
+      return (
+        <label className="block" key={q.key}>
+          <span className="mb-2 block font-semibold">{label}</span>
+          <MedicationInput
+            className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3"
+            includeOffice={false}
+            multiline={q.input === "long"}
+            onChange={(next) => setAnswer(q.key, { other: next })}
+            placeholder={t.typeAnswer}
+            rows={q.input === "long" ? 4 : 1}
+            tone="light"
+            value={a.other ?? ""}
+          />
+        </label>
+      );
+    }
     if (q.kind === "text" && q.input === "long") {
       return (
         <label className="block" key={q.key}>
@@ -301,7 +325,18 @@ export function PatientFormPage({ token }: { token: string }) {
               </label>
             );
           })}
-          {q.allowOther && (
+          {q.allowOther && isMedication && (
+            <MedicationInput
+              ariaLabel={onlyNo ? t.explain : t.other}
+              className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3"
+              includeOffice={false}
+              onChange={(next) => setAnswer(q.key, q.kind === "single" ? { other: next } : { ...a, other: next })}
+              placeholder={onlyNo ? t.explain : t.other}
+              tone="light"
+              value={a.other ?? ""}
+            />
+          )}
+          {q.allowOther && !isMedication && (
             <input
               aria-label={onlyNo ? t.explain : t.other}
               className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3"
