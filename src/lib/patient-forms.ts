@@ -327,6 +327,35 @@ export function findSectionMacro(section: Pick<FormSection, "macroName"> & { kin
 
 const normLabel = (s: string) => s.toLowerCase().replace(/[?.:!,\s]+$/g, "").replace(/\s+/g, " ").trim();
 
+/**
+ * Vitals the office takes at the visit (blood pressure, pulse, ...). Patients are
+ * no longer asked for them on the form; they stay in the office visit note.
+ * Height and weight are not here: the patient can still say them.
+ */
+const OFFICE_VITAL = /\b(blood\s*pressure|systolic|diastolic|bp|pulse|heart\s*rate|hr|respirations?|respiratory|resp\s*rate|temp|temperature|o2|oxygen|spo2|sat)\b/i;
+const OFFICE_VITAL_STRICT = /^\s*(blood\s*pressure|bp|systolic|diastolic|pulse|heart\s*rate|respirations?|respiratory\s*rate|resp\s*rate|temp|temperature|o2\s*sat\w*|oxygen\s*sat\w*|spo2)\b/i;
+
+/**
+ * Is this question one the office measures? Inside the practice's Vitals macro any
+ * vital-sign wording counts; for the practice's own custom questions only a label
+ * that STARTS with a vital sign does (so "Do you have high blood pressure?" stays).
+ */
+export function isOfficeVitalQuestion(sectionMacroName: string, label: string, custom = false): boolean {
+  if (custom) return OFFICE_VITAL_STRICT.test(label);
+  return /vital/i.test(sectionMacroName) && OFFICE_VITAL.test(label);
+}
+
+/** A frozen form without the office-taken vitals (older sent links, same answers kept). */
+export function withoutOfficeVitals(snapshot: FormSnapshot): FormSnapshot {
+  return {
+    ...snapshot,
+    sections: snapshot.sections.map((s) => ({
+      ...s,
+      questions: s.questions.filter((q) => !isOfficeVitalQuestion(s.macroName, q.label, Boolean(s.custom))),
+    })),
+  };
+}
+
 /** Options that only make sense to staff (a blank to fill, or the "DELETE" reminder) are not shown to patients. */
 export function isStaffOnlyOption(option: string): boolean {
   return /_{2,}/.test(option) || /^delete$/i.test(option.trim());
@@ -469,6 +498,7 @@ function resolveCustomQuestions(section: FormSection, macros: MacroTemplate[], m
   for (const q of section.customQuestions ?? []) {
     const label = q.label.trim();
     if (!q.enabled || !label) continue;
+    if (isOfficeVitalQuestion("", label, true)) continue; // the office takes these
     let connect: SnapshotConnect | undefined;
     if (q.connect && q.connect.to !== "none") {
       const rc = resolveConnect(q.connect, macros);
@@ -513,6 +543,7 @@ export function resolveForm(form: FormTemplate, macros: MacroTemplate[], ctx: { 
     const questions: SnapshotQuestion[] = [];
     for (const q of macro.questions) {
       if (!questionPicked(section, q)) continue;
+      if (isOfficeVitalQuestion(macro.buttonName, q.label)) continue; // the office takes these
       const o = section.questions?.[q.id] ?? {};
       let connect: SnapshotConnect | undefined;
       if (o.connect) {
