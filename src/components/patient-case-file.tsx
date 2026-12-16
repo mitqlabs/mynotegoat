@@ -76,7 +76,9 @@ import { editedPatch, flatten, takeExternal, decodeFlat, type Flat } from "@/lib
 import { onLocalChange } from "@/lib/local-sync";
 import { getPatientById, PATIENTS_STORAGE_KEY } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
-import { folderForCase, splitFullName } from "@/lib/patient-folders";
+import { folderForCase, groupPatientCases, splitFullName } from "@/lib/patient-folders";
+import { loadFolderCloud } from "@/lib/patient-folder-store";
+import { savePatientPhoto } from "@/lib/patient-folder-runtime";
 import {
   addAdditionalDoi,
   doiTokens,
@@ -1457,6 +1459,36 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     return { id: `pf-${patient.id}`, name };
   }, [patient.id, patient.fullName, allPatients.length]);
   const patientPhotoSrc = useCasePatientPhoto(folderCrumb?.id ?? null);
+  // Same photo button as the patient profile. "Choose Photo" lists ID files from every case of this person.
+  const folderCaseIds = useMemo(() => {
+    if (!folderCrumb) return [];
+    const folder = groupPatientCases(
+      allPatients.filter((row) => !row.deleted).map((row) => ({
+        id: row.id,
+        fullName: row.fullName,
+        dob: row.dob,
+        phone: row.phone,
+        address: row.address,
+      })),
+    ).folders.find((item) => item.id === folderCrumb.id);
+    return folder ? folder.caseIds : [patient.id];
+  }, [folderCrumb, patient.id, allPatients.length]);
+  // Saving the photo rewrites the person record, so start from the saved person
+  // (same fields the patient profile sends) and fall back to this case's fields.
+  const saveCaseHeaderPhoto = (dataUrl: string) => {
+    if (!folderCrumb) return;
+    const saved = loadFolderCloud().people[folderCrumb.id];
+    void savePatientPhoto(folderCrumb.id, dataUrl, {
+      fullName: saved?.fullName ?? folderCrumb.name,
+      dob: saved?.dob ?? patient.dob,
+      phone: saved?.phone ?? patient.phone,
+      email: saved?.email ?? patient.email ?? "",
+      address: saved?.address ?? patient.address ?? "",
+      sex: saved?.sex ?? patient.sex ?? "",
+      maritalStatus: saved?.maritalStatus ?? patient.maritalStatus ?? "",
+      alerts: saved?.alerts ?? patient.alerts ?? [],
+    });
+  };
   const imagingCenterContacts = useMemo(
     () =>
       contacts
@@ -5410,6 +5442,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             textRemindersOff,
           }}
           photoSrc={patientPhotoSrc}
+          photoUpload={folderCrumb ? { caseIds: folderCaseIds, onSave: saveCaseHeaderPhoto } : null}
         />
       </section>
 

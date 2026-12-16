@@ -1307,7 +1307,7 @@ button.bg-white {
     "photo alerts"
     "info info";
 }
-.case-header:not(:has(.case-header-photo)) {
+.case-header:not(:has(.case-header-photo)):not(:has(.case-header-photo-upload)) {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     "name"
@@ -1320,6 +1320,11 @@ button.bg-white {
   height: 140px;
   object-fit: cover;
 }
+.case-header-photo-upload {
+  grid-area: photo;
+  position: relative;
+  z-index: 5;
+}
 .case-header-name { grid-area: name; }
 .case-header-alerts { grid-area: alerts; }
 .case-header-info { grid-area: info; }
@@ -1330,7 +1335,7 @@ button.bg-white {
       "alerts alerts"
       "info info";
   }
-  .case-header:not(:has(.case-header-photo)) {
+  .case-header:not(:has(.case-header-photo)):not(:has(.case-header-photo-upload)) {
     grid-template-areas:
       "name"
       "alerts"
