@@ -10,6 +10,7 @@ import {
   formatDiscountPercentInput,
   formatPayAmountInput,
   loadCashDiscountInputMode,
+  nowIso,
   payAmountFromPercent,
   percentFromPayAmount,
   saveCashDiscountInputMode,
@@ -171,9 +172,10 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
   const liveEntries = useMemo(
     () =>
       entries.filter(
-        (e) => !e.encounterId || validEncounterIds.has(e.encounterId),
+        (e) =>
+          !e.encounterId || validEncounterIds.has(e.encounterId) || !encountersReady,
       ),
-    [entries, validEncounterIds],
+    [entries, validEncounterIds, encountersReady],
   );
   // Package partial payments show up here as read-only rows (note =
   // package name) and count toward the patient's Paid total.
@@ -300,6 +302,7 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
                 amount: nextAmount,
                 discount: nextDiscountRaw > 0 ? nextDiscountRaw : undefined,
                 note: nextNote.trim() || undefined,
+                updatedAt: nowIso(),
               }
             : e,
         );
@@ -327,62 +330,42 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
     });
   };
 
-  // Cleanup pass:
-  //   1. Dedup entries that share an encounterId (race-condition
-  //      leftovers from before the atomic-commit fix).
-  //   2. Remove orphan entries — encounterId pointing to an encounter
-  //      that no longer exists for this patient (the encounter got
-  //      deleted, the cash payment row didn't).
+  // Cleanup pass: dedup entries that share an encounterId (race-condition
+  // leftovers from before the atomic-commit fix). Runs once per patient
+  // (guarded by dedupedRef).
   //
-  // The dedup half runs once per patient (guarded by dedupedRef).
-  // The orphan half only runs once we've SEEN at least one encounter
-  // for this patient at some point — that guard prevents an empty
-  // initial render (before encounters load from cloud) from nuking
-  // valid linked entries. Once we've seen encounters, the orphan
-  // pass is safe to re-run on every render; if there are no orphans
-  // it's a cheap no-op.
+  // Orphan entries (encounterId pointing to an encounter that no longer
+  // exists for this patient) are NOT deleted any more. The case page's
+  // visit list can be incomplete for a moment — the local note cache is
+  // pruned, and the per-patient cloud fetch arrives later — and "seen at
+  // least one visit" did not mean "every visit loaded". In that window a
+  // real visit's saved payment looked like an orphan and was erased from
+  // this device and the cloud (Payments: the $395 visit's 180 kept
+  // vanishing). Totals already skip orphans through `liveEntries`, and
+  // deleting an encounter still removes its payment directly.
   const dedupedRef = useRef<Set<string>>(new Set());
-  const hasSeenEncountersForPatientRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (encounters.some((e) => e.patientId === patientId)) {
-      hasSeenEncountersForPatientRef.current.add(patientId);
-    }
-  }, [encounters, patientId]);
-  useEffect(() => {
+    if (dedupedRef.current.has(patientId)) return;
+    dedupedRef.current.add(patientId);
+
     const removeIds: string[] = [];
-
-    // Dedup (one-time per patient).
-    if (!dedupedRef.current.has(patientId)) {
-      const byEncounter = new Map<string, CashPaymentEntry[]>();
-      for (const entry of entries) {
-        if (!entry.encounterId) continue;
-        const list = byEncounter.get(entry.encounterId) ?? [];
-        list.push(entry);
-        byEncounter.set(entry.encounterId, list);
-      }
-      for (const [, list] of byEncounter) {
-        if (list.length < 2) continue;
-        const sorted = [...list].sort((a, b) => {
-          if (b.amount !== a.amount) return b.amount - a.amount;
-          const ad = a.discount ?? 0;
-          const bd = b.discount ?? 0;
-          if (bd !== ad) return bd - ad;
-          return (b.createdAt || "").localeCompare(a.createdAt || "");
-        });
-        for (const loser of sorted.slice(1)) removeIds.push(loser.id);
-      }
-      dedupedRef.current.add(patientId);
+    const byEncounter = new Map<string, CashPaymentEntry[]>();
+    for (const entry of entries) {
+      if (!entry.encounterId) continue;
+      const list = byEncounter.get(entry.encounterId) ?? [];
+      list.push(entry);
+      byEncounter.set(entry.encounterId, list);
     }
-
-    // Orphan cleanup — only when we've confirmed encounters loaded
-    // for this patient (so we don't delete valid entries during the
-    // initial empty-encounters render).
-    if (hasSeenEncountersForPatientRef.current.has(patientId)) {
-      for (const entry of entries) {
-        if (!entry.encounterId) continue;
-        if (validEncounterIds.has(entry.encounterId)) continue;
-        removeIds.push(entry.id);
-      }
+    for (const [, list] of byEncounter) {
+      if (list.length < 2) continue;
+      const sorted = [...list].sort((a, b) => {
+        if (b.amount !== a.amount) return b.amount - a.amount;
+        const ad = a.discount ?? 0;
+        const bd = b.discount ?? 0;
+        if (bd !== ad) return bd - ad;
+        return (b.createdAt || "").localeCompare(a.createdAt || "");
+      });
+      for (const loser of sorted.slice(1)) removeIds.push(loser.id);
     }
 
     if (removeIds.length === 0) return;
@@ -390,13 +373,13 @@ export function CashPaymentsSection({ patientId, patientName, packages, appointm
     updatePatientPayments(patientId, (current) =>
       current.filter((e) => !toRemove.has(e.id)),
     );
-  }, [entries, patientId, updatePatientPayments, validEncounterIds]);
+  }, [entries, patientId, updatePatientPayments]);
 
   const handleSetRowPaymentType = (encounterId: string, paymentType: CashPaymentEntry["paymentType"]) => {
     const existing = entries.find((e) => e.encounterId === encounterId);
     if (!existing) return; // payment type select is disabled until a row exists
     updatePatientPayments(patientId, (current) =>
-      current.map((e) => (e.id === existing.id ? { ...e, paymentType } : e)),
+      current.map((e) => (e.id === existing.id ? { ...e, paymentType, updatedAt: nowIso() } : e)),
     );
   };
 

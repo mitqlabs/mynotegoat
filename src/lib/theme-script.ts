@@ -79,10 +79,10 @@ export const THEME_SCRIPT = `(function(){
     var mine=colors(raw&&raw.mine);
     var mineDark=colors(raw&&raw.mineDark);
     if(id==="mine"&&!mine&&!locked) id="blue";
-    // Logged-out pages (sign in, sign up, pending) always wear NoteGoat Blue
+    // Logged-out pages (sign in, sign up, pending, What Is NoteGoat?) always wear NoteGoat Blue
     // Light, whatever this browser remembers. The saved choice is only read,
     // never changed, so it comes back as soon as the person is inside the app.
-    var loggedOut=/^\\/auth(\\/|$)/.test(location.pathname);
+    var loggedOut=/^\\/(auth|what-is-notegoat)(\\/|$)/.test(location.pathname);
     if(loggedOut){ id="blue"; tone="light"; }
     root.setAttribute("data-brand",id);
     root.setAttribute("data-tone",tone);

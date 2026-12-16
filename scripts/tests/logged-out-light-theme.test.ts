@@ -27,7 +27,7 @@ function runBoot(pathname: string, store: Record<string, string>): Attrs {
 const darkBlue = { "casemate.theme-tone.v1": "dark" };
 const darkMine = { "casemate.theme-tone.v1": "dark", "casemate.brand.v1": JSON.stringify({ theme: "sunset" }) };
 
-for (const path of ["/auth", "/auth/login", "/auth/signup", "/auth/pending"]) {
+for (const path of ["/auth", "/auth/login", "/auth/signup", "/auth/pending", "/what-is-notegoat"]) {
   assert.equal(isLoggedOutPath(path), true, `${path} is a logged-out page`);
   for (const store of [darkBlue, darkMine]) {
     const a = runBoot(path, store);

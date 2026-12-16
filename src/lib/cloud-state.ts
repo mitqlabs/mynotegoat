@@ -1141,6 +1141,7 @@ async function bootstrapTableBackedEntities() {
           "casemate.report-templates.v1",
           "casemate.document-templates.v1",
           "casemate.billing-macros.v1",
+          "casemate.price-schedules.v1",
           "casemate.treatment-plan-settings.v1",
         ],
         schedulingSettings: [

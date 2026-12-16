@@ -37,70 +37,10 @@ import type {
 import { normalizeMaritalStatus } from "@/lib/marital-status";
 import { normalizeCompliance } from "@/lib/compliance";
 import { frozenPersonColumns } from "@/lib/patient-folder-guard";
-
-interface PatientRow {
-  id: string;
-  workspace_id: string;
-  full_name: string;
-  dob: string;
-  sex: string | null;
-  marital_status: string | null;
-  phone: string;
-  email: string | null;
-  address: string | null;
-  attorney: string;
-  case_status: string;
-  date_of_loss: string;
-  last_update: string;
-  priority: string;
-  matrix: Record<string, string> | null;
-  related_cases: PatientRecord["relatedCases"] | null;
-  xray_referrals: unknown[] | null;
-  mri_referrals: unknown[] | null;
-  specialist_referrals: unknown[] | null;
-  alerts: string[] | null;
-  is_cash_patient: boolean | null;
-  location_id: string | null;
-  text_reminders_off?: boolean | null;
-  compliance?: string | null;
-  on_patient_list?: boolean | null;
-  created_at?: string;
-  updated_at?: string;
-}
+import { patientRowFrom, type PatientRow } from "@/lib/cloud-rows";
 
 export function patientToRow(patient: PatientRecord, workspaceId: string): PatientRow {
-  // With the folder switch on, person columns stay as they were on the case
-  // row. The folder record holds any edit. With the switch off, frozen is null.
-  const frozen = frozenPersonColumns(patient.id);
-  return {
-    id: patient.id,
-    workspace_id: workspaceId,
-    full_name: frozen ? frozen.fullName : (patient.fullName ?? ""),
-    dob: frozen ? frozen.dob : (patient.dob ?? ""),
-    sex: frozen ? frozen.sex : (patient.sex ?? null),
-    marital_status: frozen ? frozen.maritalStatus : (patient.maritalStatus ?? null),
-    phone: frozen ? frozen.phone : (patient.phone ?? ""),
-    email: frozen ? frozen.email : (patient.email ?? null),
-    address: frozen ? frozen.address : (patient.address ?? null),
-    attorney: patient.attorney ?? "",
-    case_status: patient.caseStatus ?? "Active",
-    date_of_loss: patient.dateOfLoss ?? "",
-    last_update: patient.lastUpdate ?? "",
-    priority: patient.priority ?? "Normal",
-    matrix: patient.matrix ? (patient.matrix as Record<string, string>) : null,
-    related_cases: patient.relatedCases ?? null,
-    xray_referrals: (patient.xrayReferrals as unknown[] | undefined) ?? null,
-    mri_referrals: (patient.mriReferrals as unknown[] | undefined) ?? null,
-    specialist_referrals: (patient.specialistReferrals as unknown[] | undefined) ?? null,
-    alerts: frozen ? frozen.alerts : (patient.alerts ?? null),
-    is_cash_patient: patient.isCashPatient ?? false,
-    location_id: patient.locationId ?? null,
-    text_reminders_off: patient.textRemindersOff === true,
-    // Only sent once a patient has (or had) a Compliance value, so every
-    // other patient save is identical to before and never touches the column.
-    ...(patient.compliance !== undefined ? { compliance: patient.compliance === "" ? null : patient.compliance } : {}),
-    ...(patient.onPatientList === true ? { on_patient_list: true } : {}),
-  };
+  return patientRowFrom(patient, workspaceId, frozenPersonColumns(patient.id));
 }
 
 export function rowToPatient(row: PatientRow): PatientRecord {

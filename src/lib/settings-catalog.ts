@@ -253,6 +253,13 @@ export const settingsSearchCatalog: Array<{
       "icd",
       "billing macros",
       "folder",
+      "price",
+      "prices",
+      "price schedule",
+      "price schedules",
+      "price list",
+      "fee schedule",
+      "effective date",
     ],
     parent: "macros",
   },
@@ -452,10 +459,10 @@ export const settingsSearchCatalog: Array<{
   },
 ];
 
-export const GOAT_SETTINGS_PAGE = { key: "goat", title: "G.O.A.T.", href: "/settings/goat" } as const;
+export const GOAT_SETTINGS_PAGE = { key: "goat", title: "G.O.A.T.", href: "/settings?tab=goat" } as const;
 
 export function settingsHref(key: SettingsSectionKey): string {
-  if (key === "goat") return "/settings/goat#chat";
-  if (key === "goatPage") return "/settings/goat#goat-page";
+  if (key === "goat") return "/settings?tab=goat#chat";
+  if (key === "goatPage") return "/settings?tab=goat#goat-page";
   return `/settings?section=${key}`;
 }

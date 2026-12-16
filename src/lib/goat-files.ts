@@ -189,6 +189,15 @@ async function store(rec: GoatTextRecord) {
   emit();
 }
 
+/**
+ * Put already-extracted text in memory. The text belongs to the FILE (its storage path),
+ * never to its display name, so a renamed file stays read without being read again.
+ */
+export function primeGoatText(rec: GoatTextRecord) {
+  memory.set(rec.path, rec);
+  failed.delete(rec.path);
+}
+
 /** Pull already-extracted text (this device first, then the office cache). */
 export async function loadCachedText(files: FileRecord[]): Promise<void> {
   const todo = files.filter((f) => f.storagePath && isReadable(f) && !memory.has(f.storagePath));
@@ -198,7 +207,7 @@ export async function loadCachedText(files: FileRecord[]): Promise<void> {
       const local = validRecord(await idbGet(f.storagePath), f.storagePath);
       const rec = local ?? (await sidecarGet(f.storagePath));
       if (rec) {
-        memory.set(f.storagePath, rec);
+        primeGoatText(rec);
         if (!local) await idbPut(rec);
         changed = true;
       }
@@ -279,6 +288,8 @@ const textChars = (s: string) => s.replace(/\s+/g, "").length;
 
 export interface GoatReadProgress {
   fileName: string;
+  /** Storage path of the file being read: the file's identity (its name can change by rename). */
+  path: string;
   step: "downloading" | "text" | "ocr";
   page: number;
   pages: number;
@@ -292,7 +303,7 @@ async function readPdf(
   size: number,
   withOcr: boolean,
   previous: GoatTextRecord | null,
-  report: (p: Omit<GoatReadProgress, "fileName">) => void,
+  report: (p: Omit<GoatReadProgress, "fileName" | "path">) => void,
   cancelled: () => boolean,
 ): Promise<GoatTextRecord> {
   const lib = await pdfjs();
@@ -365,7 +376,7 @@ async function readPdf(
   };
 }
 
-async function readImage(blob: Blob, path: string, size: number, withOcr: boolean, report: (p: Omit<GoatReadProgress, "fileName">) => void): Promise<GoatTextRecord> {
+async function readImage(blob: Blob, path: string, size: number, withOcr: boolean, report: (p: Omit<GoatReadProgress, "fileName" | "path">) => void): Promise<GoatTextRecord> {
   if (!withOcr) {
     return { v: VERSION, path, size, method: "ocr", pages: [""], pageCount: 1, pendingOcrPages: [1], extractedAt: new Date().toISOString() };
   }
@@ -451,7 +462,7 @@ async function runQueue() {
         continue;
       }
       currentPath = job.path;
-      const report = (p: Omit<GoatReadProgress, "fileName">) => setState({ current: { fileName: name, ...p } });
+      const report = (p: Omit<GoatReadProgress, "fileName" | "path">) => setState({ current: { fileName: name, path: job.path, ...p } });
       try {
         report({ step: "downloading", page: 0, pages: 0, pageProgress: 0 });
         const blob = job.blob ?? (await download(job.path));
@@ -513,7 +524,8 @@ export function goatFileFor(file: FileRecord, folder: string): GoatFile {
   const rec = memory.get(file.storagePath);
   let status: GoatFileStatus;
   if (!isReadable(file)) status = "unsupported";
-  else if (state.running && state.current?.fileName === file.name) status = "reading";
+  // By storage path, not name: a rename never changes which file is being read.
+  else if (state.running && state.current?.path === file.storagePath) status = "reading";
   // Partly scanned files still count as read (their text pages are usable).
   else if (rec) status = rec.pendingOcrPages.length === rec.pageCount ? "needsOcr" : "read";
   else if (failed.has(file.storagePath)) status = "failed";

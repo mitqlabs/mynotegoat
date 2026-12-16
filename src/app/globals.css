@@ -129,6 +129,12 @@ button {
   font: inherit;
 }
 
+/* A link styled as a shared button (.btn) must match real <button>s exactly.
+   Unlayered like the rule above, so it beats .btn in @layer components. */
+a.btn {
+  font: inherit;
+}
+
 input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
 select,
 textarea {
@@ -1301,7 +1307,7 @@ button.bg-white {
     "photo alerts"
     "info info";
 }
-.case-header:not(:has(.case-header-photo)) {
+.case-header:not(:has(.case-header-photo)):not(:has(.case-header-photo-upload)) {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     "name"
@@ -1314,6 +1320,11 @@ button.bg-white {
   height: 140px;
   object-fit: cover;
 }
+.case-header-photo-upload {
+  grid-area: photo;
+  position: relative;
+  z-index: 5;
+}
 .case-header-name { grid-area: name; }
 .case-header-alerts { grid-area: alerts; }
 .case-header-info { grid-area: info; }
@@ -1324,7 +1335,7 @@ button.bg-white {
       "alerts alerts"
       "info info";
   }
-  .case-header:not(:has(.case-header-photo)) {
+  .case-header:not(:has(.case-header-photo)):not(:has(.case-header-photo-upload)) {
     grid-template-areas:
       "name"
       "alerts"
@@ -1339,4 +1350,11 @@ button.bg-white {
 /* Quick Glance: the green completed ✓ stays readable on the dark theme. */
 :root[data-tone="dark"] .qg-done {
   color: #34d399 !important;
+}
+
+/* Missing Info: subtle amber outline on a blank must-have field (display only). */
+.missing-info-field {
+  outline: 1.5px solid color-mix(in srgb, var(--status-warning, #f0a43f) 70%, transparent);
+  outline-offset: -1.5px;
+  border-color: color-mix(in srgb, var(--status-warning, #f0a43f) 60%, var(--line-soft)) !important;
 }

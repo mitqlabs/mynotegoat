@@ -21,6 +21,8 @@ export type DialogOptions = {
   defaultValue?: string;
   inputType?: "text" | "password";
   placeholder?: string;
+  /** Focus the Cancel / No button first, so Enter picks the safe answer. */
+  defaultCancel?: boolean;
 };
 type Req = DialogOptions & { id: number; kind: Kind; message: string; resolve: (v: unknown) => void };
 
@@ -79,12 +81,13 @@ function DialogView({ req }: { req: Req }) {
   const [value, setValue] = useState(req.defaultValue ?? "");
   const inputRef = useRef<HTMLInputElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const cancelValue = req.kind === "confirm" ? false : req.kind === "prompt" ? null : undefined;
   const okValue = () => (req.kind === "confirm" ? true : req.kind === "prompt" ? value : undefined);
 
   useEffect(() => {
-    (inputRef.current ?? okRef.current)?.focus();
-  }, []);
+    (inputRef.current ?? (req.defaultCancel ? cancelRef.current : null) ?? okRef.current)?.focus();
+  }, [req.defaultCancel]);
 
   const title = req.title ?? (req.kind === "alert" ? "Heads up" : req.kind === "prompt" ? "One quick thing" : req.danger ? "Are you sure?" : "Please confirm");
 
@@ -127,7 +130,7 @@ function DialogView({ req }: { req: Req }) {
         )}
         <div className="mt-5 flex justify-end gap-2">
           {req.kind !== "alert" && (
-            <Button onClick={() => close(cancelValue)} variant="secondary">
+            <Button onClick={() => close(cancelValue)} ref={cancelRef} variant="secondary">
               {req.cancelLabel ?? "Cancel"}
             </Button>
           )}

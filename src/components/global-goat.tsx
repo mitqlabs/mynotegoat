@@ -1060,7 +1060,7 @@ export function GlobalGoatPopup({
             text: `I couldn't find a team member named "${st.req.to}". Who should get it?`,
             practice: true,
             choices: [...options.map((p, i) => ({ label: p.label, question: `${TELL_TOKEN}to:${i}` })), { label: "The whole team (General)", question: `${TELL_TOKEN}team` }],
-            links: [{ label: "Add team members (G.O.A.T. Settings)", href: "/settings/goat" }],
+            links: [{ label: "Add team members (G.O.A.T. Settings)", href: "/settings?tab=goat" }],
           });
           return;
         }
@@ -2365,7 +2365,7 @@ export function GlobalGoatPopup({
         const to = opts?.to ?? matchRecipient(req.to, team);
         const alsoTo = (opts?.to ?? []).slice(1).map((p) => ({ label: p.label, userId: p.userId }));
         if (!to.length) {
-          push({ role: "goat", text: `I couldn't find a team member named "${req.to}". Add them under Note signatures in G.O.A.T. Settings (link their login so they get notified).`, links: [{ label: "G.O.A.T. Settings", href: "/settings/goat" }] });
+          push({ role: "goat", text: `I couldn't find a team member named "${req.to}". Add them under Note signatures in G.O.A.T. Settings (link their login so they get notified).`, links: [{ label: "G.O.A.T. Settings", href: "/settings?tab=goat" }] });
           return;
         }
         const recipient = to[0];

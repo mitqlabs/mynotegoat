@@ -327,6 +327,35 @@ export function findSectionMacro(section: Pick<FormSection, "macroName"> & { kin
 
 const normLabel = (s: string) => s.toLowerCase().replace(/[?.:!,\s]+$/g, "").replace(/\s+/g, " ").trim();
 
+/**
+ * Vitals the office takes at the visit (blood pressure, pulse, ...). Patients are
+ * no longer asked for them on the form; they stay in the office visit note.
+ * Height and weight are not here: the patient can still say them.
+ */
+const OFFICE_VITAL = /\b(blood\s*pressure|systolic|diastolic|bp|pulse|heart\s*rate|hr|respirations?|respiratory|resp\s*rate|temp|temperature|o2|oxygen|spo2|sat)\b/i;
+const OFFICE_VITAL_STRICT = /^\s*(blood\s*pressure|bp|systolic|diastolic|pulse|heart\s*rate|respirations?|respiratory\s*rate|resp\s*rate|temp|temperature|o2\s*sat\w*|oxygen\s*sat\w*|spo2)\b/i;
+
+/**
+ * Is this question one the office measures? Inside the practice's Vitals macro any
+ * vital-sign wording counts; for the practice's own custom questions only a label
+ * that STARTS with a vital sign does (so "Do you have high blood pressure?" stays).
+ */
+export function isOfficeVitalQuestion(sectionMacroName: string, label: string, custom = false): boolean {
+  if (custom) return OFFICE_VITAL_STRICT.test(label);
+  return /vital/i.test(sectionMacroName) && OFFICE_VITAL.test(label);
+}
+
+/** A frozen form without the office-taken vitals (older sent links, same answers kept). */
+export function withoutOfficeVitals(snapshot: FormSnapshot): FormSnapshot {
+  return {
+    ...snapshot,
+    sections: snapshot.sections.map((s) => ({
+      ...s,
+      questions: s.questions.filter((q) => !isOfficeVitalQuestion(s.macroName, q.label, Boolean(s.custom))),
+    })),
+  };
+}
+
 /** Options that only make sense to staff (a blank to fill, or the "DELETE" reminder) are not shown to patients. */
 export function isStaffOnlyOption(option: string): boolean {
   return /_{2,}/.test(option) || /^delete$/i.test(option.trim());
@@ -469,6 +498,7 @@ function resolveCustomQuestions(section: FormSection, macros: MacroTemplate[], m
   for (const q of section.customQuestions ?? []) {
     const label = q.label.trim();
     if (!q.enabled || !label) continue;
+    if (isOfficeVitalQuestion("", label, true)) continue; // the office takes these
     let connect: SnapshotConnect | undefined;
     if (q.connect && q.connect.to !== "none") {
       const rc = resolveConnect(q.connect, macros);
@@ -513,6 +543,7 @@ export function resolveForm(form: FormTemplate, macros: MacroTemplate[], ctx: { 
     const questions: SnapshotQuestion[] = [];
     for (const q of macro.questions) {
       if (!questionPicked(section, q)) continue;
+      if (isOfficeVitalQuestion(macro.buttonName, q.label)) continue; // the office takes these
       const o = section.questions?.[q.id] ?? {};
       let connect: SnapshotConnect | undefined;
       if (o.connect) {
@@ -712,10 +743,22 @@ function validConnect(v: unknown): SnapshotConnect | null {
   };
 }
 
+/**
+ * Picks in the question's own option order (the order staff see in the note),
+ * not the order the patient clicked them. Unknown values keep their place at the end.
+ */
+function inOptionOrder(q: SnapshotQuestion, picks: string[]): string[] {
+  const idx = new Map(q.options.map((o, i) => [o.value, i] as const));
+  return picks
+    .map((p, i) => ({ p, i, o: idx.get(p) ?? q.options.length + i }))
+    .sort((a, b) => a.o - b.o)
+    .map((x) => x.p);
+}
+
 /** The patient's answer as one macro value (string or option list), or null if blank. */
 function toMacroValue(q: SnapshotQuestion, a: PatientAnswer | undefined): string | string[] | null {
   if (!a) return null;
-  const picks = (a.picks ?? []).filter(Boolean);
+  const picks = inOptionOrder(q, (a.picks ?? []).filter(Boolean));
   const other = (a.other ?? "").trim();
   if (q.kind === "text") return other || null;
   if (q.kind === "multi") {
@@ -892,7 +935,7 @@ export function answerSummary(snapshot: FormSnapshot, answers: PatientAnswers): 
       rows: s.questions
         .map((q) => {
           const a = answers[q.key];
-          const picks = (a?.picks ?? []).map((p) => q.options.find((o) => o.value === p)?.label ?? p);
+          const picks = inOptionOrder(q, a?.picks ?? []).map((p) => q.options.find((o) => o.value === p)?.label ?? p);
           const other = (a?.other ?? "").trim();
           const parts = [...picks, ...(other ? [q.kind === "text" ? other : `"${other}"`] : [])];
           return { question: q.label, answer: parts.join("; ") };

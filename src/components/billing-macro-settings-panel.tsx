@@ -6,7 +6,9 @@ import { DiagnosisSettingsSection } from "@/components/diagnosis-settings-sectio
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { appConfirm } from "@/components/app-dialog";
 
-type TreatmentSortKey = "name" | "procedureCode" | "unitPrice";
+import { PriceSchedulesSection } from "@/components/price-schedules-section";
+import { treatmentColLabel, treatmentField, treatmentMacroTableGrid, treatmentTableRow } from "@/components/treatment-table-grid";
+type TreatmentSortKey = "name" | "procedureCode";
 type SortDir = "asc" | "desc";
 
 export function BillingMacroSettingsPanel() {
@@ -23,7 +25,6 @@ export function BillingMacroSettingsPanel() {
     name: "",
     procedureCode: "",
     modifier: "",
-    unitPrice: 0,
     defaultUnits: 1,
   });
   const [treatmentSortKey, setTreatmentSortKey] = useState<TreatmentSortKey | null>(null);
@@ -43,12 +44,7 @@ export function BillingMacroSettingsPanel() {
   const sortedTreatments = useMemo(() => {
     if (!treatmentSortKey) return billingMacros.treatments;
     return [...billingMacros.treatments].sort((a, b) => {
-      let cmp = 0;
-      if (treatmentSortKey === "unitPrice") {
-        cmp = a.unitPrice - b.unitPrice;
-      } else {
-        cmp = a[treatmentSortKey].localeCompare(b[treatmentSortKey]);
-      }
+      const cmp = a[treatmentSortKey].localeCompare(b[treatmentSortKey]);
       return treatmentSortDir === "desc" ? -cmp : cmp;
     });
   }, [billingMacros.treatments, treatmentSortKey, treatmentSortDir]);
@@ -67,7 +63,6 @@ export function BillingMacroSettingsPanel() {
       name: "",
       procedureCode: "",
       modifier: "",
-      unitPrice: 0,
       defaultUnits: 1,
     });
   };
@@ -95,7 +90,7 @@ export function BillingMacroSettingsPanel() {
           <div>
             <h4 className="text-lg font-semibold">Treatment Macros</h4>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
-              These define CPT/procedure code, price per unit, and default units used when adding ledger charges.
+              These define the CPT/procedure code, modifier, and default units used when adding ledger charges. Prices are set in Price Schedules below.
             </p>
           </div>
           <span className="ml-3 shrink-0 text-xl">{treatmentOpen ? "▾" : "▸"}</span>
@@ -105,183 +100,120 @@ export function BillingMacroSettingsPanel() {
           Default Units are auto-filled when you add this treatment to Billing. Most services are set to 1.
         </p>
 
-        <div className="mt-3 grid gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-3 md:grid-cols-[1fr_90px_46px_80px_40px_auto]">
-          <p className="text-xs font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)] md:col-span-6">
-            Add New Treatment Macro
-          </p>
-          <label className="grid gap-1">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              Treatment Name
-            </span>
-            <input
-              aria-label="Treatment Name"
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2"
-              onChange={(event) => setTreatmentDraft((current) => ({ ...current, name: event.target.value }))}
-              placeholder="Treatment name"
-              value={treatmentDraft.name}
-            />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              CPT / Code
-            </span>
-            <input
-              aria-label="CPT / Code"
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2"
-              onChange={(event) =>
-                setTreatmentDraft((current) => ({ ...current, procedureCode: event.target.value }))
-              }
-              placeholder="CPT"
-              value={treatmentDraft.procedureCode}
-            />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              Mod
-            </span>
-            <input
-              aria-label="Modifier"
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-2 text-center"
-              maxLength={2}
-              onChange={(event) =>
-                setTreatmentDraft((current) => ({ ...current, modifier: event.target.value }))
-              }
-              placeholder="--"
-              value={treatmentDraft.modifier}
-            />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              Price ($)
-            </span>
-            <NumberInput
-              aria-label="Price ($)"
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-3 py-2"
-              min={0}
-              onChange={(n) =>
-                setTreatmentDraft((current) => ({ ...current, unitPrice: n }))
-              }
-              placeholder="$"
-              step="0.01"
-              fallback={0}
-              value={treatmentDraft.unitPrice}
-            />
-          </label>
-          <label className="grid gap-1">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-              Units
-            </span>
-            <NumberInput
-              aria-label="Default Units"
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-1 py-2 text-center"
-              min={1}
-              max={9}
-              onChange={(n) =>
-                setTreatmentDraft((current) => ({ ...current, defaultUnits: n }))
-              }
-              placeholder="1"
-              fallback={1}
-              value={treatmentDraft.defaultUnits}
-            />
-          </label>
-          <div className="flex items-end">
-            <button
-              className="btn btn-primary w-full"
-              onClick={handleAddTreatment}
-              type="button"
-            >
-              Add Treatment
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-3 space-y-2">
-          <div className="hidden rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-xs font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:grid md:grid-cols-[1fr_90px_46px_80px_40px_60px_70px]">
-            <button type="button" className="text-left hover:text-[var(--brand-primary)]" onClick={() => toggleTreatmentSort("name")}>
-              Treatment Name {treatmentSortKey === "name" ? (treatmentSortDir === "asc" ? "▲" : "▼") : ""}
-            </button>
-            <button type="button" className="text-left hover:text-[var(--brand-primary)]" onClick={() => toggleTreatmentSort("procedureCode")}>
-              CPT Code {treatmentSortKey === "procedureCode" ? (treatmentSortDir === "asc" ? "▲" : "▼") : ""}
-            </button>
-            <span>Mod</span>
-            <button type="button" className="text-left hover:text-[var(--brand-primary)]" onClick={() => toggleTreatmentSort("unitPrice")}>
-              Price ($) {treatmentSortKey === "unitPrice" ? (treatmentSortDir === "asc" ? "▲" : "▼") : ""}
-            </button>
-            <span>Units</span>
-            <span>Status</span>
-            <span>Action</span>
-          </div>
-          {sortedTreatments.map((entry) => (
-            <div
-              key={entry.id}
-              className="grid gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] p-2 md:grid-cols-[1fr_90px_46px_80px_40px_60px_70px]"
-            >
-              <label className="grid gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:hidden">
-                  Treatment Name
-                </span>
+        {/* One shared column grid for the add row, the header and every row,
+            so labels and boxes line up. Scrolls sideways on narrow widths. */}
+        <div className="mt-3 overflow-x-auto" data-testid="treatment-macros-table">
+          <div className={treatmentMacroTableGrid}>
+            <p className="col-span-full text-sm font-semibold text-[var(--text-main)]">
+              Add New Treatment Macro
+            </p>
+            <div className={`${treatmentTableRow} items-end pb-3`}>
+              <label className="grid min-w-0 gap-1">
+                <span className={treatmentColLabel}>Treatment Name</span>
                 <input
                   aria-label="Treatment Name"
-                  className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
+                  className={`${treatmentField} px-3 py-2`}
+                  onChange={(event) => setTreatmentDraft((current) => ({ ...current, name: event.target.value }))}
+                  placeholder="Treatment name"
+                  value={treatmentDraft.name}
+                />
+              </label>
+              <label className="grid min-w-0 gap-1">
+                <span className={treatmentColLabel}>CPT Code</span>
+                <input
+                  aria-label="CPT / Code"
+                  className={`${treatmentField} px-2 py-2`}
+                  onChange={(event) =>
+                    setTreatmentDraft((current) => ({ ...current, procedureCode: event.target.value }))
+                  }
+                  placeholder="CPT"
+                  value={treatmentDraft.procedureCode}
+                />
+              </label>
+              <label className="grid min-w-0 gap-1">
+                <span className={treatmentColLabel}>Mod</span>
+                <input
+                  aria-label="Modifier"
+                  className={`${treatmentField} px-2 py-2 text-center`}
+                  maxLength={2}
+                  onChange={(event) =>
+                    setTreatmentDraft((current) => ({ ...current, modifier: event.target.value }))
+                  }
+                  placeholder="--"
+                  value={treatmentDraft.modifier}
+                />
+              </label>
+              <label className="grid min-w-0 gap-1">
+                <span className={treatmentColLabel}>Units</span>
+                <NumberInput
+                  aria-label="Default Units"
+                  className={`${treatmentField} px-1 py-2 text-center`}
+                  min={1}
+                  max={9}
+                  onChange={(n) =>
+                    setTreatmentDraft((current) => ({ ...current, defaultUnits: n }))
+                  }
+                  placeholder="1"
+                  fallback={1}
+                  value={treatmentDraft.defaultUnits}
+                />
+              </label>
+              <div className="col-span-2 flex items-end justify-end">
+                <button
+                  className="btn btn-primary whitespace-nowrap"
+                  onClick={handleAddTreatment}
+                  type="button"
+                >
+                  Add Treatment
+                </button>
+              </div>
+            </div>
+
+            <div className={`${treatmentTableRow} border-b border-[var(--line-soft)] py-2 text-xs font-semibold text-[var(--text-muted)]`}>
+              <button type="button" className="text-left hover:text-[var(--brand-primary)]" onClick={() => toggleTreatmentSort("name")}>
+                Treatment Name {treatmentSortKey === "name" ? (treatmentSortDir === "asc" ? "▲" : "▼") : ""}
+              </button>
+              <button type="button" className="text-left hover:text-[var(--brand-primary)]" onClick={() => toggleTreatmentSort("procedureCode")}>
+                CPT Code {treatmentSortKey === "procedureCode" ? (treatmentSortDir === "asc" ? "▲" : "▼") : ""}
+              </button>
+              <span className="text-center">Mod</span>
+              <span className="text-center">Units</span>
+              <span>Status</span>
+              <span>Action</span>
+            </div>
+            {sortedTreatments.map((entry) => (
+              <div
+                key={entry.id}
+                className={`${treatmentTableRow} items-center border-b border-[var(--line-soft)] py-1.5`}
+              >
+                <input
+                  aria-label="Treatment Name"
+                  className={`${treatmentField} px-2 py-1`}
                   onChange={(event) => updateTreatment(entry.id, { name: event.target.value })}
                   value={entry.name}
                 />
-              </label>
-              <label className="grid gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:hidden">
-                  CPT / Code
-                </span>
                 <input
                   aria-label="CPT / Code"
-                  className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
+                  className={`${treatmentField} px-2 py-1`}
                   onChange={(event) => updateTreatment(entry.id, { procedureCode: event.target.value })}
                   value={entry.procedureCode}
                 />
-              </label>
-              <label className="grid gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:hidden">
-                  Modifier
-                </span>
                 <input
                   aria-label="Modifier"
-                  className="rounded-lg border border-[var(--line-soft)] bg-white px-1 py-1 text-center"
+                  className={`${treatmentField} px-1 py-1 text-center`}
                   maxLength={2}
                   onChange={(event) => updateTreatment(entry.id, { modifier: event.target.value })}
                   value={entry.modifier ?? ""}
                 />
-              </label>
-              <label className="grid gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:hidden">
-                  Price ($)
-                </span>
-                <NumberInput
-                  aria-label="Price ($)"
-                  className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1"
-                  min={0}
-                  onChange={(n) => updateTreatment(entry.id, { unitPrice: n })}
-                  step="0.01"
-                  fallback={0}
-                  value={entry.unitPrice}
-                />
-              </label>
-              <label className="grid gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:hidden">
-                  Units
-                </span>
                 <NumberInput
                   aria-label="Default Units"
-                  className="rounded-lg border border-[var(--line-soft)] bg-white px-1 py-1 text-center"
+                  className={`${treatmentField} px-1 py-1 text-center`}
                   min={1}
                   max={9}
                   onChange={(n) => updateTreatment(entry.id, { defaultUnits: n })}
                   fallback={1}
                   value={entry.defaultUnits}
                 />
-              </label>
-              <div className="grid gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:hidden">
-                  Status
-                </span>
                 <label className="inline-flex items-center gap-2 text-sm">
                   <input
                     checked={entry.active}
@@ -290,24 +222,23 @@ export function BillingMacroSettingsPanel() {
                   />
                   Active
                 </label>
+                <div className="flex justify-start">
+                  <button
+                    className="btn btn-secondary btn-sm whitespace-nowrap"
+                    onClick={async () => { if ((await appConfirm(`Remove treatment "${entry.name}"?`))) removeTreatment(entry.id); }}
+                    type="button"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
-              <div className="grid gap-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] md:hidden">
-                  Action
-                </span>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={async () => { if ((await appConfirm(`Remove treatment "${entry.name}"?`))) removeTreatment(entry.id); }}
-                  type="button"
-                >
-                  Remove
-                </button>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>}
       </article>
+
+      <PriceSchedulesSection />
 
       <article className="rounded-xl border border-[var(--line-soft)] bg-white">
         <button
