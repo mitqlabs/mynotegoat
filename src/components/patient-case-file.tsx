@@ -1,5 +1,6 @@
 "use client";
 
+import { displayFileName } from "@/lib/file-display-name";
 import { mainEmailOf } from "@/lib/contact-email";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
@@ -75,7 +76,9 @@ import { editedPatch, flatten, takeExternal, decodeFlat, type Flat } from "@/lib
 import { onLocalChange } from "@/lib/local-sync";
 import { getPatientById, PATIENTS_STORAGE_KEY } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
-import { folderForCase, splitFullName } from "@/lib/patient-folders";
+import { folderForCase, groupPatientCases, splitFullName } from "@/lib/patient-folders";
+import { loadFolderCloud } from "@/lib/patient-folder-store";
+import { savePatientPhoto } from "@/lib/patient-folder-runtime";
 import {
   addAdditionalDoi,
   doiTokens,
@@ -153,6 +156,8 @@ import { TreatmentPlanSection } from "@/components/treatment-plan-section";
 import { usePatientPackages } from "@/hooks/use-patient-packages";
 import { useCashPayments } from "@/hooks/use-cash-payments";
 import { AddressFieldGroup } from "@/components/address-field-group";
+import { missingInfoClass } from "@/components/missing-info";
+import { missingInfoKeys } from "@/lib/missing-info";
 import { forceSyncNow, reportCloudWriteError, reportCloudWriteStart, reportCloudWriteSuccess } from "@/lib/storage-sync-interceptor";
 import { buildFollowUpItems } from "@/lib/follow-up-queue";
 import { renderCaseNumber } from "@/lib/case-number";
@@ -766,15 +771,14 @@ function AskCalculator({ billed }: { billed: number }) {
   const pct = valid ? (mode === "pct" ? n : (n / billed) * 100) : null;
   const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
   const disc = pct === null ? null : 100 - pct;
+  const pill = "h-8 w-[3.75rem] shrink-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-md border border-[var(--line-soft)] bg-white py-1 tabular-nums";
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-3 py-2 text-sm sm:w-56 @min-[28rem]:w-48">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="font-medium text-[var(--text-muted)]">Ask Calculator</span>
-      </div>
-      <div>
-        <div className="flex items-center gap-2">
+    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-2 py-2 text-sm sm:w-auto">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-0">
+      <div className="grid min-w-0 content-start gap-y-1.5 sm:pr-2">
+        <div className="flex h-8 min-w-0 items-center gap-1.5">
           <span className="shrink-0 font-medium text-[var(--text-muted)]">Offer</span>
-          <div className="relative min-w-0 flex-1">
+          <div className="relative h-8 w-[3.75rem] shrink-0">
             <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>
             <input
               type="number"
@@ -785,66 +789,63 @@ function AskCalculator({ billed }: { billed: number }) {
               onChange={(e) => setOffer(e.target.value)}
               placeholder="0"
               aria-label="Offer amount"
-              className="w-full rounded-md border border-[var(--line-soft)] bg-white py-1 pl-5 pr-2 tabular-nums"
+              className={`${pill} w-full pl-5 pr-1`}
             />
           </div>
         </div>
-        <dl className="mt-1.5 space-y-0.5 tabular-nums">
-          <div className="flex justify-between gap-2">
-            <dt className="text-[var(--text-muted)]">Reduction</dt>
-            <dd className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</dd>
-          </div>
-          <div className="flex justify-between gap-2">
-            <dt className="text-[var(--text-muted)]">Discount</dt>
-            <dd className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</dd>
-          </div>
-        </dl>
-      </div>
-      <div className="mt-2 border-t border-[var(--line-soft)] pt-2">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="font-medium text-[var(--text-muted)]">Ask</span>
-        <div className="flex overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
-          {(["pct", "amt"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => { setMode(m); setValue(""); }}
-              className={`px-2 py-0.5 font-medium ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
-            >
-              {m === "pct" ? "%" : "$"}
-            </button>
-          ))}
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="text-[var(--text-muted)]">Reduction</span>
+          <span className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</span>
+        </div>
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="text-[var(--text-muted)]">Discount</span>
+          <span className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</span>
         </div>
       </div>
-      <div className="relative">
-        {mode === "amt" && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>}
-        <input
-          type="number"
-          inputMode="decimal"
-          min={0}
-          step="any"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={mode === "pct" ? "50" : "1000"}
-          aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
-          className={`w-full rounded-md border border-[var(--line-soft)] bg-white py-1 tabular-nums ${mode === "amt" ? "pl-5 pr-2" : "pl-2 pr-6"}`}
-        />
-        {mode === "pct" && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">%</span>}
-      </div>
-      <dl className="mt-1.5 space-y-0.5 tabular-nums">
-        <div className="flex justify-between gap-2">
-          <dt className="text-[var(--text-muted)]">{mode === "pct" ? "Ask For" : "% of Billed"}</dt>
-          <dd className="font-medium text-[var(--text-main)]">
+      <div className="grid min-w-0 content-start gap-y-1.5 border-t border-[var(--line-soft)] pt-2 sm:border-l sm:border-t-0 sm:pl-2 sm:pt-0">
+        <div className="flex h-8 min-w-0 items-center gap-1">
+          <span className="shrink-0 font-medium text-[var(--text-muted)]">Ask</span>
+          <div className="flex h-8 shrink-0 overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
+            {(["pct", "amt"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => { setMode(m); setValue(""); }}
+                className={`px-1 font-medium ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
+              >
+                {m === "pct" ? "%" : "$"}
+              </button>
+            ))}
+          </div>
+          <div className="relative h-8 w-[3.75rem] shrink-0">
+            {mode === "amt" && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>}
+            <input
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder={mode === "pct" ? "50" : "1000"}
+              aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
+              className={`${pill} w-full ${mode === "amt" ? "pl-5 pr-1" : "pl-2 pr-5"}`}
+            />
+            {mode === "pct" && <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">%</span>}
+          </div>
+        </div>
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="text-[var(--text-muted)]">{mode === "pct" ? "Ask For" : "% of Billed"}</span>
+          <span className="font-medium text-[var(--text-main)]">
             {mode === "pct" ? (amt === null ? "-" : formatCalcMoney(amt)) : formatPercentage(pct)}
-          </dd>
+          </span>
         </div>
-        <div className="flex justify-between gap-2">
-          <dt className="text-[var(--text-muted)]">Discount</dt>
-          <dd className="text-right font-medium text-[var(--text-main)]">
+        <div className="flex justify-between gap-2 tabular-nums">
+          <span className="shrink-0 text-[var(--text-muted)]">Discount</span>
+          <span className="text-right font-medium text-[var(--text-main)]">
             {disc === null || amt === null ? "-" : `${formatPercentage(disc)} (${formatCalcMoney(billed - amt)})`}
-          </dd>
+          </span>
         </div>
-      </dl>
+      </div>
       </div>
     </div>
   );
@@ -1460,6 +1461,36 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     return { id: `pf-${patient.id}`, name };
   }, [patient.id, patient.fullName, allPatients.length]);
   const patientPhotoSrc = useCasePatientPhoto(folderCrumb?.id ?? null);
+  // Same photo button as the patient profile. "Choose Photo" lists ID files from every case of this person.
+  const folderCaseIds = useMemo(() => {
+    if (!folderCrumb) return [];
+    const folder = groupPatientCases(
+      allPatients.filter((row) => !row.deleted).map((row) => ({
+        id: row.id,
+        fullName: row.fullName,
+        dob: row.dob,
+        phone: row.phone,
+        address: row.address,
+      })),
+    ).folders.find((item) => item.id === folderCrumb.id);
+    return folder ? folder.caseIds : [patient.id];
+  }, [folderCrumb, patient.id, allPatients.length]);
+  // Saving the photo rewrites the person record, so start from the saved person
+  // (same fields the patient profile sends) and fall back to this case's fields.
+  const saveCaseHeaderPhoto = (dataUrl: string) => {
+    if (!folderCrumb) return;
+    const saved = loadFolderCloud().people[folderCrumb.id];
+    void savePatientPhoto(folderCrumb.id, dataUrl, {
+      fullName: saved?.fullName ?? folderCrumb.name,
+      dob: saved?.dob ?? patient.dob,
+      phone: saved?.phone ?? patient.phone,
+      email: saved?.email ?? patient.email ?? "",
+      address: saved?.address ?? patient.address ?? "",
+      sex: saved?.sex ?? patient.sex ?? "",
+      maritalStatus: saved?.maritalStatus ?? patient.maritalStatus ?? "",
+      alerts: saved?.alerts ?? patient.alerts ?? [],
+    });
+  };
   const imagingCenterContacts = useMemo(
     () =>
       contacts
@@ -2419,6 +2450,21 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const caseInfoMissing = !dateOfLoss.trim() && (!attorney.trim() || attorney.trim().toLowerCase() === "self");
   const [caseFieldsOpen, setCaseFieldsOpen] = useState(false);
   const showCaseFields = !caseInfoMissing || caseFieldsOpen;
+  // Missing Info (display only): must-have fields still blank, from the live
+  // boxes, so the warning and amber outlines update as staff type.
+  const missingInfo = missingInfoKeys({
+    lastName,
+    firstName,
+    dob: patientDob,
+    phone: patientPhone,
+    sex: patientSex,
+    maritalStatus,
+    address: patientAddress,
+    attorney,
+    initialExam: effectiveInitialExam,
+    dateOfInjury: dateOfLoss,
+    isCashPatient,
+  });
   // Auto-fill the Discharge date when the case moves to a closed
   // status (Discharged / Settled / Reduced / etc.) and the user
   // hasn't already entered one. The most-recent encounter date is the
@@ -5400,6 +5446,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             setPatientAddress(next.address);
           }}
           onRemoveAlert={(index) => setPatientAlerts((current) => current.filter((_, i) => i !== index))}
+          missingInfo={missingInfo}
           onTextRemindersOff={handleTextRemindersChange}
           person={{
             lastName,
@@ -5413,6 +5460,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             textRemindersOff,
           }}
           photoSrc={patientPhotoSrc}
+          photoUpload={folderCrumb ? { caseIds: folderCaseIds, onSave: saveCaseHeaderPhoto } : null}
         />
       </section>
 
@@ -5514,6 +5562,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   else if (choice.type === "self") handleAttorneyChange(SELF_ATTORNEY_VALUE);
                   else handleAttorneyChange("");
                 }}
+                selectClassName={missingInfoClass(missingInfo, "attorney").trim() || undefined}
                 selectTestId="patient-attorney"
               />
             </label>
@@ -5555,7 +5604,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     initialExamInfo.source === "visit"
                       ? "border-[color-mix(in_srgb,var(--brand-primary)_45%,var(--line-soft))] bg-[color-mix(in_srgb,var(--brand-primary)_12%,var(--field-bg))] font-semibold text-[var(--brand-ink)]"
                       : "border-[var(--line-soft)] bg-[var(--field-bg)]"
-                  }`}
+                  }${missingInfoClass(missingInfo, "initialExam")}`}
                   data-initial-exam-source={initialExamInfo.source}
                   inputMode="numeric"
                   maxLength={10}
@@ -5616,7 +5665,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 </button>
               </div>
               <input
-                className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]"
+                className={`rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]${missingInfoClass(missingInfo, "dateOfInjury")}`}
                 id="patient-doi-input"
                 inputMode="numeric"
                 maxLength={10}
@@ -7914,7 +7963,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                               value={renameDraft}
                             />
                           ) : (
-                            <span className="block break-words line-clamp-2" title={file.name}>{file.name}</span>
+                            <span className="block break-words line-clamp-2" title={displayFileName(file.name)}>{displayFileName(file.name)}</span>
                           )}
                         </td>
                         <td className="whitespace-nowrap py-2.5 pr-3 text-[var(--text-muted)]">
@@ -8205,25 +8254,25 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="@container"><div className="grid grid-cols-1 items-start gap-4 @min-[28rem]:grid-cols-[minmax(0,1fr)_auto]">
-                <dl className="min-w-0 space-y-2 text-sm sm:text-base">
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                <div className="@container"><div className="grid grid-cols-1 items-start gap-3 @min-[27rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <dl className="min-w-0 space-y-1.5 text-sm sm:text-base">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{initialToDischarge}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">Discharge To R&amp;B:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{dischargeToRb}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">R&amp;B To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
                   </div>
-                  <div className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-4">
+                  <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">% Paid:</dt>
                     <dd className="flex flex-wrap items-baseline gap-x-4 font-medium tabular-nums text-[var(--text-main)]">
                       <span>{formatPercentage(percentagePaid)}</span>

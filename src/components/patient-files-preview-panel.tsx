@@ -14,6 +14,7 @@
  * iframe; images render in an <img>; anything else falls back to a link.
  */
 
+import { displayFileName } from "@/lib/file-display-name";
 import { useMemo } from "react";
 import {
   getFilesInFolder,
@@ -109,7 +110,7 @@ export function PatientFilesPreviewPanel({ patientId }: { patientId: string }) {
             >
               <div className="min-w-0 flex-1">
                 <div className="truncate text-xs font-semibold text-[var(--text-heading)]">
-                  {file.name}
+                  {displayFileName(file.name)}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-[10px] text-[var(--text-muted)]">
                   <span>{folderName}</span>

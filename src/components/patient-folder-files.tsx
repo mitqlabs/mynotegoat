@@ -1,5 +1,6 @@
 "use client";
 
+import { displayFileName } from "@/lib/file-display-name";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import { onLocalChange } from "@/lib/local-sync";
@@ -431,7 +432,7 @@ function FileList({
                 value={actions.renameDraft}
               />
             ) : (
-              <span className="block truncate" title={file.name}>{file.name}</span>
+              <span className="block truncate" title={displayFileName(file.name)}>{displayFileName(file.name)}</span>
             )}
             <span className="text-xs text-[var(--text-muted)]">{formatFileSize(file.sizeBytes)}</span>
           </span>

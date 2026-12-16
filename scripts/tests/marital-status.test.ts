@@ -50,7 +50,8 @@ test("New Patient: Marital Status right after Sex; tidy 3-column grid; same inpu
 });
 test("saved + synced like Sex", () => {
   const cloud = readFileSync("src/lib/patients-cloud.ts", "utf8");
-  assert.ok(cloud.includes("marital_status: frozen ? frozen.maritalStatus : (patient.maritalStatus ?? null)"));
+  // The row builder moved to cloud-rows.ts so the G.O.A.T.+ connector saves rows the same way.
+  assert.ok(readFileSync("src/lib/cloud-rows.ts", "utf8").includes("marital_status: frozen ? frozen.maritalStatus : (patient.maritalStatus ?? null)"));
   assert.ok(cloud.includes("maritalStatus: normalizeMaritalStatus(row.marital_status)"));
   const file = readFileSync("src/components/patient-case-file.tsx", "utf8");
   assert.ok(file.includes("maritalStatus: maritalStatus || undefined"));

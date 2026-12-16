@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { IDLE_NOTICE_KEY } from "@/lib/idle-logout";
+import { isConsentPath } from "@/lib/mcp/consent-path";
 import { resolveAuthAccessState } from "@/lib/auth-access";
 import { DemoPasscodeDialog } from "@/components/demo-passcode-box";
 import { AuthPageButton } from "@/components/auth/auth-page-button";
@@ -72,7 +73,8 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
     }
 
     if (access.state === "access-granted" && access.isAdmin) {
-      router.replace("/admin");
+      // Connecting an AI app goes back to its consent page; otherwise the admin portal.
+      router.replace(isConsentPath(next) ? next! : "/admin");
       return;
     }
 

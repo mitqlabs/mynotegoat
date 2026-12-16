@@ -1,5 +1,6 @@
 "use client";
 
+import { displayFileName } from "@/lib/file-display-name";
 import { CaseNumberFormatField } from "@/components/case-number-format-field";
 import { NON_PI_LABEL } from "@/lib/case-kind";
 import { NumberInput } from "@/components/number-input";
@@ -31,6 +32,7 @@ import { TextRemindersSettingsPanel } from "@/components/text-reminders-settings
 import { AttorneyUpdateSettingsPanel } from "@/components/attorney-update-settings-panel";
 import { AutoNotesSettingsPanel } from "@/components/auto-notes-settings-panel";
 import { SettingsSection } from "@/components/settings-section";
+import { GoatSettingsSections } from "@/components/goat-settings-sections";
 import { SetupChecklist } from "@/components/setup-checklist";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
@@ -2581,7 +2583,7 @@ function TrashSubsection() {
                       >
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
-                            {f.name}
+                            {displayFileName(f.name)}
                           </p>
                           <p className="font-mono text-[10px] text-[var(--text-muted)]">
                             {(f.sizeBytes / 1024).toFixed(1)} KB · Deleted{" "}
@@ -2597,14 +2599,14 @@ function TrashSubsection() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleRestoreFile(f.id, f.name)}
+                            onClick={() => handleRestoreFile(f.id, displayFileName(f.name))}
                             className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700"
                           >
                             Restore
                           </button>
                           <button
                             type="button"
-                            onClick={() => void handlePermanentDeleteFile(f.id, f.name)}
+                            onClick={() => void handlePermanentDeleteFile(f.id, displayFileName(f.name))}
                             className="rounded-lg bg-red-500 px-2.5 py-0.5 text-[10px] font-semibold text-white"
                           >
                             Delete Forever
@@ -2892,8 +2894,8 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const section = new URLSearchParams(window.location.search).get("section");
-    if (section === "goat") window.location.replace("/settings/goat#chat");
-    if (section === "goatPage") window.location.replace("/settings/goat#goat-page");
+    if (section === "goat") window.location.replace("/settings?tab=goat#chat");
+    if (section === "goatPage") window.location.replace("/settings?tab=goat#goat-page");
   }, []);
 
   useEffect(() => {
@@ -4849,18 +4851,7 @@ export default function SettingsPage() {
         onToggle={() => toggleGoatSection()}
         title="G.O.A.T."
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--bg-soft)] p-3 text-sm">
-          <p className="min-w-0 flex-1">
-            One page for the G.O.A.T. Page board, the chat (answers, library, words, and note signatures), and G.O.A.T. Mail.
-          </p>
-          <Link
-            className="rounded-xl bg-[var(--brand-primary)] px-4 py-2 font-semibold hover:opacity-90"
-            href="/settings/goat"
-            style={{ color: "#fff" }}
-          >
-            Open G.O.A.T. settings →
-          </Link>
-        </div>
+        <GoatSettingsSections />
       </SettingsSection>
 
       {showExtra("modules") && <ModuleVisibilitySection isOpen={sectionIsOpen("modules")} onToggle={() => toggleSection("modules")} />}
@@ -4999,7 +4990,7 @@ export default function SettingsPage() {
                 type="file"
               />
               {importBackupFile && (
-                <p className="mt-2 text-xs text-[var(--text-muted)]">Selected file: {importBackupFile.name}</p>
+                <p className="mt-2 text-xs text-[var(--text-muted)]">Selected file: {displayFileName(importBackupFile.name)}</p>
               )}
               <button
                 className="btn btn-secondary mt-3 w-full"

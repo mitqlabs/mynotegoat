@@ -32,6 +32,7 @@ export function AttorneyFirmSelect({
   selectTestId = "attorney-firm-select",
   nameTestId = "attorney-firm-name",
   nameInputRef,
+  selectClassName,
 }: {
   attorneys: Array<{ id: string; name: string; phone?: string }>;
   attorney: string;
@@ -41,6 +42,8 @@ export function AttorneyFirmSelect({
   selectTestId?: string;
   nameTestId?: string;
   nameInputRef?: Ref<HTMLInputElement>;
+  /** Extra classes for the dropdown, e.g. the Missing Info amber outline. */
+  selectClassName?: string;
 }) {
   const firms = useMemo(() => attorneyFirmOptions(attorneys), [attorneys]);
   // True after "Type a new attorney…" so the name box stays up before any
@@ -52,7 +55,7 @@ export function AttorneyFirmSelect({
   return (
     <div className="grid gap-1">
       <select
-        className={fieldClass}
+        className={selectClassName ? `${fieldClass} ${selectClassName}` : fieldClass}
         data-testid={selectTestId}
         onChange={(event) => {
           const choice = resolveAttorneyPick(event.target.value, firms);

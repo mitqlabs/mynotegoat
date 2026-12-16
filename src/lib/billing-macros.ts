@@ -574,6 +574,12 @@ export function saveBillingMacroLibrary(config: BillingMacroLibraryConfig) {
     return;
   }
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+  // Tell other components on this page (e.g. Price Schedules) so a new or
+  // removed treatment shows up there right away.
+  void import("@/lib/local-sync").then((m) => {
+    m.markLocalWrite(STORAGE_KEY);
+    m.notifyChange(STORAGE_KEY);
+  });
   void import("@/lib/kv-cloud").then((m) => m.dualWriteKv(STORAGE_KEY, "macros", config));
 }
 

@@ -1,10 +1,14 @@
 /**
  * Price Schedules: dated price lists for treatments and packages.
  *
- * The office's Treatment Macro prices (casemate.billing-macros.v1) are the
- * BASE list. Each extra list here has an Effective Date. A visit uses the
- * list whose Effective Date is the latest one on or before its date of
- * service; visits before the first list use the base prices.
+ * Treatment Macros only define treatments (name, CPT code, modifier,
+ * units). Every price lives here. The BASE list is the oldest list; its
+ * treatment prices are `basePrices` / its package prices `basePackagePrices`.
+ * Until a base price is saved here, the price the office already had on the
+ * Treatment Macro (or in the Package Builder) is used, so nothing changes
+ * until someone edits a base price. Each extra list has an Effective Date.
+ * A visit uses the list whose Effective Date is the latest one on or before
+ * its date of service; visits before the first list use the base prices.
  *
  * Kept in its own key (casemate.price-schedules.v1), NOT inside
  * billing-macros.v1: that key's loader drops unknown fields, so an older
@@ -36,6 +40,14 @@ export interface PriceScheduleConfig {
   schedules: PriceSchedule[];
   /** Year of the office's earliest saved visit, for the base list label. */
   baseFromYear?: number;
+  /**
+   * Base list treatment prices (treatmentId → unit price). A treatment
+   * missing here uses its saved Treatment Macro price (the price from
+   * before prices moved into Price Schedules).
+   */
+  basePrices?: Record<string, number>;
+  /** Base list package prices (packageId → price). Missing = Package Builder price. */
+  basePackagePrices?: Record<string, number>;
 }
 
 export interface PriceListLabel {
@@ -138,10 +150,60 @@ export function normalizePriceSchedules(value: unknown): PriceScheduleConfig {
       return true;
     });
   const year = Number(row.baseFromYear);
+  const isMap = (v: unknown) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
   return {
     schedules,
     ...(Number.isInteger(year) && year >= 1900 && year <= 2200 ? { baseFromYear: year } : {}),
+    ...(isMap(row.basePrices) ? { basePrices: normalizePriceMap(row.basePrices) } : {}),
+    ...(isMap(row.basePackagePrices) ? { basePackagePrices: normalizePriceMap(row.basePackagePrices) } : {}),
   };
+}
+
+// ── Base list prices ─────────────────────────────────────────────────
+
+/** Base list unit price for a treatment: the saved base price, else the Treatment Macro's old price. */
+export function basePriceOf(
+  treatment: Pick<TreatmentMacro, "id" | "unitPrice">,
+  config: Pick<PriceScheduleConfig, "basePrices">,
+): number {
+  const saved = config.basePrices?.[treatment.id];
+  return typeof saved === "number" ? saved : treatment.unitPrice;
+}
+
+/** Base list price for a package: the saved base price, else the Package Builder price. */
+export function basePackagePriceOf(
+  template: Pick<TreatmentPackage, "id" | "discountedPrice">,
+  config: Pick<PriceScheduleConfig, "basePackagePrices">,
+): number {
+  const saved = config.basePackagePrices?.[template.id];
+  return typeof saved === "number" ? saved : template.discountedPrice;
+}
+
+/**
+ * Price of a treatment on the list in use TODAY (what Settings shows when
+ * it lists a price next to a treatment). With no dated lists this is the
+ * base price.
+ */
+export function currentPriceOf(
+  treatment: Pick<TreatmentMacro, "id" | "unitPrice">,
+  config: PriceScheduleConfig,
+  now?: Date,
+): number {
+  const schedule = scheduleFor("", config, now);
+  const override = schedule?.prices[treatment.id];
+  return typeof override === "number" ? override : basePriceOf(treatment, config);
+}
+
+/** Snapshot of the base list's prices for every current treatment and package. */
+export function basePriceSnapshot(
+  library: Pick<BillingMacroLibraryConfig, "treatments" | "packages">,
+  config: PriceScheduleConfig,
+): { basePrices: Record<string, number>; basePackagePrices: Record<string, number> } {
+  const basePrices: Record<string, number> = { ...(config.basePrices ?? {}) };
+  for (const t of library.treatments) basePrices[t.id] = basePriceOf(t, config);
+  const basePackagePrices: Record<string, number> = { ...(config.basePackagePrices ?? {}) };
+  for (const p of library.packages) basePackagePrices[p.id] = basePackagePriceOf(p, config);
+  return { basePrices, basePackagePrices };
 }
 
 export function loadPriceSchedules(): PriceScheduleConfig {
@@ -203,7 +265,7 @@ export function priceFor(
   if (!treatment) return null;
   const schedule = scheduleFor(serviceDate, config, now);
   const override = schedule?.prices[treatment.id];
-  return typeof override === "number" ? override : treatment.unitPrice;
+  return typeof override === "number" ? override : basePriceOf(treatment, config);
 }
 
 /** The Treatment Macro a charge belongs to: by saved id, else by CPT code. */
@@ -283,7 +345,7 @@ export function packagePriceFor(
 ): number {
   const schedule = scheduleFor(purchaseDate, config, now);
   const override = schedule?.packagePrices[template.id];
-  return typeof override === "number" ? override : template.discountedPrice;
+  return typeof override === "number" ? override : basePackagePriceOf(template, config);
 }
 
 /** True when moving a visit between these dates changes which list it uses. */
@@ -352,19 +414,25 @@ export function priceListLabelFor(serviceDate: string | null | undefined, config
   return priceListLabels(config).find((l) => l.id === id)?.label ?? "";
 }
 
-/** A new list's prices, copied from the list in effect on its Effective Date. */
+/**
+ * A new list's prices, copied from the LATEST existing list (the one with
+ * the newest Effective Date), whatever date the new list starts on. With no
+ * dated lists, that is the base list.
+ */
 export function copyPricesForNewList(
-  effectiveFrom: string,
   library: Pick<BillingMacroLibraryConfig, "treatments" | "packages">,
   config: PriceScheduleConfig,
 ): { prices: Record<string, number>; packagePrices: Record<string, number> } {
+  const latest = config.schedules.length > 0 ? config.schedules[config.schedules.length - 1] : null;
   const prices: Record<string, number> = {};
   for (const t of library.treatments) {
-    prices[t.id] = priceFor(t.id, effectiveFrom, library, config) ?? t.unitPrice;
+    const own = latest?.prices[t.id];
+    prices[t.id] = typeof own === "number" ? own : basePriceOf(t, config);
   }
   const packagePrices: Record<string, number> = {};
   for (const p of library.packages) {
-    packagePrices[p.id] = packagePriceFor(p, effectiveFrom, config);
+    const own = latest?.packagePrices[p.id];
+    packagePrices[p.id] = typeof own === "number" ? own : basePackagePriceOf(p, config);
   }
   return { prices, packagePrices };
 }

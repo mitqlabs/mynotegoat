@@ -9,6 +9,9 @@ import { treatmentColLabel, treatmentField, treatmentTableGrid, treatmentTableRo
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { usePriceSchedules } from "@/hooks/use-price-schedules";
 import {
+  BASE_PRICE_LIST_ID,
+  basePackagePriceOf,
+  basePriceOf,
   copyPricesForNewList,
   dateKey,
   priceListIdFor,
@@ -78,7 +81,7 @@ export function PriceSchedulesSection() {
   }, [config, draftUs]);
   const draftInPast = draftUs ? (dateKey(draftUs) ?? 0) <= todayKey() : false;
 
-  const handleCopyCurrentPrices = () => {
+  const handleAddWithCopiedPrices = () => {
     setError("");
     if (!draftUs) {
       setError("Enter an Effective Date (MM/DD/YYYY).");
@@ -88,7 +91,7 @@ export function PriceSchedulesSection() {
       setError(`A price list already starts on ${draftUs}.`);
       return;
     }
-    const copied = copyPricesForNewList(draftUs, billingMacros, config);
+    const copied = copyPricesForNewList(billingMacros, config);
     const id = addSchedule({ effectiveFrom: draftUs, ...copied, baseFromYear: config.baseFromYear ?? null });
     if (!id) {
       setError("Could not add this price list.");
@@ -102,14 +105,22 @@ export function PriceSchedulesSection() {
   const viewing = viewId ? labels.find((l) => l.id === viewId) ?? null : null;
   const viewingSchedule = viewing && !viewing.isBase ? config.schedules.find((s) => s.id === viewing.id) ?? null : null;
   const viewingStatus = viewing ? statusOf(viewing, config) : null;
-  const editable = Boolean(viewingSchedule) && viewingStatus !== "Past";
+  // The base list is always editable here (its prices used to be edited in Treatment Macros).
+  const editable = Boolean(viewing) && (Boolean(viewing?.isBase) || (Boolean(viewingSchedule) && viewingStatus !== "Past"));
+  const editId = viewing?.isBase ? BASE_PRICE_LIST_ID : viewingSchedule?.id ?? "";
   // "Before" column: the list just before the one being viewed.
   const previousIndex = viewing ? labels.findIndex((l) => l.id === viewing.id) - 1 : -1;
-  const previousSchedule = previousIndex > 0 ? config.schedules[previousIndex - 1] : null;
-  const priceIn = (schedule: (typeof config.schedules)[number] | null, treatmentId: string, base: number) =>
-    schedule && typeof schedule.prices[treatmentId] === "number" ? schedule.prices[treatmentId] : base;
-  const packagePriceIn = (schedule: (typeof config.schedules)[number] | null, packageId: string, base: number) =>
-    schedule && typeof schedule.packagePrices[packageId] === "number" ? schedule.packagePrices[packageId] : base;
+  const priceOf = (label: PriceListLabel, t: { id: string; unitPrice: number }) => {
+    const schedule = label.isBase ? null : config.schedules.find((s) => s.id === label.id) ?? null;
+    const own = schedule?.prices[t.id];
+    return schedule && typeof own === "number" ? own : basePriceOf(t, config);
+  };
+  const packagePriceOf = (label: PriceListLabel, p: { id: string; discountedPrice: number }) => {
+    const schedule = label.isBase ? null : config.schedules.find((s) => s.id === label.id) ?? null;
+    const own = schedule?.packagePrices[p.id];
+    return schedule && typeof own === "number" ? own : basePackagePriceOf(p, config);
+  };
+  const previousLabel = previousIndex >= 0 ? labels[previousIndex] : null;
 
   return (
     <article className="rounded-xl border border-[var(--line-soft)] bg-white" data-testid="price-schedules">
@@ -143,21 +154,19 @@ export function PriceSchedulesSection() {
                   <span className="text-sm text-[var(--text-muted)]">
                     {l.isBase
                       ? l.through
-                        ? `Treatment Macros Prices · Through ${l.through}`
-                        : "Treatment Macros Prices"
+                        ? `Through ${l.through}`
+                        : "All Visits"
                       : `Effective ${l.effectiveFrom}${l.through ? ` · Through ${l.through}` : ""}`}
                   </span>
                   <span className="text-xs font-semibold text-[var(--text-main)]">{status}</span>
                   <div className="ml-auto flex gap-2">
-                    {(config.schedules.length > 0 || !l.isBase) && (
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setViewId(viewId === l.id ? null : l.id)}
-                        type="button"
-                      >
-                        {viewId === l.id ? "Close" : !l.isBase && status !== "Past" ? "Edit Prices" : "View Prices"}
-                      </button>
-                    )}
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setViewId(viewId === l.id ? null : l.id)}
+                      type="button"
+                    >
+                      {viewId === l.id ? "Close" : l.isBase || status !== "Past" ? "Edit Prices" : "View Prices"}
+                    </button>
                     {schedule && status === "Upcoming" && (
                       <button
                         className="btn btn-secondary btn-sm"
@@ -194,8 +203,8 @@ export function PriceSchedulesSection() {
                   <button className="btn btn-secondary" onClick={() => { setAdding(false); setDraftDate(""); setError(""); }} type="button">
                     Cancel
                   </button>
-                  <button className="btn btn-primary" onClick={handleCopyCurrentPrices} type="button">
-                    Copy Current Prices
+                  <button className="btn btn-primary" onClick={handleAddWithCopiedPrices} type="button">
+                    Copy Latest Prices
                   </button>
                 </div>
               </div>
@@ -214,15 +223,10 @@ export function PriceSchedulesSection() {
           {viewing && (
             <div className="space-y-3" data-testid="price-list-table">
               <div className="flex flex-wrap items-center gap-2">
-                <PriceListChip label={viewing.label} suffix="Prices" />
+                <PriceListChip label={viewing.label} suffix={/prices$/i.test(viewing.label) ? "" : "Prices"} />
                 {!editable && <span className="text-xs font-semibold text-[var(--text-muted)]">Read Only</span>}
               </div>
-              {viewing.isBase && (
-                <p className="tone-info rounded-lg border px-3 py-2 text-xs">
-                  These are the Treatment Macros prices. Change them in Treatment Macros above.
-                </p>
-              )}
-              {viewingSchedule && viewingStatus === "In Use Now" && (
+              {viewingStatus === "In Use Now" && (
                 <p className="tone-warn rounded-lg border px-3 py-2 text-xs">
                   This list is in use now. Price changes only apply to charges added from now on. Charges already saved keep their prices.
                 </p>
@@ -235,25 +239,25 @@ export function PriceSchedulesSection() {
                     <span className={`${treatmentColLabel} text-center`}>Mod</span>
                     <span className={treatmentColLabel}>Price ($)</span>
                     <span className={`${treatmentColLabel} text-center`}>Units</span>
-                    <span className={treatmentColLabel}>{viewing.isBase ? "" : "Before ($)"}</span>
-                    <span className={treatmentColLabel}>{viewing.isBase ? "" : "Change"}</span>
+                    <span className={treatmentColLabel}>{previousLabel ? "Before ($)" : ""}</span>
+                    <span className={treatmentColLabel}>{previousLabel ? "Change" : ""}</span>
                   </div>
                   {billingMacros.treatments.map((t) => {
-                    const price = viewingSchedule ? priceIn(viewingSchedule, t.id, t.unitPrice) : t.unitPrice;
-                    const before = priceIn(previousSchedule, t.id, t.unitPrice);
+                    const price = priceOf(viewing, t);
+                    const before = previousLabel ? priceOf(previousLabel, t) : price;
                     const change = price - before;
                     return (
                       <div className={`${treatmentTableRow} items-center border-b border-[var(--line-soft)] py-1.5 text-sm`} key={t.id}>
                         <span className="truncate font-semibold">{t.name}</span>
                         <span>{t.procedureCode}</span>
                         <span className="text-center">{t.modifier || "--"}</span>
-                        {editable && viewingSchedule ? (
+                        {editable ? (
                           <NumberInput
                             aria-label={`${t.name} Price ($)`}
                             className={`${treatmentField} px-2 py-1`}
                             fallback={0}
                             min={0}
-                            onChange={(n) => setSchedulePrice(viewingSchedule.id, "treatment", t.id, n)}
+                            onChange={(n) => setSchedulePrice(editId, "treatment", t.id, n)}
                             step="0.01"
                             value={price}
                           />
@@ -261,9 +265,9 @@ export function PriceSchedulesSection() {
                           <span className="tabular-nums">{money(price)}</span>
                         )}
                         <span className="text-center">{t.defaultUnits}</span>
-                        <span className="tabular-nums text-[var(--text-muted)]">{viewing.isBase ? "" : money(before)}</span>
+                        <span className="tabular-nums text-[var(--text-muted)]">{previousLabel ? money(before) : ""}</span>
                         <span className={`tabular-nums text-xs font-semibold ${change === 0 ? "text-[var(--text-muted)]" : "text-[var(--text-main)]"}`}>
-                          {viewing.isBase ? "" : change === 0 ? "Same" : `${change > 0 ? "+" : "−"}${money(Math.abs(change))}`}
+                          {!previousLabel ? "" : change === 0 ? "Same" : `${change > 0 ? "+" : "−"}${money(Math.abs(change))}`}
                         </span>
                       </div>
                     );
@@ -278,23 +282,23 @@ export function PriceSchedulesSection() {
                       <span className={`${treatmentColLabel} col-span-3`}>Package Name</span>
                       <span className={treatmentColLabel}>Price ($)</span>
                       <span className={`${treatmentColLabel} text-center`}>Visits</span>
-                      <span className={treatmentColLabel}>{viewing.isBase ? "" : "Before ($)"}</span>
-                      <span className={treatmentColLabel}>{viewing.isBase ? "" : "Change"}</span>
+                      <span className={treatmentColLabel}>{previousLabel ? "Before ($)" : ""}</span>
+                      <span className={treatmentColLabel}>{previousLabel ? "Change" : ""}</span>
                     </div>
                     {billingMacros.packages.map((p) => {
-                      const price = viewingSchedule ? packagePriceIn(viewingSchedule, p.id, p.discountedPrice) : p.discountedPrice;
-                      const before = packagePriceIn(previousSchedule, p.id, p.discountedPrice);
+                      const price = packagePriceOf(viewing, p);
+                      const before = previousLabel ? packagePriceOf(previousLabel, p) : price;
                       const change = price - before;
                       return (
                         <div className={`${treatmentTableRow} items-center border-b border-[var(--line-soft)] py-1.5 text-sm`} key={p.id}>
                           <span className="col-span-3 truncate font-semibold">{p.family ? `${p.family} — ${p.name}` : p.name}</span>
-                          {editable && viewingSchedule ? (
+                          {editable ? (
                             <NumberInput
                               aria-label={`${p.name} Price ($)`}
                               className={`${treatmentField} px-2 py-1`}
                               fallback={0}
                               min={0}
-                              onChange={(n) => setSchedulePrice(viewingSchedule.id, "package", p.id, n)}
+                              onChange={(n) => setSchedulePrice(editId, "package", p.id, n)}
                               step="0.01"
                               value={price}
                             />
@@ -302,9 +306,9 @@ export function PriceSchedulesSection() {
                             <span className="tabular-nums">{money(price)}</span>
                           )}
                           <span className="text-center">{p.totalVisits}</span>
-                          <span className="tabular-nums text-[var(--text-muted)]">{viewing.isBase ? "" : money(before)}</span>
+                          <span className="tabular-nums text-[var(--text-muted)]">{previousLabel ? money(before) : ""}</span>
                           <span className="tabular-nums text-xs font-semibold text-[var(--text-muted)]">
-                            {viewing.isBase ? "" : change === 0 ? "Same" : `${change > 0 ? "+" : "−"}${money(Math.abs(change))}`}
+                            {!previousLabel ? "" : change === 0 ? "Same" : `${change > 0 ? "+" : "−"}${money(Math.abs(change))}`}
                           </span>
                         </div>
                       );
@@ -316,7 +320,7 @@ export function PriceSchedulesSection() {
           )}
           {config.schedules.length === 0 && !adding && (
             <p className="text-xs text-[var(--text-muted)]">
-              No dated price lists yet. Every visit uses the Treatment Macros prices.
+              No dated price lists yet. Every visit uses this list.
             </p>
           )}
         </div>
