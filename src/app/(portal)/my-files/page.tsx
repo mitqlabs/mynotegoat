@@ -1,6 +1,7 @@
 "use client";
 
 import { joinCaseNumberPrefix } from "@/lib/file-naming";
+import { displayFileName, downloadFileName, withRealFileExtension } from "@/lib/file-display-name";
 import { matchesSearchQuery } from "@/lib/search-match";
 import { caseNamePrefixFor } from "@/lib/file-storage";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
@@ -332,11 +333,15 @@ export default function MyFilesPage() {
     setRenamingFileId(file.id);
     const split = caseNamePrefixFor(file.folderId, file.name);
     setRenamePrefix(split ? split.prefix : null);
-    setRenameDraft(split ? split.label : file.name);
+    setRenameDraft(displayFileName(split ? split.label : file.name));
   };
 
   const commitRenameFile = () => {
-    const trimmed = renamePrefix ? joinCaseNumberPrefix(renamePrefix, renameDraft) : renameDraft.trim();
+    const original = state.files.find((f) => f.id === renamingFileId);
+    const edited = original
+      ? withRealFileExtension(renameDraft, original.name, original.storagePath)
+      : renameDraft.trim();
+    const trimmed = renamePrefix ? joinCaseNumberPrefix(renamePrefix, edited) : edited;
     if (!renamingFileId || !trimmed) {
       setRenamingFileId(null);
       return;
@@ -407,7 +412,7 @@ export default function MyFilesPage() {
       await downloadFile(file.storagePath, file.name);
 
       // Show toast pointing to downloads
-      setEmailToast(`"${file.name}" downloaded — check your Downloads folder to attach it.`);
+      setEmailToast(`"${displayFileName(file.name)}" downloaded — check your Downloads folder to attach it.`);
       setTimeout(() => setEmailToast(""), 6000);
 
       // Give the browser a moment to register the download, then open email
@@ -443,7 +448,7 @@ export default function MyFilesPage() {
       // Fetch the file as a blob so we can share it natively
       const response = await fetch(url);
       const blob = await response.blob();
-      const shareFile = new File([blob], file.name, { type: file.mimeType });
+      const shareFile = new File([blob], downloadFileName(file.name, file.storagePath), { type: file.mimeType });
 
       const shareData: ShareData = {
         title: file.name,
@@ -1047,7 +1052,7 @@ export default function MyFilesPage() {
                     >
                       <td className="px-3 py-2 w-8">
                         <input
-                          aria-label={`Select ${file.name}`}
+                          aria-label={`Select ${displayFileName(file.name)}`}
                           checked={selectedFileIds.has(file.id)}
                           onChange={(event) => {
                             setSelectedFileIds((current) => {
@@ -1090,8 +1095,8 @@ export default function MyFilesPage() {
                               />
 </span>
                             ) : (
-                              <span className="block break-words line-clamp-2 font-medium text-[var(--text-heading)] max-w-[200px] sm:max-w-[300px]" title={file.name}>
-                                {file.name}
+                              <span className="block break-words line-clamp-2 font-medium text-[var(--text-heading)] max-w-[200px] sm:max-w-[300px]" title={displayFileName(file.name)}>
+                                {displayFileName(file.name)}
                               </span>
                             )}
                             {isSearching && (() => {
@@ -1190,7 +1195,7 @@ export default function MyFilesPage() {
                             className="rounded-lg p-1.5 text-red-500 hover:bg-red-50 transition-colors disabled:opacity-40"
                             disabled={deletingFileId === file.id}
                             onClick={() => {
-                              if (confirm(`Delete "${file.name}"?`)) {
+                              if (confirm(`Delete "${displayFileName(file.name)}"?`)) {
                                 handleDeleteFile(file.id);
                               }
                             }}
@@ -1348,8 +1353,8 @@ export default function MyFilesPage() {
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2">
                             <span className="opacity-50">{getFileIcon(file.mimeType)}</span>
-                            <span className="font-medium text-[var(--text-heading)] break-words line-clamp-2 max-w-[200px] sm:max-w-[300px]" title={file.name}>
-                              {file.name}
+                            <span className="font-medium text-[var(--text-heading)] break-words line-clamp-2 max-w-[200px] sm:max-w-[300px]" title={displayFileName(file.name)}>
+                              {displayFileName(file.name)}
                             </span>
                           </div>
                         </td>
@@ -1365,7 +1370,7 @@ export default function MyFilesPage() {
                               className="rounded-lg bg-green-600 px-3 py-1 text-xs font-semibold text-white hover:bg-green-700 transition-colors"
                               onClick={() => {
                                 restoreFile(file.id);
-                                setMessage(`File "${file.name}" restored.`);
+                                setMessage(`File "${displayFileName(file.name)}" restored.`);
                               }}
                               type="button"
                             >
@@ -1375,10 +1380,10 @@ export default function MyFilesPage() {
                               className="btn btn-danger btn-sm"
                               onClick={async () => {
                                 if (
-                                  (await appConfirm(`Permanently delete "${file.name}"?\n\nThis removes the file metadata AND deletes the underlying file from cloud storage. There's no undo.`))
+                                  (await appConfirm(`Permanently delete "${displayFileName(file.name)}"?\n\nThis removes the file metadata AND deletes the underlying file from cloud storage. There's no undo.`))
                                 ) {
                                   void permanentlyDeleteFile(file.id).then(() => {
-                                    setMessage(`File "${file.name}" permanently deleted.`);
+                                    setMessage(`File "${displayFileName(file.name)}" permanently deleted.`);
                                   });
                                 }
                               }}
@@ -1596,7 +1601,7 @@ export default function MyFilesPage() {
                   <>
                     Move{" "}
                     <span className="text-[var(--text-muted)]">
-                      &ldquo;{moveTarget.name}&rdquo;
+                      &ldquo;{moveTarget.kind === "file" ? displayFileName(moveTarget.name) : moveTarget.name}&rdquo;
                     </span>
                   </>
                 )}

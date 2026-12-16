@@ -1,5 +1,6 @@
 "use client";
 
+import { displayFileName } from "@/lib/file-display-name";
 import { mainEmailOf } from "@/lib/contact-email";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
@@ -7916,7 +7917,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                               value={renameDraft}
                             />
                           ) : (
-                            <span className="block break-words line-clamp-2" title={file.name}>{file.name}</span>
+                            <span className="block break-words line-clamp-2" title={displayFileName(file.name)}>{displayFileName(file.name)}</span>
                           )}
                         </td>
                         <td className="whitespace-nowrap py-2.5 pr-3 text-[var(--text-muted)]">
