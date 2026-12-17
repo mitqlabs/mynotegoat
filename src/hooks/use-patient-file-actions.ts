@@ -157,6 +157,8 @@ export function usePatientFileActions(options?: {
     [fallbackPatient],
   );
 
+  const [copyToFile, setCopyToFile] = useState<FileRecord | null>(null);
+
   const canShare = typeof navigator !== "undefined" && !!navigator.share;
   const [sharingFileId, setSharingFileId] = useState<string | null>(null);
 
@@ -197,6 +199,9 @@ export function usePatientFileActions(options?: {
     handleSharePatientFile,
     handlePatientFileDelete,
     handlePatientFilePreview,
+    copyToFile,
+    startCopyToFile: (file: FileRecord) => setCopyToFile(file),
+    closeCopyToFile: () => setCopyToFile(null),
     downloadPatientFile: (file: FileRecord) => void downloadFile(file.storagePath, file.name),
   };
 }

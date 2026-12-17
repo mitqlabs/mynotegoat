@@ -96,3 +96,16 @@ export function activeFirst<T>(list: T[], isActive: (x: T) => boolean): { shown:
 }
 
 export const isActiveCase = (status: string | undefined) => !status || status === "Active";
+
+/**
+ * Related Cases search on the patient page: list only active cases (Mike, 12/16:
+ * "these i want ONLY ACTIVE CASES for now"). Set to false to list every case again.
+ * Active = case status Active or no status, the same as the Patients list / broadcasts.
+ */
+export const RELATED_CASES_ACTIVE_ONLY = true;
+
+export function isRelatedCaseSearchable(status: string | undefined | null): boolean {
+  if (!RELATED_CASES_ACTIVE_ONLY) return true;
+  const s = (status ?? "").trim().toLowerCase();
+  return s === "" || s === "active";
+}

@@ -2,15 +2,8 @@
 
 import { displayFileName } from "@/lib/file-display-name";
 import { calcAsk, calcOffer, type AskMode } from "@/lib/ask-calculator";
-import {
-  downloadLocalFile,
-  openMailto,
-  referralEmailSubject,
-  referralMailtoHref,
-  referralPdfFileName,
-  renderReferralPdfFile,
-} from "@/lib/referral-email";
 import { mainEmailOf } from "@/lib/contact-email";
+import { PatientFileCopyToDialog } from "@/components/patient-file-copy-to";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
@@ -20,7 +13,7 @@ import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
 import { NO_OFFICE_LABEL } from "@/lib/location-filter";
 import { type MaritalStatus } from "@/lib/marital-status";
-import { matchesPatientListQuery } from "@/lib/patient-name-match";
+import { isRelatedCaseSearchable, matchesPatientListQuery } from "@/lib/patient-name-match";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from "react";
@@ -2327,6 +2320,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     return allPatients
       .filter((entry) => entry.id !== patient.id)
       .filter((entry) => !usedPatientIds.has(entry.id))
+      .filter((entry) => isRelatedCaseSearchable(entry.caseStatus))
       .filter((entry) => {
         if (!query) {
           return true;
@@ -3638,61 +3632,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     autoSavePatientFile({ specialistReferrals: nextSpecialists });
   };
 
-  /**
-   * Referral card envelope (X-Ray, MRI/CT, Specialist): prints the SAME
-   * Generate PDF document to a PDF file, saves it into this case's Patient
-   * Files, downloads it, then opens the email to the referred place /
-   * specialist with the attorney on file in CC and the file name as Subject.
-   * Nothing is sent automatically. Never changes the case or its notes.
-   */
-  const emailReferralPdf = async (
-    printableHtml: string,
-    docTitle: string,
-    emailTo: string,
-    setMessage: (message: string) => void,
-  ) => {
-    const fileName = referralPdfFileName(docTitle);
-    const shownName = referralEmailSubject(fileName);
-    setMessage("Preparing PDF…");
-    let file: File;
-    try {
-      file = await renderReferralPdfFile(printableHtml, fileName);
-    } catch {
-      setMessage("Could not make the PDF. Please try again, or use Generate PDF.");
-      return;
-    }
-
-    let saved = false;
-    const { storagePath, name: savedName, error } = await uploadFileToStorage(patientFolderId, file);
-    if (!error && storagePath) {
-      const next = addFileRecord(loadFileManagerState(), {
-        folderId: patientFolderId,
-        name: savedName,
-        storagePath,
-        mimeType: "application/pdf",
-        sizeBytes: file.size,
-      });
-      saveFileManagerState(next);
-      setFileManagerState(next);
-      saved = true;
-    }
-
-    downloadLocalFile(file);
-
-    const attorneyEmail = matchedAttorneyContact ? mainEmailOf(matchedAttorneyContact) : "";
-    openMailto(referralMailtoHref(emailTo, attorneyEmail, shownName));
-
-    setMessage(
-      saved
-        ? `Saved and downloaded ${shownName}. Email opened${attorneyEmail ? " (attorney in CC)" : ""}. Attach the PDF before sending.`
-        : `Downloaded ${shownName}, but it could not be saved to Patient Files. Email opened. Attach the PDF before sending.`,
-    );
-  };
-
   const generateSpecialistReferralPdf = async (
     entry: SpecialistReferral,
     promptAnswers?: Record<string, string>,
-    emailTo?: string,
   ) => {
     if (!specialistReferralTemplate) {
       setSpecialistMessage("NO PDF. Create Template?");
@@ -3711,7 +3653,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           title: `Generate ${specialistReferralTemplate.name}`,
           promptIds,
           answers: Object.fromEntries(promptIds.map((id) => [id, ""])),
-          onSubmit: (answers) => generateSpecialistReferralPdf(entry, answers, emailTo),
+          onSubmit: (answers) => generateSpecialistReferralPdf(entry, answers),
         });
         return;
       }
@@ -3793,11 +3735,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       logoDataUrl: officeSettings.logoDataUrl,
     });
 
-    if (emailTo) {
-      await emailReferralPdf(printableHtml, docTitle, emailTo, setSpecialistMessage);
-      return;
-    }
-
     const printStarted = printHtmlWithIframeFallback(printableHtml);
     if (!printStarted) {
       setSpecialistMessage("Could not open print preview. Check popup/browser print settings and try again.");
@@ -3811,7 +3748,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     mode: ImagingMode,
     entry: ImagingReferral,
     promptAnswers?: Record<string, string>,
-    emailTo?: string,
   ) => {
     const setMessage = mode === "xray" ? setXrayMessage : setMriMessage;
     if (!imagingRequestTemplate) {
@@ -3831,7 +3767,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           title: `Generate ${imagingRequestTemplate.name}`,
           promptIds,
           answers: Object.fromEntries(promptIds.map((id) => [id, ""])),
-          onSubmit: (answers) => generateImagingRequestPdf(mode, entry, answers, emailTo),
+          onSubmit: (answers) => generateImagingRequestPdf(mode, entry, answers),
         });
         return;
       }
@@ -3876,11 +3812,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         : imagingRequestTemplate.showOfficeLogo,
       logoDataUrl: officeSettings.logoDataUrl,
     });
-
-    if (emailTo) {
-      await emailReferralPdf(printableHtml, imgDocTitle, emailTo, setMessage);
-      return;
-    }
 
     const printStarted = printHtmlWithIframeFallback(printableHtml);
     if (!printStarted) {
@@ -4372,6 +4303,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       allPatients.find((entry) => entry.fullName.toLowerCase() === relatedCaseDraft.trim().toLowerCase());
 
     if (!targetPatient) {
+      setRelatedCaseMessage("Select a patient from search results.");
+      return;
+    }
+    if (!isRelatedCaseSearchable(targetPatient.caseStatus)) {
       setRelatedCaseMessage("Select a patient from search results.");
       return;
     }
@@ -6392,10 +6327,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       </span>
                     )}
                   </div>
-                  <ContactEmailLine contact={findEmailContact(contacts, entry.center)}
-                    key={`em-${entry.center}`}
-                    onEmailReferral={entry.isPrior ? undefined : (to) => generateImagingRequestPdf("xray", entry, undefined, to)}
-                  />
+                  <ContactEmailLine contact={findEmailContact(contacts, entry.center)} key={`em-${entry.center}`} />
                   <p>Regions: {formatImagingRegionsSummary(entry, "xray")}</p>
                   {entry.isPrior ? (
                     <p>Date done: {entry.doneDate || "-"}</p>
@@ -6614,10 +6546,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       </span>
                     )}
                   </div>
-                  <ContactEmailLine contact={findEmailContact(contacts, entry.center)}
-                    key={`em-${entry.center}`}
-                    onEmailReferral={entry.isPrior ? undefined : (to) => generateImagingRequestPdf("mri", entry, undefined, to)}
-                  />
+                  <ContactEmailLine contact={findEmailContact(contacts, entry.center)} key={`em-${entry.center}`} />
                   <p>Regions: {formatImagingRegionsSummary(entry, "mri")}</p>
                   {entry.isPrior ? (
                     <p>Date done: {entry.doneDate || "-"}</p>
@@ -6813,10 +6742,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       </span>
                     )}
                   </div>
-                  <ContactEmailLine contact={findEmailContact(contacts, entry.specialist)}
-                    key={`em-${entry.specialist}`}
-                    onEmailReferral={(to) => generateSpecialistReferralPdf(entry, undefined, to)}
-                  />
+                  <ContactEmailLine contact={findEmailContact(contacts, entry.specialist)} key={`em-${entry.specialist}`} />
                   <p>Sent: {entry.sentDate || "-"} | Scheduled: {entry.scheduledDate || "-"} | Completed: {entry.completedDate || "-"}</p>
                   {entry.recommendations.trim() && (
                     <p className="mt-1 text-[var(--text-muted)]">{entry.recommendations}</p>
@@ -8060,6 +7986,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                             canShare={canShare}
                             emailing={emailingFileId === file.id}
                             file={file}
+                            onCopyTo={fileActions.startCopyToFile}
                             onDelete={handlePatientFileDelete}
                             onDownload={downloadPatientFile}
                             onEmail={handleEmailPatientFile}
@@ -9932,6 +9859,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         onClose={() => setScannerOpen(false)}
         open={scannerOpen}
       />}
+
+      {fileActions.copyToFile && (
+        <PatientFileCopyToDialog
+          file={fileActions.copyToFile}
+          onClose={fileActions.closeCopyToFile}
+          onCopied={setFileManagerState}
+        />
+      )}
 
 
       {showDeleteModal && (

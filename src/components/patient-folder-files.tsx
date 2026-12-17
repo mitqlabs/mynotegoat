@@ -20,6 +20,8 @@ import {
 import { formatFileSize, uploadFileToStorage } from "@/lib/file-storage";
 import { fileShowChoices } from "@/lib/patient-folders";
 import { planPatientPageUpload, patientFilesDropHint } from "@/lib/patient-page-upload";
+import { PatientFileCopyToDialog } from "@/components/patient-file-copy-to";
+import { PatientCasePicker } from "@/components/patient-case-picker";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
@@ -312,8 +314,15 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
           open={scannerOpen}
         />
       )}
+      {fileActions.copyToFile && (
+        <PatientFileCopyToDialog
+          file={fileActions.copyToFile}
+          onClose={fileActions.closeCopyToFile}
+          onCopied={setState}
+        />
+      )}
       {pending && (
-        <UploadCasePicker
+        <PatientCasePicker
           cases={cases}
           labels={Object.fromEntries(showOptions.map((item) => [item.id, item.label]))}
           onCancel={cancelPending}
@@ -327,88 +336,6 @@ export function PatientFolderFiles({ cases, className = "" }: { cases: CaseGroup
 }
 
 
-function TypeBadge({ kind }: { kind: "pi" | "cash" }) {
-  const cash = kind === "cash";
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-bold tracking-wide text-white ${cash ? "bg-[#157bbf]" : "bg-[#1f9d60]"}`}
-    >
-      {cash ? "CASH" : "PI"}
-    </span>
-  );
-}
-
-/** Small dark list of this patient's cases. Cancel uploads nothing. */
-function UploadCasePicker({
-  cases,
-  labels,
-  value,
-  onPick,
-  onConfirm,
-  onCancel,
-}: {
-  cases: CaseGroup[];
-  labels: Record<string, string>;
-  value: string;
-  onPick: (id: string) => void;
-  onConfirm: (id: string) => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div
-      className="modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-black/50 px-4 py-8"
-      data-testid="patient-upload-case-picker"
-    >
-      <div
-        aria-labelledby="patient-upload-case-title"
-        aria-modal="true"
-        className="panel-card w-full max-w-md p-4"
-        role="dialog"
-      >
-        <h3 className="font-semibold text-[var(--text-main)]" id="patient-upload-case-title">
-          Upload to which case?
-        </h3>
-        <ul className="mt-3 grid gap-2">
-          {cases.map((row) => {
-            const selected = value === row.id;
-            const date = (row.date ?? "").trim();
-            const firm = (row.firm ?? "").trim();
-            const label = labels[row.id] || row.label;
-            return (
-              <li key={row.id}>
-                <button
-                  className={`flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm text-[var(--text-main)] ${
-                    selected
-                      ? "border-[var(--brand-primary)] bg-[var(--bg-soft)]"
-                      : "border-[var(--line-soft)] bg-[var(--bg-panel)]"
-                  }`}
-                  data-testid={`patient-upload-case-${row.id}`}
-                  onClick={() => onPick(row.id)}
-                  type="button"
-                >
-                  <TypeBadge kind={row.kind === "cash" ? "cash" : "pi"} />
-                  <span className="min-w-0 flex-1">
-                    <span className="font-semibold">{label}</span>
-                    {date && date !== "—" && <span className="ml-2 text-[var(--text-muted)]">{date}</span>}
-                    {firm && firm !== "—" && <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">{firm}</span>}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-        <div className="mt-4 flex justify-end gap-2">
-          <button className="btn btn-secondary btn-sm" onClick={onCancel} type="button">
-            Cancel
-          </button>
-          <button className="btn btn-primary btn-sm" disabled={!value} onClick={() => onConfirm(value)} type="button">
-            Upload
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function FileList({
   files,
@@ -421,7 +348,7 @@ function FileList({
   return (
     <ul>
       {files.map((file) => (
-        <li className="flex items-center justify-between gap-2 border-b border-[var(--line-soft)] py-1 last:border-0" key={file.id}>
+        <li className="flex flex-col gap-0.5 border-b border-[var(--line-soft)] py-1 last:border-0" key={file.id}>
           <span className="min-w-0">
             {actions.renamingFileId === file.id ? (
               <PatientFileRenameEditor
@@ -436,11 +363,12 @@ function FileList({
             )}
             <span className="text-xs text-[var(--text-muted)]">{formatFileSize(file.sizeBytes)}</span>
           </span>
-          <span className="inline-flex shrink-0">
+          <span className="inline-flex justify-end">
             <PatientFileActionButtons
               canShare={actions.canShare}
               emailing={actions.emailingFileId === file.id}
               file={file}
+              onCopyTo={actions.startCopyToFile}
               onDelete={actions.handlePatientFileDelete}
               onDownload={actions.downloadPatientFile}
               onEmail={actions.handleEmailPatientFile}

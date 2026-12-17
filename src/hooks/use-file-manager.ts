@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PatientRecord } from "@/lib/mock-data";
 import { logActivity } from "@/lib/activity-log";
+import { onLocalChange } from "@/lib/local-sync";
 import type { CaseStatusConfig } from "@/lib/case-statuses";
 import {
   type FileManagerState,
@@ -53,6 +54,12 @@ export function useFileManager(patients: PatientRecord[], caseStatuses: CaseStat
     const loaded = loadFileManagerState();
     return syncPatientFolders(loaded, patients, caseStatuses);
   });
+
+  // Another part of the page saved the file list (e.g. Copy To): re-read so
+  // a later save from this hook's older copy can't drop the new file.
+  useEffect(() => {
+    return onLocalChange("casemate.files.v1", () => setState(loadFileManagerState()));
+  }, []);
 
   // Re-sync patient folders when patients OR case-status auto-folder
   // configuration meaningfully changes. Previously this effect's deps
