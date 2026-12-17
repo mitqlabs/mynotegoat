@@ -1,12 +1,21 @@
 "use client";
 
 import { displayFileName } from "@/lib/file-display-name";
+import { calcAsk, calcOffer, type AskMode } from "@/lib/ask-calculator";
 import { mainEmailOf } from "@/lib/contact-email";
 import { PatientFileCopyToDialog } from "@/components/patient-file-copy-to";
 import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/patient-file-action-buttons";
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
 import { normalizeReferralDates, normalizeReferralList } from "@/lib/imaging-dates";
+import {
+  buildIncludeImagingSection,
+  includeImagingFields,
+  realFindingsText,
+  specialistIncludesImaging,
+  templateUsesImagingTokens,
+} from "@/lib/specialist-include-imaging";
+import { AddFindingsLink, ReferralFindingsLine } from "@/components/referral-findings-controls";
 
 import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
@@ -282,6 +291,9 @@ type SpecialistReferral = {
    *  which maps to "both" when true / "none" when false. Lets a referral
    *  include only the imaging the patient actually has. */
   imagingFindingsMode?: "none" | "both" | "mri" | "xray";
+  /** Findings from the specialist visit / report, added with "+ Findings"
+   *  on the referral card. Optional: older entries don't have it. */
+  findings?: string;
 };
 
 type RelatedCaseEntry = {
@@ -760,93 +772,95 @@ function formatCalcMoney(value: number) {
 
 // Scratch "what should we ask for" tool. Nothing here is saved.
 function AskCalculator({ billed }: { billed: number }) {
-  const [mode, setMode] = useState<"pct" | "amt">("pct");
+  const [mode, setMode] = useState<AskMode>("pct");
   const [value, setValue] = useState("");
   const [offer, setOffer] = useState("");
-  const o = Number.parseFloat(offer);
-  const offerValid = billed > 0 && Number.isFinite(o) && o >= 0;
-  const reduction = offerValid ? billed - o : null;
-  const offerDisc = offerValid ? ((billed - o) / billed) * 100 : null;
-  const n = Number.parseFloat(value);
-  const valid = billed > 0 && Number.isFinite(n) && n >= 0;
-  const pct = valid ? (mode === "pct" ? n : (n / billed) * 100) : null;
-  const amt = valid ? (mode === "pct" ? (billed * n) / 100 : n) : null;
-  const disc = pct === null ? null : 100 - pct;
-  const pill = "h-8 w-[3.75rem] shrink-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-md border border-[var(--line-soft)] bg-white py-1 tabular-nums";
+  const offerResult = calcOffer(billed, offer);
+  const askResult = calcAsk(billed, mode, value);
+  const input =
+    "h-11 w-full min-w-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-lg border border-[var(--line-soft)] bg-white py-1.5 text-lg tabular-nums";
+  // Label on top, value underneath, so each column stays readable even in a narrow card.
+  const result = (label: string, shown: string) => (
+    <div className="min-w-0">
+      <div className="text-sm font-medium text-[var(--text-muted)] @min-[26rem]:text-base">{label}</div>
+      <div className="text-lg font-semibold tabular-nums text-[var(--text-main)] @min-[26rem]:text-xl">{shown}</div>
+    </div>
+  );
+  const money = (v: number | undefined) => (v === undefined ? "-" : formatCalcMoney(v));
+  const percent = (v: number | undefined) => formatPercentage(v === undefined ? null : v);
   return (
-    <div className="w-full shrink-0 rounded-lg border border-[var(--line-soft)] bg-white/60 px-2 py-2 text-sm sm:w-auto">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] sm:gap-0">
-      <div className="grid min-w-0 content-start gap-y-1.5 sm:pr-2">
-        <div className="flex h-8 min-w-0 items-center gap-1.5">
-          <span className="shrink-0 font-medium text-[var(--text-muted)]">Offer</span>
-          <div className="relative h-8 w-[3.75rem] shrink-0">
-            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={offer}
-              onChange={(e) => setOffer(e.target.value)}
-              placeholder="0"
-              aria-label="Offer amount"
-              className={`${pill} w-full pl-5 pr-1`}
-            />
+    <div className="@container w-full rounded-xl border border-[var(--line-soft)] bg-white/60 px-3 py-3 @min-[26rem]:px-5 @min-[26rem]:py-4">
+      <div className="grid grid-cols-2">
+        <div className="grid min-w-0 content-start gap-y-3 pr-3 @min-[26rem]:pr-6">
+          <div className="grid min-w-0 gap-1.5">
+            <span className="text-lg font-semibold text-[var(--text-main)]">Offer</span>
+            <div className="relative min-w-0">
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">$</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={offer}
+                onChange={(e) => setOffer(e.target.value)}
+                placeholder="0"
+                aria-label="Offer amount"
+                className={`${input} pl-8 pr-2`}
+              />
+            </div>
           </div>
+          {result("Reduction", money(offerResult?.reduction))}
+          {result("Discount", percent(offerResult?.discountPct))}
+          {result("% Of Bill Paid", percent(offerResult?.paidPct))}
         </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="text-[var(--text-muted)]">Reduction</span>
-          <span className="font-medium text-[var(--text-main)]">{reduction === null ? "-" : formatCalcMoney(reduction)}</span>
-        </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="text-[var(--text-muted)]">Discount</span>
-          <span className="font-medium text-[var(--text-main)]">{formatPercentage(offerDisc)}</span>
-        </div>
-      </div>
-      <div className="grid min-w-0 content-start gap-y-1.5 border-t border-[var(--line-soft)] pt-2 sm:border-l sm:border-t-0 sm:pl-2 sm:pt-0">
-        <div className="flex h-8 min-w-0 items-center gap-1">
-          <span className="shrink-0 font-medium text-[var(--text-muted)]">Ask</span>
-          <div className="flex h-8 shrink-0 overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
-            {(["pct", "amt"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => { setMode(m); setValue(""); }}
-                className={`px-1 font-medium ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
-              >
-                {m === "pct" ? "%" : "$"}
-              </button>
-            ))}
+        <div className="grid min-w-0 content-start gap-y-3 border-l border-[var(--line-soft)] pl-3 @min-[26rem]:pl-6">
+          <div className="grid min-w-0 gap-1.5">
+            <div className="flex items-center gap-2">
+              <span className="text-lg font-semibold text-[var(--text-main)]">Ask</span>
+              <div className="flex h-8 shrink-0 overflow-hidden rounded-lg border border-[var(--line-soft)] text-base">
+                {(["pct", "amt"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => { setMode(m); setValue(""); }}
+                    aria-pressed={mode === m}
+                    className={`px-2.5 font-semibold ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
+                  >
+                    {m === "pct" ? "%" : "$"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="relative min-w-0">
+              {mode === "amt" && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">$</span>}
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="any"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder={mode === "pct" ? "50" : "1000"}
+                aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
+                className={`${input} ${mode === "amt" ? "pl-8 pr-2" : "pl-3 pr-8"}`}
+              />
+              {mode === "pct" && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">%</span>}
+            </div>
           </div>
-          <div className="relative h-8 w-[3.75rem] shrink-0">
-            {mode === "amt" && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">$</span>}
-            <input
-              type="number"
-              inputMode="decimal"
-              min={0}
-              step="any"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={mode === "pct" ? "50" : "1000"}
-              aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
-              className={`${pill} w-full ${mode === "amt" ? "pl-5 pr-1" : "pl-2 pr-5"}`}
-            />
-            {mode === "pct" && <span className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)]">%</span>}
-          </div>
+          {mode === "pct" ? (
+            <>
+              {result("Ask For", money(askResult?.askFor))}
+              {result("Discount Amount", money(askResult?.discountAmt))}
+              {result("Discount %", percent(askResult?.discountPct))}
+            </>
+          ) : (
+            <>
+              {result("Discount Amount", money(askResult?.discountAmt))}
+              {result("% Of Bill Paid", percent(askResult?.paidPct))}
+              {result("Discount %", percent(askResult?.discountPct))}
+            </>
+          )}
         </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="text-[var(--text-muted)]">{mode === "pct" ? "Ask For" : "% of Billed"}</span>
-          <span className="font-medium text-[var(--text-main)]">
-            {mode === "pct" ? (amt === null ? "-" : formatCalcMoney(amt)) : formatPercentage(pct)}
-          </span>
-        </div>
-        <div className="flex justify-between gap-2 tabular-nums">
-          <span className="shrink-0 text-[var(--text-muted)]">Discount</span>
-          <span className="text-right font-medium text-[var(--text-main)]">
-            {disc === null || amt === null ? "-" : `${formatPercentage(disc)} (${formatCalcMoney(billed - amt)})`}
-          </span>
-        </div>
-      </div>
       </div>
     </div>
   );
@@ -1700,6 +1714,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const [specialistDraft, setSpecialistDraft] = useState({
     specialist: "",
     sentDate: "",
+    includeImaging: false,
   });
   const [specialistReferrals, setSpecialistReferrals] = useState<SpecialistReferral[]>(() => {
     if (!Array.isArray(patient.specialistReferrals)) return [];
@@ -1712,6 +1727,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       reportReceivedDate: typeof raw.reportReceivedDate === "string" ? raw.reportReceivedDate : "",
       reportReviewedDate: typeof raw.reportReviewedDate === "string" ? raw.reportReviewedDate : "",
       recommendations: typeof raw.recommendations === "string" ? raw.recommendations : "",
+      findings: typeof raw.findings === "string" ? raw.findings : "",
       patientRefused: raw.patientRefused === true,
       includeImagingFindings: raw.includeImagingFindings === true,
       imagingFindingsMode:
@@ -3413,14 +3429,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 Edit findings
               </button>
             )}
-            <button
-              className="text-[var(--brand-primary)] underline-offset-2 hover:underline"
-              data-testid={`prior-${mode}-add`}
+            <AddFindingsLink
               onClick={(event) => openPriorImagingEditor(mode, event)}
-              type="button"
-            >
-              + Findings
-            </button>
+              testId={`prior-${mode}-add`}
+            />
           </span>
         )}
       </>
@@ -3562,6 +3574,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       id: `sp-${Date.now()}`,
       specialist: specialistName,
       sentDate: specialistDraft.sentDate,
+      ...includeImagingFields(specialistDraft.includeImaging),
       scheduledDate: "",
       completedDate: "",
       reportReceivedDate: "",
@@ -3574,6 +3587,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     setSpecialistDraft({
       specialist: "",
       sentDate: "",
+      includeImaging: false,
     });
     setSpecialistDraftTyping(false);
     setSpecialistMessage(`${specialistName} added. Use Edit to update scheduling/report status.`);
@@ -3588,6 +3602,97 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       });
     }
   };
+
+  /**
+   * "+ Findings" on a referral card (X-Ray, MRI / CT, Specialist): a small
+   * editor that only edits the findings saved on that referral entry.
+   * Imaging referrals already keep findings in `findings` (the same field
+   * Prior / outside studies use); specialist referrals get an optional
+   * `findings` field.
+   */
+  const [referralFindingsEditor, setReferralFindingsEditor] = useState<{
+    kind: ImagingMode | "specialist";
+    id: string;
+    title: string;
+    text: string;
+  } | null>(null);
+  const [referralFindingsAnchor, setReferralFindingsAnchor] = useState<PopupAnchor | null>(null);
+
+  const openReferralFindingsEditor = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+    event?: MouseEvent<HTMLElement>,
+  ) => {
+    const who =
+      kind === "specialist"
+        ? entry.specialist || "Specialist"
+        : `${entry.modalityLabel ?? (kind === "xray" ? "X-Ray" : "MRI")}${entry.center ? ` — ${entry.center}` : ""}`;
+    setReferralFindingsEditor({ kind, id: entry.id, title: who, text: entry.findings ?? "" });
+    setReferralFindingsAnchor(event ? getPopupAnchorFromEvent(event) : null);
+  };
+
+  const closeReferralFindingsEditor = () => {
+    setReferralFindingsEditor(null);
+    setReferralFindingsAnchor(null);
+  };
+
+  const writeReferralFindings = (kind: ImagingMode | "specialist", id: string, text: string) => {
+    const findings = text.trim();
+    const today = new Date().toISOString().slice(0, 10);
+    if (kind === "specialist") {
+      const next = specialistReferrals.map((entry) => (entry.id === id ? { ...entry, findings } : entry));
+      setSpecialistReferrals(next);
+      autoSavePatientFile({ specialistReferrals: next });
+      setSpecialistMessage(findings ? "Findings saved." : "Findings removed.");
+      return;
+    }
+    const current = kind === "xray" ? xrayReferrals : mriReferrals;
+    const next = current.map((entry) => (entry.id === id ? { ...entry, findings } : entry));
+    (kind === "xray" ? setXrayReferrals : setMriReferrals)(next);
+    // Findings only: the matrix sent/done dates and Case Flow are untouched.
+    updatePatientRecordById(patient.id, {
+      lastUpdate: today,
+      [kind === "xray" ? "xrayReferrals" : "mriReferrals"]: next,
+    } as UpdatePatientRecordPatch);
+    (kind === "xray" ? setXrayMessage : setMriMessage)(findings ? "Findings saved." : "Findings removed.");
+  };
+
+  const saveReferralFindingsEditor = () => {
+    if (!referralFindingsEditor) return;
+    writeReferralFindings(referralFindingsEditor.kind, referralFindingsEditor.id, referralFindingsEditor.text);
+    closeReferralFindingsEditor();
+  };
+
+  const removeReferralFindings = async (kind: ImagingMode | "specialist", id: string) => {
+    if (!(await appConfirm("Remove the findings from this referral?"))) return;
+    writeReferralFindings(kind, id, "");
+  };
+
+  const renderReferralFindings = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+  ) =>
+    entry.findings?.trim() ? (
+      <ReferralFindingsLine
+        findings={entry.findings}
+        onEdit={(event) => openReferralFindingsEditor(kind, entry, event)}
+        onRemove={() => void removeReferralFindings(kind, entry.id)}
+        testId={`referral-${kind}-findings-${entry.id}`}
+      />
+    ) : null;
+
+  const renderAddReferralFindings = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+  ) =>
+    entry.findings?.trim() ? null : (
+      <span className="inline-flex items-center self-center text-sm font-semibold">
+        <AddFindingsLink
+          onClick={(event) => openReferralFindingsEditor(kind, entry, event)}
+          testId={`referral-${kind}-add-findings-${entry.id}`}
+        />
+      </span>
+    );
 
   const openSpecialistEditor = (entry: SpecialistReferral, event?: MouseEvent<HTMLElement>) => {
     setEditingSpecialist({ ...entry });
@@ -3694,31 +3799,37 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     // (the headers disappear too), but the inner-token approach
     // is the safe default if a template was written before this
     // flag existed.
-    const imagingMode =
-      entry.imagingFindingsMode ??
-      (entry.includeImagingFindings ? "both" : "none");
-    const includeXray = imagingMode === "both" || imagingMode === "xray";
-    const includeMri = imagingMode === "both" || imagingMode === "mri";
-    context.INCLUDE_IMAGING_FINDINGS = imagingMode === "none" ? "" : "yes";
-    // Blank the excluded modality so it doesn't emit an empty
-    // "X-Ray Findings: -" section in older templates.
-    if (!includeXray) context.XRAY_FINDINGS = "";
-    if (!includeMri) context.MRI_CT_FINDINGS = "";
-    // One-token section: "Imaging Findings:" header + ONLY the selected
-    // modalities, or "" when none. Lets a template replace the whole
-    // hand-wrapped {{#if}} imaging block with a single {{IMAGING_FINDINGS}}
-    // token — no stray "Xray:" label when only MRI is selected.
-    const imagingParts: string[] = [];
-    if (includeXray) imagingParts.push(`Xray:\n${xrayFindingsForTemplates}`);
-    if (includeMri) imagingParts.push(`MRI:\n${mriCtFindingsForTemplates}`);
-    context.IMAGING_FINDINGS = imagingParts.length
-      ? `Imaging Findings:\n${imagingParts.join("\n\n")}`
+    // "Include Imaging" (one checkbox per specialist referral). Any old
+    // chip choice (XR/MR, MR, XR) reads as on. When on, add only the
+    // imaging findings that exist; when off, everything is blank, as before.
+    const includeImaging = specialistIncludesImaging(entry);
+    const xrayReal = includeImaging ? realFindingsText(xrayFindingsForTemplates) : "";
+    const mriReal = includeImaging ? realFindingsText(mriCtFindingsForTemplates) : "";
+    context.INCLUDE_IMAGING_FINDINGS = xrayReal || mriReal ? "yes" : "";
+    context.XRAY_FINDINGS = xrayReal;
+    context.MRI_CT_FINDINGS = mriReal;
+    const imagingSection = includeImaging
+      ? buildIncludeImagingSection(xrayFindingsForTemplates, mriCtFindingsForTemplates)
       : "";
+    context.IMAGING_FINDINGS = imagingSection;
 
     const renderedHeader = documentTemplates.header.active
       ? renderDocumentTemplate(documentTemplates.header.body, context, undefined, promptAnswers)
       : "";
-    const renderedBody = renderDocumentTemplate(specialistReferralTemplate.body, context, undefined, promptAnswers);
+    let renderedBody = renderDocumentTemplate(specialistReferralTemplate.body, context, undefined, promptAnswers);
+    // If the template doesn't place imaging findings itself, add the
+    // section at the end so Include Imaging still shows in the PDF.
+    if (
+      imagingSection &&
+      !templateUsesImagingTokens(
+        specialistReferralTemplate.body,
+        documentTemplates.header.active ? documentTemplates.header.body : "",
+      )
+    ) {
+      renderedBody = `${renderedBody.replace(/\s+$/, "")}
+
+${imagingSection}`;
+    }
     const docTitle = buildDocumentTitle(caseNumber, lastName, firstName, `${specialistReferralTemplate.name} - ${entry.specialist}`);
     const printableHtml = buildPrintableDocumentHtml({
       title: docTitle,
@@ -4040,6 +4151,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         reportReceivedDate: entry.reportReceivedDate,
         reportReviewedDate: entry.reportReviewedDate,
         recommendations: entry.recommendations,
+        findings: entry.findings,
       })),
       // Patient-refused overrides per category — when set AND the
       // category has no entries on file, the narrative prints the
@@ -6336,10 +6448,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     {" | Reviewed: "}{entry.reportReviewedDate || "-"}
                   </p>
                   )}
-                  {entry.findings?.trim() && (
-                    <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
-                      <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
-                    </p>
+                  {entry.isPrior ? (
+                    entry.findings?.trim() && (
+                      <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
+                        <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
+                      </p>
+                    )
+                  ) : (
+                    renderReferralFindings("xray", entry)
                   )}
                   <div className="mt-2 flex gap-2">
                     {!entry.isPrior && (
@@ -6351,6 +6467,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Generate PDF
                     </button>
                     )}
+                    {!entry.isPrior && renderAddReferralFindings("xray", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openImagingEditor("xray", entry, event)}
@@ -6556,10 +6673,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     {" | Reviewed: "}{entry.reportReviewedDate || "-"}
                   </p>
                   )}
-                  {entry.findings?.trim() && (
-                    <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
-                      <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
-                    </p>
+                  {entry.isPrior ? (
+                    entry.findings?.trim() && (
+                      <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
+                        <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
+                      </p>
+                    )
+                  ) : (
+                    renderReferralFindings("mri", entry)
                   )}
                   <div className="mt-2 flex gap-2">
                     {!entry.isPrior && (
@@ -6571,6 +6692,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Generate PDF
                     </button>
                     )}
+                    {!entry.isPrior && renderAddReferralFindings("mri", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openImagingEditor("mri", entry, event)}
@@ -6667,6 +6789,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     value={specialistDraft.sentDate}
                   />
                 </label>
+                <label className="inline-flex items-center gap-2 self-end py-2 text-sm font-semibold text-[var(--text-muted)]">
+                  <input
+                    checked={specialistDraft.includeImaging}
+                    data-testid="specialist-draft-include-imaging"
+                    onChange={(event) =>
+                      setSpecialistDraft((current) => ({ ...current, includeImaging: event.target.checked }))
+                    }
+                    type="checkbox"
+                  />
+                  Include Imaging
+                </label>
                 <button
                   className="btn btn-secondary w-full self-end"
                   onClick={addSpecialist}
@@ -6744,59 +6877,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   {entry.recommendations.trim() && (
                     <p className="mt-1 text-[var(--text-muted)]">{entry.recommendations}</p>
                   )}
-                  {/* Which imaging findings to inject into the generated
-                      referral PDF: XR/MR (both), MR (MRI only), XR (X-ray
-                      only). Pick one, or click the active one again to
-                      include none (the default) — so a patient without an
-                      X-ray never emits an empty X-ray section. */}
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-[var(--text-muted)]">Include imaging in PDF:</span>
-                    {([
-                      { value: "both", label: "XR/MR" },
-                      { value: "mri", label: "MR" },
-                      { value: "xray", label: "XR" },
-                    ] as const).map((opt) => {
-                      const currentMode =
-                        entry.imagingFindingsMode ??
-                        (entry.includeImagingFindings ? "both" : "none");
-                      const active = currentMode === opt.value;
-                      return (
-                        <button
-                          className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-                            active
-                              ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
-                              : "tone-neutral border text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-                          }`}
-                          key={opt.value}
-                          onClick={() => {
-                            const nextMode: SpecialistReferral["imagingFindingsMode"] =
-                              active ? "none" : opt.value;
-                            const nextSpecialists = specialistReferrals.map((existing) =>
-                              existing.id === entry.id
-                                ? {
-                                    ...existing,
-                                    imagingFindingsMode: nextMode,
-                                    includeImagingFindings: nextMode !== "none",
-                                  }
-                                : existing,
-                            );
-                            setSpecialistReferrals(nextSpecialists);
-                            autoSavePatientFile({ specialistReferrals: nextSpecialists });
-                          }}
-                          title={
-                            opt.value === "both"
-                              ? "Include both X-ray and MRI findings"
-                              : opt.value === "mri"
-                                ? "Include MRI findings only"
-                                : "Include X-ray findings only"
-                          }
-                          type="button"
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {renderReferralFindings("specialist", entry)}
+                  {specialistIncludesImaging(entry) && (
+                    <p className="mt-1 text-[var(--text-muted)]" data-testid={`specialist-include-imaging-${entry.id}`}>
+                      Include Imaging
+                    </p>
+                  )}
                   <div className="mt-2 flex gap-2">
                     <button
                       className="btn btn-secondary btn-sm"
@@ -6805,6 +6891,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     >
                       Generate PDF
                     </button>
+                    {renderAddReferralFindings("specialist", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openSpecialistEditor(entry, event)}
@@ -8261,7 +8348,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="@container"><div className="grid grid-cols-1 items-start gap-3 @min-[27rem]:grid-cols-[minmax(0,1fr)_auto]">
+                <div className="grid grid-cols-1 items-start gap-3">
                 <dl className="min-w-0 space-y-1.5 text-sm sm:text-base">
                   <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
@@ -8291,7 +8378,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </div>
                 </dl>
                 <AskCalculator billed={billedAmountValue} />
-                </div></div>
+                </div>
               </div>
 
               {/* Review lives in the pill beside Lien and Case Status at the top. */}
@@ -9254,6 +9341,22 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
               <label className="flex items-center gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-sm font-semibold">
                 <input
+                  checked={specialistIncludesImaging(editingSpecialist)}
+                  className="accent-[var(--brand-primary)]"
+                  data-testid="specialist-edit-include-imaging"
+                  onChange={(event) => {
+                    const on = event.target.checked;
+                    setEditingSpecialist((current) =>
+                      current ? { ...current, ...includeImagingFields(on) } : current,
+                    );
+                  }}
+                  type="checkbox"
+                />
+                <span>Include Imaging</span>
+              </label>
+
+              <label className="flex items-center gap-2 rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] px-3 py-2 text-sm font-semibold">
+                <input
                   checked={editingSpecialist.patientRefused === true}
                   className="accent-[var(--brand-primary)]"
                   onChange={(event) =>
@@ -9680,6 +9783,56 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 Save {editingImagingReferral.modalityLabel}
               </button>
             </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {referralFindingsEditor && (
+        <div className="fixed inset-0 z-50 bg-black/45 p-4">
+          <ScrollLock />
+          <div className="relative h-full w-full">
+            <form
+              className="panel-card resize overflow-auto p-4"
+              data-testid="referral-findings-editor"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveReferralFindingsEditor();
+              }}
+              style={getAnchoredModalStyle(referralFindingsAnchor, 720, 60, { resizable: true })}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xl font-semibold">Findings — {referralFindingsEditor.title}</h3>
+                <button className="btn btn-secondary btn-sm" onClick={closeReferralFindingsEditor} type="button">
+                  Close
+                </button>
+              </div>
+              <label className="grid min-w-0 gap-1">
+                <span className="text-sm font-semibold text-[var(--text-muted)]">Findings</span>
+                <textarea
+                  aria-label="Findings"
+                  autoFocus
+                  className="min-h-[160px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                  onChange={(event) =>
+                    setReferralFindingsEditor((current) => (current ? { ...current, text: event.target.value } : current))
+                  }
+                  placeholder={
+                    referralFindingsEditor.kind === "specialist"
+                      ? "Enter specialist findings..."
+                      : `Enter ${referralFindingsEditor.kind === "xray" ? "X-Ray" : "MRI / CT"} findings...`
+                  }
+                  style={{ maxHeight: "60vh" }}
+                  value={referralFindingsEditor.text}
+                />
+              </label>
+              <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex justify-end gap-2 border-t border-[var(--line-soft)] bg-white px-4 py-3">
+                <button className="btn btn-secondary btn-sm" onClick={closeReferralFindingsEditor} type="button">
+                  Cancel
+                </button>
+                <button className="btn btn-primary btn-sm" type="submit">
+                  Save Findings
+                </button>
+              </div>
             </form>
           </div>
         </div>

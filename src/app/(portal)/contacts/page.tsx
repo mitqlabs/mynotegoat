@@ -214,7 +214,9 @@ function normalizeLookupValue(value: string) {
 }
 
 export default function ContactsPage() {
-  const { categories, subCategories } = useContactCategories();
+  const { categories, subCategories, topCategories } = useContactCategories();
+  const categoryLabel = (key: string) =>
+    topCategories.find((c) => c.key.toLowerCase() === (key ?? "").toLowerCase())?.label ?? key;
   const { contacts, addContact, updateContact, removeContact } = useContactDirectory();
   // Who can add, edit and delete contacts is set per role in Settings → Roles & Permissions.
   const { can, deleteRule } = useWorkspaceAccess();
@@ -444,7 +446,7 @@ export default function ContactsPage() {
                 <option value="ALL">All Categories</option>
                 {categoryOptions.map((category) => (
                   <option key={category} value={category}>
-                    {category}
+                    {categoryLabel(category)}
                   </option>
                 ))}
               </select>
@@ -543,7 +545,7 @@ export default function ContactsPage() {
               style={{ color: "var(--text)" }}
             >
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: pill.fg }} />
-              {contact.category}
+              {categoryLabel(contact.category)}
               <span className="font-medium text-[var(--text-muted)]">{groupCount}</span>
             </li>
           ) : null;
@@ -578,7 +580,7 @@ export default function ContactsPage() {
                   >
                     {categoryOptions.map((category) => (
                       <option key={`edit-contact-category-${category}`} value={category}>
-                        {category}
+                        {categoryLabel(category)}
                       </option>
                     ))}
                   </select>
@@ -724,7 +726,7 @@ export default function ContactsPage() {
                       className="shrink-0 rounded-full px-1.5 py-px text-[10.5px] font-semibold leading-4"
                       style={{ background: pill.bg, color: pill.fg }}
                     >
-                      {contact.category}
+                      {categoryLabel(contact.category)}
                     </span>
                   </div>
                   {contact.subCategory ? (
@@ -817,7 +819,7 @@ export default function ContactsPage() {
                 >
                   {categoryOptions.map((category) => (
                     <option key={`add-contact-category-${category}`} value={category}>
-                      {category}
+                      {categoryLabel(category)}
                     </option>
                   ))}
                 </select>
