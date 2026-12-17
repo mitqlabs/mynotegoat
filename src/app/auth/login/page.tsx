@@ -1,4 +1,5 @@
 import { safeNextPath } from "@/lib/goat-app";
+import { safeAppReturnPath } from "@/lib/idle-logout";
 import { safeConsentPath } from "@/lib/mcp/consent-path";
 import LoginClient from "./login-client";
 
@@ -14,8 +15,8 @@ export default async function LoginPage({ searchParams }: PageProps) {
   const disabledNotice = Array.isArray(disabled) ? disabled.includes("1") : disabled === "1";
 
   const nextRaw = Array.isArray(params.next) ? params.next[0] : params.next;
-  // Only the G.O.A.T. app path or the G.O.A.T. Connector consent page (no open redirects).
-  const next = safeNextPath(nextRaw) ?? safeConsentPath(nextRaw) ?? undefined;
+  // Allow the G.O.A.T. app path, G.O.A.T. Connector consent page, or any validated internal app path (no open redirects).
+  const next = safeNextPath(nextRaw) ?? safeConsentPath(nextRaw) ?? safeAppReturnPath(nextRaw) ?? undefined;
 
   return <LoginClient verifyNotice={verifyNotice} disabledNotice={disabledNotice} next={next} />;
 }

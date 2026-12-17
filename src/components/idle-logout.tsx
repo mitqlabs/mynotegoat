@@ -6,14 +6,22 @@ import { STORAGE_KEY_OFFICE_SETTINGS, loadOfficeSettings } from "@/lib/office-se
 import { onLocalChange } from "@/lib/local-sync";
 import { signOutAndClearBrowser } from "@/lib/sign-out";
 import {
+  IDLE_BROWSER_SESSION_ARMED_KEY,
   IDLE_LAST_ACTIVITY_KEY,
   IDLE_NOTICE_KEY,
   IDLE_SIGNED_OUT_KEY,
-  IDLE_SIGN_IN_PATH,
+  type IdleTimeoutSettingValue,
+  buildLoginPath,
+  clearBrowserSessionArmed,
+  currentReturnPath,
+  evaluateBrowserCloseSession,
   formatCountdown,
+  hasBrowserSessionCookie,
   idleState,
   idleTimeoutMs,
   latestActivity,
+  markBrowserSessionActive,
+  normalizeIdleTimeoutMinutes,
 } from "@/lib/idle-logout";
 
 const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "touchstart", "touchmove", "wheel", "scroll", "input"] as const;
@@ -24,6 +32,22 @@ const CHECK_EVERY_MS = 1_000;
 function writeNotice() {
   try {
     window.localStorage.setItem(IDLE_NOTICE_KEY, "1");
+  } catch {
+    // ignore
+  }
+}
+
+function readBrowserSessionArmed(): boolean {
+  try {
+    return window.localStorage.getItem(IDLE_BROWSER_SESSION_ARMED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeBrowserSessionArmed() {
+  try {
+    window.localStorage.setItem(IDLE_BROWSER_SESSION_ARMED_KEY, "1");
   } catch {
     // ignore
   }
@@ -63,21 +87,50 @@ function testTimeoutMs(): number | null {
   return Number.isFinite(n) && n >= 10 ? n * 1000 : null;
 }
 
+async function flushPendingEdits(): Promise<void> {
+  // Let pending edits (debounced SOAP saves, crash-safe drafts) commit, the
+  // same way closing the tab does, then push anything still waiting to the cloud.
+  try {
+    window.dispatchEvent(new Event("beforeunload"));
+  } catch {
+    // ignore
+  }
+  try {
+    const [{ forceSyncNow }, { flushSaveQueue }] = await Promise.all([
+      import("@/lib/storage-sync-interceptor"),
+      import("@/lib/save-queue"),
+    ]);
+    await Promise.race([
+      Promise.allSettled([Promise.resolve(forceSyncNow()), flushSaveQueue()]),
+      new Promise((resolve) => window.setTimeout(resolve, 5_000)),
+    ]);
+  } catch {
+    // Offline or sync unavailable: sign out anyway.
+  }
+}
+
 /**
- * Signs a signed-in user out after the office's idle timeout. Mounted only
- * inside the signed-in portal, so public pages are never affected.
+ * Signs a signed-in user out according to the office's Auto Sign-Out setting
+ * (15/30/45/60 minutes of inactivity, when the browser closes, or never).
+ * Mounted only inside the signed-in portal, so public pages are never affected.
  */
 export function IdleLogout() {
-  const [timeoutMs, setTimeoutMs] = useState<number | null>(null);
+  const [setting, setSetting] = useState<IdleTimeoutSettingValue | null>(null);
+  const [overrideMs, setOverrideMs] = useState<number | null>(null);
   const [warningRemainingMs, setWarningRemainingMs] = useState<number | null>(null);
-  const localActivityRef = useRef<number>(Date.now());
+  const localActivityRef = useRef<number>(0);
   const lastWriteRef = useRef<number>(0);
   const signingOutRef = useRef(false);
   const stayButtonRef = useRef<HTMLButtonElement>(null);
 
+  const timeoutMs = overrideMs ?? (setting !== null ? idleTimeoutMs(setting) : null);
+
   // Office timeout (cloud-backed office settings), kept current across tabs and devices.
   useEffect(() => {
-    const read = () => setTimeoutMs(testTimeoutMs() ?? idleTimeoutMs(loadOfficeSettings().idleTimeoutMinutes));
+    const read = () => {
+      setOverrideMs(testTimeoutMs());
+      setSetting(normalizeIdleTimeoutMinutes(loadOfficeSettings().idleTimeoutMinutes));
+    };
     read();
     const off = onLocalChange(STORAGE_KEY_OFFICE_SETTINGS, read);
     const onStorage = (e: StorageEvent) => {
@@ -104,8 +157,9 @@ export function IdleLogout() {
     signingOutRef.current = true;
     writeNotice();
     // Another tab already ended the session and wiped the browser copies.
-    // Leave the shared signed-out marker in place for any other open tabs.
-    window.location.replace(IDLE_SIGN_IN_PATH);
+    // Leave the shared signed-out marker in place for any other open tabs,
+    // and preserve this tab's page so signing back in brings it straight back.
+    window.location.replace(buildLoginPath({ next: currentReturnPath(), idle: true }));
   }, []);
 
   const signOutForIdle = useCallback(async () => {
@@ -114,31 +168,58 @@ export function IdleLogout() {
     writeNotice();
     // Tell the other tabs first, before this tab's sign-out wipes storage.
     writeNumber(IDLE_SIGNED_OUT_KEY, Date.now());
-    // Let pending edits (debounced SOAP saves, crash-safe drafts) commit, the
-    // same way closing the tab does, then push anything still waiting to the cloud.
-    try {
-      window.dispatchEvent(new Event("beforeunload"));
-    } catch {
-      // ignore
-    }
-    try {
-      const [{ forceSyncNow }, { flushSaveQueue }] = await Promise.all([
-        import("@/lib/storage-sync-interceptor"),
-        import("@/lib/save-queue"),
-      ]);
-      await Promise.race([
-        Promise.allSettled([Promise.resolve(forceSyncNow()), flushSaveQueue()]),
-        new Promise((resolve) => window.setTimeout(resolve, 5_000)),
-      ]);
-    } catch {
-      // Offline or sync unavailable: sign out anyway.
-    }
-    await signOutAndClearBrowser(IDLE_SIGN_IN_PATH, "auth.auto_signed_out");
+    await flushPendingEdits();
+    await signOutAndClearBrowser(
+      buildLoginPath({ next: currentReturnPath(), idle: true }),
+      "auth.auto_signed_out",
+    );
   }, []);
 
-  // Activity listeners.
+  const signOutForBrowserClose = useCallback(async () => {
+    if (signingOutRef.current) return;
+    signingOutRef.current = true;
+    clearBrowserSessionArmed();
+    await flushPendingEdits();
+    await signOutAndClearBrowser(
+      buildLoginPath({ next: currentReturnPath(), idle: false }),
+      "auth.auto_signed_out",
+    );
+  }, []);
+
+  // Browser-close session mode & cleanup when switching modes.
+  useEffect(() => {
+    if (setting === null) return;
+    if (overrideMs === null && setting === "browser_close") {
+      const action = evaluateBrowserCloseSession({
+        hasCookie: hasBrowserSessionCookie(document.cookie),
+        isArmed: readBrowserSessionArmed(),
+      });
+      if (action === "sign-out") {
+        void signOutForBrowserClose();
+      } else if (action === "arm") {
+        markBrowserSessionActive();
+        writeBrowserSessionArmed();
+      } else {
+        writeBrowserSessionArmed();
+      }
+      return;
+    }
+    clearBrowserSessionArmed();
+  }, [setting, overrideMs, signOutForBrowserClose]);
+
+  // Keep latest callbacks & timeout in refs so event/interval effects stay registered once.
   const markActivityRef = useRef(markActivity);
-  markActivityRef.current = markActivity;
+  const timeoutRef = useRef<number | null>(timeoutMs);
+  const followRef = useRef(followSignOut);
+  const signOutRef = useRef(signOutForIdle);
+  useEffect(() => {
+    markActivityRef.current = markActivity;
+    timeoutRef.current = timeoutMs;
+    followRef.current = followSignOut;
+    signOutRef.current = signOutForIdle;
+  });
+
+  // Activity listeners.
   useEffect(() => {
     const now = Date.now();
     // Opening a page is activity; a shared, newer time from another tab wins.
@@ -170,16 +251,14 @@ export function IdleLogout() {
 
   // The clock. Callbacks and the timeout live in refs so this effect runs once
   // and its listeners are never re-registered.
-  const timeoutRef = useRef<number | null>(null);
-  timeoutRef.current = timeoutMs;
-  const followRef = useRef(followSignOut);
-  followRef.current = followSignOut;
-  const signOutRef = useRef(signOutForIdle);
-  signOutRef.current = signOutForIdle;
   useEffect(() => {
     const check = () => {
       const limit = timeoutRef.current;
-      if (limit === null || signingOutRef.current) return;
+      if (signingOutRef.current) return;
+      if (limit === null) {
+        setWarningRemainingMs(null);
+        return;
+      }
       if (readNumber(IDLE_SIGNED_OUT_KEY) !== null) {
         followRef.current();
         return;
@@ -216,7 +295,7 @@ export function IdleLogout() {
     if (warningRemainingMs !== null) stayButtonRef.current?.focus();
   }, [warningRemainingMs !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (warningRemainingMs === null) return null;
+  if (timeoutMs === null || warningRemainingMs === null) return null;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[120] flex justify-center px-4 sm:justify-end sm:pr-6">
