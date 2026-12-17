@@ -2,6 +2,7 @@
 
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { wipeLocalWorkspaceForSignOut } from "@/lib/cloud-state";
+import { clearBrowserSessionMarkers } from "@/lib/idle-logout";
 
 /**
  * The ONE sign-out path (the sidebar Sign Out button and the idle auto
@@ -30,5 +31,6 @@ export async function signOutAndClearBrowser(
   // starts with a truly empty slate. Defense-in-depth: the portal
   // bootstrap also re-checks on mount.
   wipeLocalWorkspaceForSignOut();
+  clearBrowserSessionMarkers();
   window.location.href = loginPath;
 }

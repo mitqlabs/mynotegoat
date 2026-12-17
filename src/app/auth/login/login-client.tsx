@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState, useSyncExternalStore } from "react";
-import { IDLE_NOTICE_KEY } from "@/lib/idle-logout";
+import { FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { IDLE_NOTICE_KEY, IDLE_SIGNED_OUT_KEY, markBrowserSessionActive } from "@/lib/idle-logout";
 import { isConsentPath } from "@/lib/mcp/consent-path";
 import { resolveAuthAccessState } from "@/lib/auth-access";
 import { markSignInPending } from "@/lib/activity-log";
@@ -14,7 +14,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 type LoginClientProps = {
   verifyNotice: boolean;
   disabledNotice?: boolean;
-  /** Already validated by safeNextPath (the G.O.A.T. app). */
+  /** Already validated by safeNextPath, safeConsentPath, or safeAppReturnPath. */
   next?: string;
 };
 
@@ -38,6 +38,106 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
   );
 
   const supabaseMissing = useMemo(() => !getSupabaseBrowserClient(), []);
+  const submittingRef = useRef(false);
+  const showDemoPasscodeRef = useRef(false);
+  const disabledNoticeRef = useRef(Boolean(disabledNotice));
+  const verifyNoticeRef = useRef(Boolean(verifyNotice));
+  const nextRef = useRef(next);
+  const checkingSessionRef = useRef(false);
+  const redirectingRef = useRef(false);
+
+  useEffect(() => {
+    showDemoPasscodeRef.current = showDemoPasscode;
+    disabledNoticeRef.current = Boolean(disabledNotice);
+    verifyNoticeRef.current = Boolean(verifyNotice);
+    nextRef.current = next;
+  });
+
+  // Multi-window sign-in restore: if another window signs in (or this window is
+  // refreshed after signing in elsewhere), immediately return to this tab's page.
+  useEffect(() => {
+    if (disabledNoticeRef.current || verifyNoticeRef.current) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    let alive = true;
+    const restoreIfSignedIn = async () => {
+      if (
+        !alive ||
+        disabledNoticeRef.current ||
+        verifyNoticeRef.current ||
+        redirectingRef.current ||
+        checkingSessionRef.current ||
+        submittingRef.current ||
+        showDemoPasscodeRef.current
+      ) {
+        return;
+      }
+      checkingSessionRef.current = true;
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!alive || !session?.user || submittingRef.current || showDemoPasscodeRef.current) return;
+
+        const access = await resolveAuthAccessState();
+        if (!alive || access.state !== "access-granted" || submittingRef.current || showDemoPasscodeRef.current) return;
+
+        try {
+          window.localStorage.removeItem(IDLE_NOTICE_KEY);
+          window.localStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+        } catch {
+          // ignore
+        }
+        markBrowserSessionActive();
+        redirectingRef.current = true;
+        const targetNext = nextRef.current;
+        const destination = access.isAdmin ? (isConsentPath(targetNext) ? targetNext! : "/admin") : (targetNext ?? "/");
+        window.location.replace(destination);
+      } catch {
+        // Ignore transient check errors; user can still sign in manually.
+      } finally {
+        checkingSessionRef.current = false;
+      }
+    };
+
+    void restoreIfSignedIn();
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === "SIGNED_IN" || event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") && session?.user) {
+        void restoreIfSignedIn();
+      }
+    });
+
+    const onStorage = (event: StorageEvent) => {
+      if (
+        !event.key ||
+        event.key.includes("auth-token") ||
+        event.key === IDLE_NOTICE_KEY ||
+        event.key === IDLE_SIGNED_OUT_KEY
+      ) {
+        void restoreIfSignedIn();
+      }
+    };
+    const onFocus = () => {
+      void restoreIfSignedIn();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void restoreIfSignedIn();
+    };
+
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      alive = false;
+      authSub.subscription.unsubscribe();
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -50,6 +150,7 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
 
     const { error: signInError } = await supabase.auth.signInWithPassword({
@@ -57,9 +158,13 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
       password,
     });
 
-    if (!signInError) markSignInPending();
+    if (!signInError) {
+      markSignInPending();
+      markBrowserSessionActive();
+    }
 
     if (signInError) {
+      submittingRef.current = false;
       setLoading(false);
       setError(signInError.message);
       return;
@@ -70,6 +175,7 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
     if (access.state === "access-granted") {
       try {
         window.localStorage.removeItem(IDLE_NOTICE_KEY);
+        window.localStorage.removeItem(IDLE_SIGNED_OUT_KEY);
       } catch {
         // ignore
       }
@@ -92,10 +198,12 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
     }
 
     if (access.state === "email-unverified") {
+      submittingRef.current = false;
       setMessage("Your email is not verified yet. Check your inbox and click the verification link first.");
       return;
     }
 
+    submittingRef.current = false;
     setError(access.errorMessage || "We could not complete login. Please try again.");
   };
 

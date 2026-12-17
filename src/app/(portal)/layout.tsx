@@ -38,7 +38,7 @@ import {
 import { WorkspaceAccessProvider } from "@/lib/workspace-access-context";
 import { PatientsLaunchRedirect } from "@/components/patients-launch-redirect";
 import { RouteAccessGuard } from "@/components/route-access-guard";
-import { safeNextPath } from "@/lib/goat-app";
+import { buildLoginPath, currentReturnPath } from "@/lib/idle-logout";
 import { DEMO_GENERATION_KEY, isDemoPrincipal, rememberDemoPrincipal, setDemoFoldersActive } from "@/lib/demo-office";
 import { adoptDemoGeneration, installDemoOutboundGuard } from "@/lib/demo-client";
 import { DemoToast } from "@/components/demo-office-chrome";
@@ -200,7 +200,7 @@ export default function PortalLayout({
           }
           const target =
             fresh.state === "signed-out"
-              ? "/auth/login"
+              ? buildLoginPath({ next: currentReturnPath() })
               : fresh.state === "email-unverified"
                 ? "/auth/login?verify=1"
                 : fresh.state === "pending-approval"
@@ -217,8 +217,7 @@ export default function PortalLayout({
         // team lookup. The previous stub (ownerId "") sent team members into
         // their own empty workspace and skipped the signed-out/admin checks.
         if (access.state === "signed-out") {
-          const next = safeNextPath(`${window.location.pathname}${window.location.search}`);
-          routerRef.current.replace(next ? `/auth/login?next=${encodeURIComponent(next)}` : "/auth/login");
+          routerRef.current.replace(buildLoginPath({ next: currentReturnPath() }));
           return;
         }
         if (access.state === "email-unverified") {
@@ -526,7 +525,7 @@ export default function PortalLayout({
           } catch {
             // ignore
           }
-          window.location.replace("/auth/login");
+          window.location.replace(nextUserId ? "/auth/login" : buildLoginPath({ next: currentReturnPath() }));
         }
       });
       authSubscription = sub.subscription;
