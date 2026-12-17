@@ -400,6 +400,24 @@ function buildPatientNameLookupSet(fullName: string, firstName: string, lastName
 /** Sentinel for "not in Contacts — I'll type the name". */
 const SPECIALIST_OTHER = "__type-a-name__";
 
+/** Shared status-date line for X-Ray, MRI, and Specialist referral cards. Filled dates are bold; labels and "-" stay regular. */
+function ReferralStatusDates({ items }: { items: Array<{ label: string; value?: string | null }> }) {
+  return (
+    <p>
+      {items.map(({ label, value }, index) => {
+        const filled = Boolean(value && value.trim());
+        return (
+          <span key={label}>
+            {index > 0 ? " | " : ""}
+            {label}: {" "}
+            {filled ? <span className="font-bold text-[var(--text-strong)]">{value}</span> : "-"}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
 /** Imaging Center picker — same look and behavior as the Specialist
  *  dropdown: pick a saved Imaging Center contact, or choose
  *  "Someone else" to type a name. Saves the same plain center name. */
@@ -5881,14 +5899,16 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   <ContactEmailLine contact={findEmailContact(contacts, entry.center)} key={`em-${entry.center}`} />
                   <p>Regions: {formatImagingRegionsSummary(entry, "xray")}</p>
                   {entry.isPrior ? (
-                    <p>Date done: {entry.doneDate || "-"}</p>
+                    <ReferralStatusDates items={[{ label: "Date done", value: entry.doneDate }]} />
                   ) : (
-                  <p>
-                    Sent: {entry.sentDate || "-"}
-                    {" | Completed: "}{entry.doneDate || "-"}
-                    {" | Received: "}{entry.reportReceivedDate || "-"}
-                    {" | Reviewed: "}{entry.reportReviewedDate || "-"}
-                  </p>
+                  <ReferralStatusDates
+                    items={[
+                      { label: "Sent", value: entry.sentDate },
+                      { label: "Completed", value: entry.doneDate },
+                      { label: "Received", value: entry.reportReceivedDate },
+                      { label: "Reviewed", value: entry.reportReviewedDate },
+                    ]}
+                  />
                   )}
                   {entry.isPrior ? (
                     entry.findings?.trim() && (
@@ -6115,15 +6135,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   <ContactEmailLine contact={findEmailContact(contacts, entry.center)} key={`em-${entry.center}`} />
                   <p>Regions: {formatImagingRegionsSummary(entry, "mri")}</p>
                   {entry.isPrior ? (
-                    <p>Date done: {entry.doneDate || "-"}</p>
+                    <ReferralStatusDates items={[{ label: "Date done", value: entry.doneDate }]} />
                   ) : (
-                  <p>
-                    Sent: {entry.sentDate || "-"}
-                    {" | Scheduled: "}{entry.scheduledDate || "-"}
-                    {" | Completed: "}{entry.doneDate || "-"}
-                    {" | Received: "}{entry.reportReceivedDate || "-"}
-                    {" | Reviewed: "}{entry.reportReviewedDate || "-"}
-                  </p>
+                  <ReferralStatusDates
+                    items={[
+                      { label: "Sent", value: entry.sentDate },
+                      { label: "Scheduled", value: entry.scheduledDate },
+                      { label: "Completed", value: entry.doneDate },
+                      { label: "Received", value: entry.reportReceivedDate },
+                      { label: "Reviewed", value: entry.reportReviewedDate },
+                    ]}
+                  />
                   )}
                   {entry.isPrior ? (
                     entry.findings?.trim() && (
@@ -6335,7 +6357,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     )}
                   </div>
                   <ContactEmailLine contact={findEmailContact(contacts, entry.specialist)} key={`em-${entry.specialist}`} />
-                  <p>Sent: {entry.sentDate || "-"} | Scheduled: {entry.scheduledDate || "-"} | Completed: {entry.completedDate || "-"}</p>
+                  <ReferralStatusDates
+                    items={[
+                      { label: "Sent", value: entry.sentDate },
+                      { label: "Scheduled", value: entry.scheduledDate },
+                      { label: "Completed", value: entry.completedDate },
+                    ]}
+                  />
                   {entry.recommendations.trim() && (
                     <p className="mt-1 text-[var(--text-muted)]">{entry.recommendations}</p>
                   )}
