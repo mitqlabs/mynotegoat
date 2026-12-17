@@ -49,7 +49,7 @@ export interface McpCaller {
   confirmSecret: string;
   /** MCP_CONNECTOR_REFERRAL_WRITES_ENABLED was on for this request. */
   referralWrites: boolean;
-  /** The office owner's "G.O.A.T.+ Can Save Changes" switch (off by default). */
+  /** The office owner's "G.O.A.T.+ Write" switch (off by default). */
   officeWrites: boolean;
   /** Referral saves: update one case's referral list (compare-and-swap on updated_at). */
   referrals: McpReferralWriter;
