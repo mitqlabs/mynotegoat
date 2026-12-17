@@ -1,3 +1,4 @@
+import { DEFAULT_IDLE_TIMEOUT_MINUTES, normalizeIdleTimeoutMinutes } from "@/lib/idle-logout";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { DEFAULT_CASE_NUMBER_FORMAT, normalizeCaseNumberFormat } from "@/lib/case-number";
 import {
@@ -101,6 +102,9 @@ export interface OfficeSettings {
   caseNumberFormat: string;
   /** The office's word for the claim document. GOAT Mail uses this label. */
   claimDocument: "lien" | "lop";
+  /** Idle auto sign-out: minutes without activity before everyone in the office is signed out.
+   *  One of 5, 10, 15, 30, 60. Default 15. */
+  idleTimeoutMinutes: number;
   /** When this copy was last edited (ms). Used to pick the newer of the
    *  local and cloud copies; absent on copies saved before it existed. */
   savedAt?: number;
@@ -131,6 +135,7 @@ const defaultOfficeSettings: OfficeSettings = {
   doctors: [],
   caseNumberFormat: DEFAULT_CASE_NUMBER_FORMAT,
   claimDocument: "lien",
+  idleTimeoutMinutes: DEFAULT_IDLE_TIMEOUT_MINUTES,
 };
 
 function normalizeDoctors(value: unknown): OfficeDoctor[] {
@@ -229,6 +234,7 @@ export function normalizeOfficeSettings(value: unknown): OfficeSettings {
     doctors: normalizeDoctors(row.doctors),
     caseNumberFormat: normalizeCaseNumberFormat(row.caseNumberFormat),
     claimDocument: row.claimDocument === "lop" ? "lop" : "lien",
+    idleTimeoutMinutes: normalizeIdleTimeoutMinutes(row.idleTimeoutMinutes),
     ...(typeof row.savedAt === "number" && Number.isFinite(row.savedAt) ? { savedAt: row.savedAt } : {}),
   };
 }

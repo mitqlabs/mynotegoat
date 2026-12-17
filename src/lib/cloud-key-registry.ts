@@ -196,6 +196,9 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   // Per-tab flag (sessionStorage only): this tab already did its first navigation.
   // Not practice data and not copied to the cloud.
   "casemate.sidebar-launch.v1": "system",
+  // Idle auto sign-out: per-browser signals between open tabs (last activity, signed-out
+  // marker) and a per-tab sign-in notice. The timeout itself is in office settings (cloud).
+  "notegoat.idle-logout.": "system",
   "casemate.cache.v1.": "system",
   "casemate.feature-flag.": "system",
   "casemate.theme": "system", // legacy Light/Dark, read only, never written
