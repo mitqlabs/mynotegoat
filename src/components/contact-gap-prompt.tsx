@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useContactCategories } from "@/hooks/use-contact-categories";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { resolveCategoryHint } from "@/lib/contact-categories";
-import { CONTACT_CATEGORIES, type ContactCategory } from "@/lib/mock-data";
+import { type ContactCategory } from "@/lib/mock-data";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { ScrollLock } from "@/components/scroll-lock";
@@ -32,7 +32,7 @@ interface ContactGapPromptProps {
 }
 
 export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProps) {
-  const { subCategories } = useContactCategories();
+  const { subCategories, topCategories } = useContactCategories();
   const { addContact } = useContactDirectory();
   const [name, setName] = useState("");
   const [category, setCategory] = useState<ContactCategory>("Attorney");
@@ -130,9 +130,9 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
               }}
               value={category}
             >
-              {CONTACT_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
+              {topCategories.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
                 </option>
               ))}
             </select>

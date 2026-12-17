@@ -35,6 +35,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.contact-directory.v1": "workspace",
   "casemate.contact-categories.v1": "workspace",
   "casemate.contact-subcategories.v1": "workspace",
+  // Settings → Templates → Contacts: the office's own top-level categories (key + label).
+  "casemate.contact-top-categories.v1": "workspace",
   "casemate.schedule-appointment-types.v1": "workspace",
   "casemate.schedule-rooms.v1": "workspace",
   "casemate.room-timer-presets.v1": "workspace",
