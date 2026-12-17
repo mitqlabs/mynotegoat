@@ -6,7 +6,7 @@
  * Medications and Surgeries, each with a checkbox. Nothing is filled in
  * until OK is pressed. The old case is only read.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { RecallItem, RecallSource } from "@/lib/recall-from-last-case";
 
@@ -39,13 +39,21 @@ export function RecallFromLastCasePanel({
   // Items start checked; only an explicit untick stores false.
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const isChecked = (field: string) => checked[field] !== false;
+  // Keep the latest onCancel in a ref so the Escape listener is added once.
+  const onCancelRef = useRef(onCancel);
   useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
+  // The panel is only mounted while it is open.
+  const isOpen = true;
+  useEffect(() => {
+    if (!isOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
+      if (event.key === "Escape") onCancelRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  }, [isOpen]);
 
   const picked = source?.items.filter((item) => isChecked(item.field)) ?? [];
 
