@@ -66,7 +66,7 @@ const contacts = [
   { id: "c2", name: "Dr. Oak", category: "Specialist", phone: "555-0101", fax: "555-0102", address: "1 Oak St", email: "oak@example.test" },
   { id: "c4", name: "Cedar Imaging", category: "Imaging Center", phone: "555-0103", email: "cedar@example.test" },
 ];
-let referralWritesSwitch = true;
+const referralWritesSwitch = true;
 
 const referrals: McpReferralWriter = {
   async caseForUpdate(_ws, pid) {
@@ -148,6 +148,7 @@ async function caller(token = "tok-owner"): Promise<McpCaller> {
   assert.ok(r.ok, "caller");
   return (r as { ok: true; caller: McpCaller }).caller;
 }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- test results are loose JSON
 type Loose = Record<string, any>;
 async function run(tool: unknown, c: McpCaller, args: unknown, at = NOW): Promise<{ ok: boolean; data?: Loose; refusal?: string; reason?: string }> {
   return (await runTool(tool as ToolDef, c, args, at)) as never;
