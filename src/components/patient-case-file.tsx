@@ -69,6 +69,7 @@ import { useDocumentTemplates } from "@/hooks/use-document-templates";
 import { useEncounterNotes } from "@/hooks/use-encounter-notes";
 import { mergePatientCloudNotes } from "@/lib/encounter-merge";
 import { buildSoapPrintFragment, SOAP_PRINT_CSS } from "@/lib/print-soap";
+import { logNotePrinted } from "@/lib/activity-log";
 import { useModuleVisibility } from "@/hooks/use-module-visibility";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { usePatientDiagnoses } from "@/hooks/use-patient-diagnoses";
@@ -3844,6 +3845,7 @@ ${imagingSection}`;
     });
 
     const printStarted = printHtmlWithIframeFallback(printableHtml);
+    if (printStarted) logNotePrinted(patient.id);
     if (!printStarted) {
       setSpecialistMessage("Could not open print preview. Check popup/browser print settings and try again.");
       return;
@@ -3922,6 +3924,7 @@ ${imagingSection}`;
     });
 
     const printStarted = printHtmlWithIframeFallback(printableHtml);
+    if (printStarted) logNotePrinted(patient.id);
     if (!printStarted) {
       setMessage("Could not open print preview. Check popup/browser print settings and try again.");
       return;
@@ -3980,6 +3983,7 @@ ${imagingSection}`;
     });
 
     const printStarted = printHtmlWithIframeFallback(printableHtml);
+    if (printStarted) logNotePrinted(patient.id);
     if (!printStarted) {
       setLetterMessage("Could not open print preview. Check popup/browser print settings and try again.");
       return;
@@ -4371,6 +4375,7 @@ ${imagingSection}`;
     narrativePrintingRef.current = true;
     setTimeout(() => { narrativePrintingRef.current = false; }, 2000);
     const printStarted = printHtmlWithIframeFallback(printableHtml);
+    if (printStarted) logNotePrinted(patient.id);
     if (!printStarted) {
       narrativePrintingRef.current = false;
       setNarrativeMessage("Could not open print preview. Check popup/browser print settings and try again.");
@@ -4727,6 +4732,7 @@ ${imagingSection}`;
       logoDataUrl: officeSettings.logoDataUrl,
     });
     const started = printHtmlWithIframeFallback(printableHtml);
+    if (started) logNotePrinted(patient.id);
     if (!started) {
       setEncounterMessage("Could not open print preview. Check popup/print settings and try again.");
       return;

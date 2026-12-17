@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { logSignOut } from "@/lib/activity-log";
 import { GlobalGoatButton, GoatChatFab } from "@/components/global-goat-button";
 import { LazyGlobalGoatPopup } from "@/components/lazy-global-goat-popup";
 import { isGoatAppPath } from "@/lib/goat-app";
@@ -223,6 +224,7 @@ export function AppShell({
     }
 
     setSigningOut(true);
+    await logSignOut();
     await supabase.auth.signOut();
     // Wipe every casemate.* key so the next user to use this browser
     // starts with a truly empty slate. Defense-in-depth: the portal
