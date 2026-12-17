@@ -73,7 +73,7 @@ async function main() {
   assert.match(folderPage, /\{backLabel\}/);
   assert.match(folderPage, /Save & Close/);
   // The Patient Info Save stays on the form. It does not leave the page.
-  assert.match(folderPage, /data-testid="patient-info-save"[\s\S]*onClick=\{\(\) => void onSavePerson\(person\)\}/);
+  assert.match(folderPage, /data-testid="patient-info-save"[\s\S]*void onSavePerson\(person\);/);
   assert.match(folderLive, /firstListHref\(planTier, canView, sidebarOrder\)/);
   assert.match(folderLive, /onBack=\{\(\) => router\.push\(closeListHref\)\}/);
   assert.match(folderLive, /onSaveAndClose=\{\(name\) => router\.push\(caseCloseHref\(closeListHref, name\)\)\}/);

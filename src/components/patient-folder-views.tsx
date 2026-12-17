@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PERSON_AUTOSAVE_DELAY_MS, personAutosaveReady, personDraftKey } from "@/lib/person-autosave";
 import { softPillStyle } from "@/lib/color-utils";
 import { ageOn } from "@/lib/age";
 import { PatientPhotoControl } from "@/components/patient-photo-cropper";
@@ -355,10 +356,53 @@ export function PatientFolderPageView({
   const [notesCase, setNotesCase] = useState(ALL_CASES);
   const [todoCase, setTodoCase] = useState(ALL_CASES);
   const [closing, setClosing] = useState(false);
+  // Person auto-save (Mike, 12/17): Patient Info saves by itself a moment
+  // after typing stops and before leaving (open a case, back, refresh), so
+  // DOB / Sex / Marital Status / Address are never lost for want of Save.
+  const savedPersonKeyRef = useRef(personDraftKey(person));
+  const personRef = useRef(person);
+  personRef.current = person;
+  const onSavePersonRef = useRef(onSavePerson);
+  onSavePersonRef.current = onSavePerson;
+  const personTimerRef = useRef<number | null>(null);
+  const flushPerson = async (): Promise<void> => {
+    if (personTimerRef.current !== null) {
+      window.clearTimeout(personTimerRef.current);
+      personTimerRef.current = null;
+    }
+    const current = personRef.current;
+    const key = personDraftKey(current);
+    if (key === savedPersonKeyRef.current) return;
+    if (!personAutosaveReady(current.dob)) return;
+    savedPersonKeyRef.current = key;
+    await onSavePersonRef.current(current);
+  };
+  const flushPersonRef = useRef(flushPerson);
+  flushPersonRef.current = flushPerson;
+  useEffect(() => {
+    if (personDraftKey(person) === savedPersonKeyRef.current) return;
+    if (personTimerRef.current !== null) window.clearTimeout(personTimerRef.current);
+    personTimerRef.current = window.setTimeout(() => {
+      personTimerRef.current = null;
+      void flushPersonRef.current();
+    }, PERSON_AUTOSAVE_DELAY_MS);
+  }, [person]);
+  useEffect(() => {
+    const onLeave = () => void flushPersonRef.current();
+    window.addEventListener("pagehide", onLeave);
+    return () => {
+      window.removeEventListener("pagehide", onLeave);
+      void flushPersonRef.current();
+    };
+  }, []);
+  const leaveAfterSave = (go: () => void) => {
+    void flushPersonRef.current().finally(go);
+  };
   const saveAndClose = async () => {
     if (closing) return;
     setClosing(true);
     try {
+      savedPersonKeyRef.current = personDraftKey(person);
       await onSavePerson(person);
       const savedName =
         [person.lastName, person.firstName].map((part) => part.trim()).filter(Boolean).join(", ") || folder.name;
@@ -403,7 +447,7 @@ export function PatientFolderPageView({
         <div className="flex min-w-0 items-center gap-3">
           <PatientPhotoControl caseIds={folder.cases.map((row) => row.id)} name={folder.name} onSave={onSavePhoto} photo={folder.photo} />
           <div className="min-w-0">
-            <button className="text-xs font-semibold text-[var(--text-muted)] underline" data-testid="patient-page-back" onClick={onBack} type="button">
+            <button className="text-xs font-semibold text-[var(--text-muted)] underline" data-testid="patient-page-back" onClick={() => leaveAfterSave(onBack)} type="button">
               {backLabel}
             </button>
             <div className="flex flex-wrap items-center gap-2">
@@ -431,7 +475,7 @@ export function PatientFolderPageView({
           >
             {closing ? "Saving…" : "Save & Close"}
           </button>
-          <button className="btn btn-primary" data-testid="patient-add-case" onClick={onAddCase} type="button">
+          <button className="btn btn-primary" data-testid="patient-add-case" onClick={() => leaveAfterSave(onAddCase)} type="button">
             Add Case
           </button>
         </div>
@@ -445,7 +489,10 @@ export function PatientFolderPageView({
           <button
             className="rounded-full border border-[var(--line-soft)] bg-[var(--bg-panel)] px-3 py-1 text-sm font-semibold text-[var(--text-main)]"
             data-testid="patient-info-save"
-            onClick={() => void onSavePerson(person)}
+            onClick={() => {
+              savedPersonKeyRef.current = personDraftKey(person);
+              void onSavePerson(person);
+            }}
             type="button"
           >
             Save
@@ -603,7 +650,7 @@ export function PatientFolderPageView({
                   <li key={row.id}>
                     <button
                       className={`flex w-full items-center gap-2 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-2 py-1.5 text-left text-sm text-[var(--text-main)] ${cash ? "" : "border-l-4 border-l-[#1f9d60]"}`}
-                      onClick={() => onOpenCase(row.id)}
+                      onClick={() => leaveAfterSave(() => onOpenCase(row.id))}
                       type="button"
                     >
                       <TypeBadge kind={cash ? "cash" : "pi"} />

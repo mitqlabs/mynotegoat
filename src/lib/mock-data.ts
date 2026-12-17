@@ -525,6 +525,15 @@ export function getEncountersByPatientId(patientId: string) {
 let lastPatientsPersist: Promise<void> = Promise.resolve();
 let lastPersonSave: Promise<{ cloudOk: boolean }> = Promise.resolve({ cloudOk: true });
 
+/**
+ * The most recent folder person write (folders on). The case page awaits it so
+ * "Saved" only shows once DOB / Sex / Marital Status / Address really reached
+ * the cloud, and shows the error when they did not.
+ */
+export function waitForLastPersonSave(): Promise<{ cloudOk: boolean }> {
+  return lastPersonSave.catch(() => ({ cloudOk: false }));
+}
+
 function persistPatients(nextPatients: PatientRecord[]): Promise<void> {
   const previousById = new Map(patients.map((entry) => [entry.id, entry]));
   patients.splice(0, patients.length, ...nextPatients);
