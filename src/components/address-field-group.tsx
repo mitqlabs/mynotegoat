@@ -138,7 +138,7 @@ export function AddressFieldGroup({
               state: event.target.value.replace(/[^A-Za-z]/g, "").toUpperCase(),
             })
           }
-          placeholder="CA"
+          placeholder="State"
           value={parts.state}
         />
       </label>
@@ -154,7 +154,7 @@ export function AddressFieldGroup({
               zip: event.target.value.replace(/[^\d-]/g, ""),
             })
           }
-          placeholder="91206"
+          placeholder="ZIP"
           value={parts.zip}
         />
       </label>
