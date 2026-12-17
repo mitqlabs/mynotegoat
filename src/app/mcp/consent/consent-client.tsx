@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { consentPathFor } from "@/lib/mcp/consent-path";
+import { consentErrorMeansSignedOut } from "@/lib/mcp/consent-errors";
 
 type View =
   | { state: "loading" }
@@ -39,6 +40,12 @@ export function ConnectorConsent({ authorizationId, writes = false }: { authoriz
       }
       const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
       if (!alive) return;
+      if (consentErrorMeansSignedOut(error)) {
+        // The browser's sign-in has ended (e.g. signed out elsewhere). The
+        // link itself is fine: ask for Sign In and come right back here.
+        setView({ state: "signed-out" });
+        return;
+      }
       if (error || !data) {
         setView({ state: "error", message: "This Connect link has expired. Start again from your AI app." });
         return;

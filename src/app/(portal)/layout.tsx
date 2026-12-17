@@ -259,7 +259,7 @@ export default function PortalLayout({
         const supabase = getSupabaseBrowserClient();
         if (supabase) {
           await logSignOut();
-          await supabase.auth.signOut();
+          await supabase.auth.signOut({ scope: "local" });
         }
         routerRef.current.replace("/auth/login?disabled=1");
         return;
@@ -627,7 +627,7 @@ export default function PortalLayout({
                   const supabase = getSupabaseBrowserClient();
                   if (supabase) {
                     await logSignOut();
-                    await supabase.auth.signOut();
+                    await supabase.auth.signOut({ scope: "local" });
                   }
                   window.location.href = "/auth/login";
                 })();

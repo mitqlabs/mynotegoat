@@ -52,7 +52,7 @@ export default function AdminLayout({
     }
     setSigningOut(true);
     await logSignOut();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     window.location.href = "/auth/login";
   };
 

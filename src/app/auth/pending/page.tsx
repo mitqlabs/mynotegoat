@@ -55,7 +55,7 @@ export default function PendingApprovalPage() {
     const supabase = getSupabaseBrowserClient();
     if (supabase) {
       await logSignOut();
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" });
     }
     router.replace("/auth/login");
   };
