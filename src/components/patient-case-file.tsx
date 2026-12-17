@@ -3123,11 +3123,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     closeReferralFindingsEditor();
   };
 
-  const removeReferralFindings = async (kind: ImagingMode | "specialist", id: string) => {
-    if (!(await appConfirm("Remove the findings from this referral?"))) return;
-    writeReferralFindings(kind, id, "");
-  };
-
   const renderReferralFindings = (
     kind: ImagingMode | "specialist",
     entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
@@ -3136,7 +3131,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       <ReferralFindingsLine
         findings={entry.findings}
         onEdit={(event) => openReferralFindingsEditor(kind, entry, event)}
-        onRemove={() => void removeReferralFindings(kind, entry.id)}
         testId={`referral-${kind}-findings-${entry.id}`}
       />
     ) : null;
