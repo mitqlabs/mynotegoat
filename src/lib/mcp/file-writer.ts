@@ -29,7 +29,7 @@ export interface KvSnapshot {
 export interface McpFileWriter {
   kvSnapshot(workspaceId: string, key: string): Promise<Lookup<KvSnapshot>>;
   kvReplace(workspaceId: string, key: string, value: unknown, expectedUpdatedAt: string | null): Promise<FileSaveResult>;
-  uploadPdf(path: string, bytes: Uint8Array): Promise<FileSaveResult>;
+  uploadPdf(path: string, bytes: Uint8Array, contentType?: string): Promise<FileSaveResult>;
   signedUrl(path: string, seconds: number, downloadName: string): Promise<string | null>;
 }
 
@@ -76,9 +76,9 @@ export function supabaseFileWriter(db: SupabaseClient): McpFileWriter {
         return failed(e);
       }
     },
-    async uploadPdf(path, bytes) {
+    async uploadPdf(path, bytes, contentType = "application/pdf") {
       try {
-        const { error } = await db.storage.from(FILES_BUCKET).upload(path, bytes, { contentType: "application/pdf", cacheControl: "3600", upsert: false });
+        const { error } = await db.storage.from(FILES_BUCKET).upload(path, bytes, { contentType, cacheControl: "3600", upsert: false });
         return error ? { ok: false, error: error.message } : { ok: true };
       } catch (e) {
         return failed(e);
