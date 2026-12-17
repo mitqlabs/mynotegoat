@@ -6355,7 +6355,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   {entry.recommendations.trim() && (
                     <p className="mt-1 text-[var(--text-muted)]">{entry.recommendations}</p>
                   )}
-                  {renderReferralFindings("specialist", entry)}
+                  {/* Specialist findings are no longer shown on the card (Mike 12/17:
+                      only recommendations matter). Any saved findings stay stored. */}
                   {specialistIncludesImaging(entry) && (
                     <p className="mt-1 text-[var(--text-muted)]" data-testid={`specialist-include-imaging-${entry.id}`}>
                       Include Imaging
@@ -6383,8 +6384,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     >
                       Remove
                     </button>
-                    {renderAddReferralFindings("specialist", entry)}
-                    {renderEditReferralFindings("specialist", entry)}
                   </div>
                 </div>
               ))}
