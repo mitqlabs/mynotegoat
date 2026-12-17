@@ -362,13 +362,13 @@ async function planAutoNote(
   return note ? { text: note.text, date: note.date, autoKey: note.autoKey } : null;
 }
 
-async function notesExisting(caller: McpCaller): Promise<{ autoKey?: string }[]> {
+export async function notesExisting(caller: McpCaller): Promise<{ autoKey?: string }[]> {
   const snap = await caller.referrals.notesSnapshot(caller.workspaceId);
   return snap.ok ? normalizeEntries(snap.data.value) : [];
 }
 
 /** Append the planned Auto-Note to the Notes log, the same entry fireAutoNote saves. */
-async function writeAutoNote(caller: McpCaller, person: PatientRowLite, plan: AutoNotePlan, now: Date): Promise<boolean> {
+export async function writeAutoNote(caller: McpCaller, person: PatientRowLite, plan: AutoNotePlan, now: Date): Promise<boolean> {
   const ws = caller.workspaceId;
   for (let i = 0; i < SAVE_TRIES; i += 1) {
     const snap = await caller.referrals.notesSnapshot(ws);
@@ -641,7 +641,7 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
 
 // ---- Saving with compare-and-swap --------------------------------------------------
 
-async function saveList(
+export async function saveReferralList(
   caller: McpCaller,
   pid: string,
   type: ReferralType,
@@ -684,7 +684,7 @@ async function confirmAdd(caller: McpCaller, a: z.infer<typeof addConfirmInput>,
   const person = patients.find((p) => p.id === pid);
   if (!person) return { ok: false, reason: "other", refusal: "That case isn't in NoteGoat anymore, so nothing was saved." };
 
-  const saved = await saveList(caller, pid, type, now, (list, row) => {
+  const saved = await saveReferralList(caller, pid, type, now, (list, row) => {
     if (list.some((r) => asObj(r).id === entry.id)) return { ok: true, list, matrix: {}, done: true };
     const next = [...list, entry];
     const dates = type === "specialist" ? specialistMatrix(next) : imagingMatrix(type === "xray" ? "xray" : "mri", entry);
@@ -849,7 +849,7 @@ async function confirmUpdate(caller: McpCaller, a: z.infer<typeof updateConfirmI
   const person = patients.find((p) => p.id === pid);
   if (!person) return { ok: false, reason: "other", refusal: "That case isn't in NoteGoat anymore, so nothing was saved." };
   let name = "";
-  const saved = await saveList(caller, pid, type, now, (list, row) => {
+  const saved = await saveReferralList(caller, pid, type, now, (list, row) => {
     const idx = list.findIndex((r) => str(asObj(r).id) === rid);
     if (idx < 0) return { ok: false, refusal: "That referral isn't on the case anymore, so nothing was saved." };
     const cur = asObj(list[idx]);

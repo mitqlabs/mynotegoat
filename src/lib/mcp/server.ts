@@ -17,6 +17,7 @@ import { WRITE_TOOLS } from "@/lib/mcp/tools/write-tools";
 import { REFERRAL_WRITE_TOOLS, referralEmailsTool } from "@/lib/mcp/tools/referral-write-tools";
 import { REFERRAL_PDF_WRITE_TOOLS, referralEmailDraftTool } from "@/lib/mcp/tools/referral-pdf-tools";
 import { GENERAL_NOTE_WRITE_TOOLS } from "@/lib/mcp/tools/general-note-tools";
+import { REFERRAL_STATUS_DATE_TOOLS } from "@/lib/mcp/tools/referral-status-date-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -40,6 +41,7 @@ export const MCP_INSTRUCTIONS_WITH_WRITES =
 export const MCP_REFERRAL_INSTRUCTIONS =
   "For referral emails, goat_referral_emails gives the specialist's or imaging center's email and the case attorney's email in one call. " +
   "G.O.A.T.+ can also add a referral and change a referral's Sent Date, each in two steps: first call the preview tool (goat_add_referral or goat_update_referral_sent_date), which saves nothing and returns exactly what would be saved. Show that to the person in plain words, ask if they want it saved, and only after a clear yes call the matching confirm tool (goat_confirm_add_referral or goat_confirm_update_referral_sent_date) with the confirm_token unchanged. " +
+  "G.O.A.T.+ can also set the Scheduled, Completed, Report Received and Report Reviewed dates on one existing referral the same two-step way: goat_update_referral_dates (preview, saves nothing) and, only after a clear yes, goat_confirm_update_referral_dates. " +
   "If a preview returns candidates, needs_choice, needs_confirmation or possible_duplicate, ask the person; never guess. G.O.A.T.+ never sends emails.";
 
 /** The rest of the referral flow: the PDF, then an Outlook DRAFT (never sent). */
@@ -67,10 +69,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
