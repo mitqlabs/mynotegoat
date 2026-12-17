@@ -779,3 +779,10 @@ Audit and limits
 - Publishing the repo, env files, or internal keys to the client.
 - Replacing web G.O.A.T. The G.O.A.T. Page and its chat stay. AI G.O.A.T. stays in the office's own AI app. No AI chat box is added inside NoteGoat.
 - Running morning, end-of-day, Monday, or Friday routines on NoteGoat's servers or on a NoteGoat clock. Those schedules belong to the AI app.
+
+## Referral tools for faster referrals (draft, not live)
+
+- `goat_referral_emails` (read-only, always offered): patient/case + `type` (specialist | mri_ct | xray) + `contact` (Contacts id or name) returns the Specialist or Imaging Center email and the case attorney's email in one call. Unclear matches return candidates.
+- `goat_add_referral` → `goat_confirm_add_referral`: preview + confirm. Adds one Specialist, MRI / CT or X-Ray referral, the same entry the patient page's Add button makes (same fields, same Case Flow dates on the matrix). Inputs: patient/case, type, contact, sent_date, regions (MRI / CT and X-Ray), study (MRI | CT), include_imaging (specialist; stored as includeImagingFindings / imagingFindingsMode, the fields the Include Imaging checkbox uses). No PDF is made.
+- `goat_update_referral_sent_date` → `goat_confirm_update_referral_sent_date`: preview + confirm. Changes only one referral's Sent Date. Several matching referrals return the list and save nothing.
+- Off by default. The write tools are offered only when `MCP_CONNECTOR_REFERRAL_WRITES_ENABLED` and `MCP_CONFIRM_SECRET` are set. They also need the owner's "G.O.A.T.+ Can Save Changes" (allowWrites, off by default), Patient List edit access, and the Demo Office while `MCP_CONNECTOR_DEMO_ONLY` is on.

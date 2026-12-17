@@ -19,7 +19,7 @@ const DEMO_APPS = [
 function Preview() {
   const params = useSearchParams();
   const view = params.get("view") ?? "owner";
-  const [office, setOffice] = useState<OfficeConnectorSwitch>({ enabled: view !== "empty", timezone: "America/Los_Angeles", soapText: false });
+  const [office, setOffice] = useState<OfficeConnectorSwitch>({ enabled: view !== "empty", timezone: "America/Los_Angeles", soapText: false, allowWrites: false });
   const [apps, setApps] = useState(view === "empty" ? [] : DEMO_APPS);
   useEffect(() => {
     window.localStorage.setItem(BRAND_STORAGE_KEY, JSON.stringify({ theme: "blue" }));

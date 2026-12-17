@@ -10,6 +10,7 @@
  */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabaseWriter, type McpWriter } from "@/lib/mcp/writer";
+import { supabaseReferralWriter, type McpReferralWriter } from "@/lib/mcp/referral-writer";
 
 export interface McpUser {
   id: string;
@@ -156,6 +157,8 @@ export interface McpBackend {
   auditFor(token: string): McpAuditSink;
   /** Phase 2 only: insert-only writes with the person's own token. */
   writerFor(token: string): McpWriter;
+  /** Referral saves only: update one case's referral list with the person's own token. */
+  referralsFor?(token: string): McpReferralWriter;
 }
 
 const PAGE = 1000;
@@ -273,6 +276,9 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
     },
     writerFor(token) {
       return supabaseWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    referralsFor(token) {
+      return supabaseReferralWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
   };
 }
