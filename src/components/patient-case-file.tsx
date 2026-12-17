@@ -3687,8 +3687,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
   ) =>
     entry.findings?.trim() ? null : (
-      <span className="inline-flex items-center self-center text-sm font-semibold">
+      <span className="inline-flex items-center">
         <AddFindingsLink
+          asButton
           onClick={(event) => openReferralFindingsEditor(kind, entry, event)}
           testId={`referral-${kind}-add-findings-${entry.id}`}
         />
@@ -6463,7 +6464,7 @@ ${imagingSection}`;
                   ) : (
                     renderReferralFindings("xray", entry)
                   )}
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {!entry.isPrior && (
                     <button
                       className="btn btn-secondary btn-sm"
@@ -6473,7 +6474,6 @@ ${imagingSection}`;
                       Generate PDF
                     </button>
                     )}
-                    {!entry.isPrior && renderAddReferralFindings("xray", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openImagingEditor("xray", entry, event)}
@@ -6488,9 +6488,20 @@ ${imagingSection}`;
                     >
                       Remove
                     </button>
+                    {!entry.isPrior && renderAddReferralFindings("xray", entry)}
                   </div>
                 </div>
               ))}
+            </div>
+            {/* Section-level "+ Findings": findings from imaging we did NOT send
+                (e.g. an outside MRI). Saved as a Prior / outside study (isPrior),
+                so it is never counted as a referral sent. */}
+            <div className="mt-2 flex justify-end">
+              <AddFindingsLink
+                asButton
+                onClick={(event) => openPriorImagingEditor("xray", event)}
+                testId="section-xray-add-findings"
+              />
             </div>
           </article>
 
@@ -6688,7 +6699,7 @@ ${imagingSection}`;
                   ) : (
                     renderReferralFindings("mri", entry)
                   )}
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {!entry.isPrior && (
                     <button
                       className="btn btn-secondary btn-sm"
@@ -6698,7 +6709,6 @@ ${imagingSection}`;
                       Generate PDF
                     </button>
                     )}
-                    {!entry.isPrior && renderAddReferralFindings("mri", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openImagingEditor("mri", entry, event)}
@@ -6713,9 +6723,20 @@ ${imagingSection}`;
                     >
                       Remove
                     </button>
+                    {!entry.isPrior && renderAddReferralFindings("mri", entry)}
                   </div>
                 </div>
               ))}
+            </div>
+            {/* Section-level "+ Findings": findings from imaging we did NOT send
+                (e.g. an outside MRI). Saved as a Prior / outside study (isPrior),
+                so it is never counted as a referral sent. */}
+            <div className="mt-2 flex justify-end">
+              <AddFindingsLink
+                asButton
+                onClick={(event) => openPriorImagingEditor("mri", event)}
+                testId="section-mri-add-findings"
+              />
             </div>
           </article>
 
@@ -6889,7 +6910,7 @@ ${imagingSection}`;
                       Include Imaging
                     </p>
                   )}
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={() => generateSpecialistReferralPdf(entry)}
@@ -6897,7 +6918,6 @@ ${imagingSection}`;
                     >
                       Generate PDF
                     </button>
-                    {renderAddReferralFindings("specialist", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openSpecialistEditor(entry, event)}
@@ -6912,6 +6932,7 @@ ${imagingSection}`;
                     >
                       Remove
                     </button>
+                    {renderAddReferralFindings("specialist", entry)}
                   </div>
                 </div>
               ))}
@@ -9432,6 +9453,25 @@ ${imagingSection}`;
             </div>
 
             <div className="space-y-3">
+              {editingImagingReferral.isPrior && editingImagingReferral.mode === "mri" && (
+              <label className="grid gap-1">
+                <span className="text-sm font-semibold text-[var(--text-muted)]">Type</span>
+                <select
+                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
+                  data-testid="prior-mri-type"
+                  onChange={(event) => {
+                    const label = event.target.value === "CT" ? "CT" : "MRI";
+                    setEditingImagingReferral((current) =>
+                      current ? { ...current, modalityLabel: label, isCt: label === "CT" } : current,
+                    );
+                  }}
+                  value={editingImagingReferral.modalityLabel === "CT" ? "CT" : "MRI"}
+                >
+                  <option value="MRI">MRI</option>
+                  <option value="CT">CT</option>
+                </select>
+              </label>
+              )}
               {editingImagingReferral.isPrior && (
               <div className="grid grid-cols-2 gap-2">
                 <label className="grid gap-1">
@@ -9700,70 +9740,75 @@ ${imagingSection}`;
                 )}
               </div>
 
-              <label className="grid gap-1 min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-[var(--text-muted)]">Findings</span>
-                  {/* Quick scaffold from the selected regions — drops a
-                      labeled "Region:\n\n" block per region into the
-                      textarea so the user can paste the radiologist's
-                      prose under each header instead of typing the
-                      headers by hand. Confirms before overwriting any
-                      content the user already entered. */}
-                  <button
-                    className="rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-[11px] font-semibold text-[var(--brand-primary)] disabled:cursor-not-allowed disabled:text-[var(--text-muted)]"
-                    disabled={editingImagingReferral.regions.length === 0}
-                    onClick={async () => {
-                      const template = buildFindingsTemplate(
-                        editingImagingReferral.regions,
-                        editingImagingReferral.lateralityByRegion,
-                      );
-                      if (!template) return;
-                      const existing = editingImagingReferral.findings ?? "";
-                      if (existing.trim().length > 0) {
-                        const proceed = (await appConfirm("Replace the existing findings text with the region template? " +
-                                                    "Anything you've typed will be lost."));
-                        if (!proceed) return;
+              {/* Findings are edited only through "+ Findings" / "Edit Findings" on the
+                  referral card. The saved findings stay on the entry untouched when the
+                  referral is edited here. Prior / outside studies keep their Findings box. */}
+              {editingImagingReferral.isPrior && (<>
+                <label className="grid gap-1 min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-[var(--text-muted)]">Findings</span>
+                    {/* Quick scaffold from the selected regions — drops a
+                        labeled "Region:\n\n" block per region into the
+                        textarea so the user can paste the radiologist's
+                        prose under each header instead of typing the
+                        headers by hand. Confirms before overwriting any
+                        content the user already entered. */}
+                    <button
+                      className="rounded-md border border-[var(--line-soft)] bg-white px-2 py-0.5 text-[11px] font-semibold text-[var(--brand-primary)] disabled:cursor-not-allowed disabled:text-[var(--text-muted)]"
+                      disabled={editingImagingReferral.regions.length === 0}
+                      onClick={async () => {
+                        const template = buildFindingsTemplate(
+                          editingImagingReferral.regions,
+                          editingImagingReferral.lateralityByRegion,
+                        );
+                        if (!template) return;
+                        const existing = editingImagingReferral.findings ?? "";
+                        if (existing.trim().length > 0) {
+                          const proceed = (await appConfirm("Replace the existing findings text with the region template? " +
+                                                      "Anything you've typed will be lost."));
+                          if (!proceed) return;
+                        }
+                        setEditingImagingReferral((current) =>
+                          current ? { ...current, findings: template } : current,
+                        );
+                      }}
+                      title={
+                        editingImagingReferral.regions.length === 0
+                          ? "Pick at least one region first"
+                          : "Fill the findings area with one labeled section per region"
                       }
+                      type="button"
+                    >
+                      ⤵ Insert Region Template
+                    </button>
+                  </div>
+                  <textarea
+                    // resize: both — drag the corner handle to grow wider
+                    // AND taller. min-w-full keeps it full-width by default
+                    // but doesn't fight the inline `width` style the browser
+                    // sets when the user drags the handle outward (which is
+                    // what `w-full`/`width: 100%` did — it snapped the
+                    // textarea back to parent width every render, so the
+                    // horizontal drag appeared to do nothing).
+                    className="min-h-[160px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                    onChange={(event) =>
                       setEditingImagingReferral((current) =>
-                        current ? { ...current, findings: template } : current,
-                      );
-                    }}
-                    title={
-                      editingImagingReferral.regions.length === 0
-                        ? "Pick at least one region first"
-                        : "Fill the findings area with one labeled section per region"
+                        current ? { ...current, findings: event.target.value } : current,
+                      )
                     }
-                    type="button"
-                  >
-                    ⤵ Insert Region Template
-                  </button>
-                </div>
-                <textarea
-                  // resize: both — drag the corner handle to grow wider
-                  // AND taller. min-w-full keeps it full-width by default
-                  // but doesn't fight the inline `width` style the browser
-                  // sets when the user drags the handle outward (which is
-                  // what `w-full`/`width: 100%` did — it snapped the
-                  // textarea back to parent width every render, so the
-                  // horizontal drag appeared to do nothing).
-                  className="min-h-[160px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
-                  onChange={(event) =>
-                    setEditingImagingReferral((current) =>
-                      current ? { ...current, findings: event.target.value } : current,
-                    )
-                  }
-                  placeholder={`Enter ${editingImagingReferral.modalityLabel} findings...`}
-                  // Cap the drag-resize at 60vh so a long radiology report
-                  // has plenty of room. Save/Cancel below are sticky to
-                  // the form's scroll viewport, so even if the textarea
-                  // hits this cap the user can always reach them without
-                  // scrolling — the previous 40vh cap combined with a
-                  // non-sticky footer was what made the user feel like
-                  // they had to Close to escape.
-                  style={{ maxHeight: "60vh" }}
-                  value={editingImagingReferral.findings}
-                />
-              </label>
+                    placeholder={`Enter ${editingImagingReferral.modalityLabel} findings...`}
+                    // Cap the drag-resize at 60vh so a long radiology report
+                    // has plenty of room. Save/Cancel below are sticky to
+                    // the form's scroll viewport, so even if the textarea
+                    // hits this cap the user can always reach them without
+                    // scrolling — the previous 40vh cap combined with a
+                    // non-sticky footer was what made the user feel like
+                    // they had to Close to escape.
+                    style={{ maxHeight: "60vh" }}
+                    value={editingImagingReferral.findings}
+                  />
+                </label>
+              </>)}
             </div>
 
             {/* Sticky footer — buttons stay pinned to the bottom of the
