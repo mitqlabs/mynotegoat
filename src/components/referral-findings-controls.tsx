@@ -35,17 +35,17 @@ export function AddFindingsLink({
 }
 
 /**
- * Saved findings on a referral card: "Findings: …" with Edit Findings.
+ * Saved findings on a referral card: just the "Findings: …" text.
+ * The "Edit Findings" button now sits inline right after Remove on the
+ * card's action row (Mike 12/17), via EditFindingsButton below.
  * The separate one-click remove button was dropped (Mike 12/17: accidental
  * clicks); to delete findings, open Edit Findings, clear the text and Save.
  */
 export function ReferralFindingsLine({
   findings,
-  onEdit,
   testId,
 }: {
   findings: string;
-  onEdit: (event: MouseEvent<HTMLButtonElement>) => void;
   testId?: string;
 }) {
   return (
@@ -53,11 +53,30 @@ export function ReferralFindingsLine({
       <p className="whitespace-pre-wrap text-[var(--text-muted)]">
         <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {findings.trim()}
       </p>
-      <div className="mt-1 flex gap-2">
-        <button className="btn btn-secondary btn-sm" onClick={onEdit} type="button">
-          Edit Findings
-        </button>
-      </div>
     </div>
+  );
+}
+
+/**
+ * Shared "Edit Findings" pill button (same style as Generate PDF / Edit /
+ * Remove / + Findings). Shown right after Remove on a referral card that
+ * already has saved findings.
+ */
+export function EditFindingsButton({
+  onClick,
+  testId,
+}: {
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      className="btn btn-secondary btn-sm whitespace-nowrap"
+      data-testid={testId}
+      onClick={onClick}
+      type="button"
+    >
+      Edit Findings
+    </button>
   );
 }
