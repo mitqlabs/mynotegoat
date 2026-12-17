@@ -12,7 +12,7 @@ import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
 import { NO_OFFICE_LABEL } from "@/lib/location-filter";
 import { type MaritalStatus } from "@/lib/marital-status";
-import { matchesPatientListQuery } from "@/lib/patient-name-match";
+import { isRelatedCaseSearchable, matchesPatientListQuery } from "@/lib/patient-name-match";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from "react";
@@ -2317,6 +2317,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     return allPatients
       .filter((entry) => entry.id !== patient.id)
       .filter((entry) => !usedPatientIds.has(entry.id))
+      .filter((entry) => isRelatedCaseSearchable(entry.caseStatus))
       .filter((entry) => {
         if (!query) {
           return true;
@@ -4299,6 +4300,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       allPatients.find((entry) => entry.fullName.toLowerCase() === relatedCaseDraft.trim().toLowerCase());
 
     if (!targetPatient) {
+      setRelatedCaseMessage("Select a patient from search results.");
+      return;
+    }
+    if (!isRelatedCaseSearchable(targetPatient.caseStatus)) {
       setRelatedCaseMessage("Select a patient from search results.");
       return;
     }
