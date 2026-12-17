@@ -8,6 +8,7 @@ import { PatientFileActionButtons, PatientFileRenameEditor } from "@/components/
 import { usePatientFileActions } from "@/hooks/use-patient-file-actions";
 
 import { normalizeReferralDates, normalizeReferralList } from "@/lib/imaging-dates";
+import { AddFindingsLink, ReferralFindingsLine } from "@/components/referral-findings-controls";
 
 import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
@@ -283,6 +284,9 @@ type SpecialistReferral = {
    *  which maps to "both" when true / "none" when false. Lets a referral
    *  include only the imaging the patient actually has. */
   imagingFindingsMode?: "none" | "both" | "mri" | "xray";
+  /** Findings from the specialist visit / report, added with "+ Findings"
+   *  on the referral card. Optional: older entries don't have it. */
+  findings?: string;
 };
 
 type RelatedCaseEntry = {
@@ -1715,6 +1719,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       reportReceivedDate: typeof raw.reportReceivedDate === "string" ? raw.reportReceivedDate : "",
       reportReviewedDate: typeof raw.reportReviewedDate === "string" ? raw.reportReviewedDate : "",
       recommendations: typeof raw.recommendations === "string" ? raw.recommendations : "",
+      findings: typeof raw.findings === "string" ? raw.findings : "",
       patientRefused: raw.patientRefused === true,
       includeImagingFindings: raw.includeImagingFindings === true,
       imagingFindingsMode:
@@ -3416,14 +3421,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 Edit findings
               </button>
             )}
-            <button
-              className="text-[var(--brand-primary)] underline-offset-2 hover:underline"
-              data-testid={`prior-${mode}-add`}
+            <AddFindingsLink
               onClick={(event) => openPriorImagingEditor(mode, event)}
-              type="button"
-            >
-              + Findings
-            </button>
+              testId={`prior-${mode}-add`}
+            />
           </span>
         )}
       </>
@@ -3591,6 +3592,97 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       });
     }
   };
+
+  /**
+   * "+ Findings" on a referral card (X-Ray, MRI / CT, Specialist): a small
+   * editor that only edits the findings saved on that referral entry.
+   * Imaging referrals already keep findings in `findings` (the same field
+   * Prior / outside studies use); specialist referrals get an optional
+   * `findings` field.
+   */
+  const [referralFindingsEditor, setReferralFindingsEditor] = useState<{
+    kind: ImagingMode | "specialist";
+    id: string;
+    title: string;
+    text: string;
+  } | null>(null);
+  const [referralFindingsAnchor, setReferralFindingsAnchor] = useState<PopupAnchor | null>(null);
+
+  const openReferralFindingsEditor = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+    event?: MouseEvent<HTMLElement>,
+  ) => {
+    const who =
+      kind === "specialist"
+        ? entry.specialist || "Specialist"
+        : `${entry.modalityLabel ?? (kind === "xray" ? "X-Ray" : "MRI")}${entry.center ? ` — ${entry.center}` : ""}`;
+    setReferralFindingsEditor({ kind, id: entry.id, title: who, text: entry.findings ?? "" });
+    setReferralFindingsAnchor(event ? getPopupAnchorFromEvent(event) : null);
+  };
+
+  const closeReferralFindingsEditor = () => {
+    setReferralFindingsEditor(null);
+    setReferralFindingsAnchor(null);
+  };
+
+  const writeReferralFindings = (kind: ImagingMode | "specialist", id: string, text: string) => {
+    const findings = text.trim();
+    const today = new Date().toISOString().slice(0, 10);
+    if (kind === "specialist") {
+      const next = specialistReferrals.map((entry) => (entry.id === id ? { ...entry, findings } : entry));
+      setSpecialistReferrals(next);
+      autoSavePatientFile({ specialistReferrals: next });
+      setSpecialistMessage(findings ? "Findings saved." : "Findings removed.");
+      return;
+    }
+    const current = kind === "xray" ? xrayReferrals : mriReferrals;
+    const next = current.map((entry) => (entry.id === id ? { ...entry, findings } : entry));
+    (kind === "xray" ? setXrayReferrals : setMriReferrals)(next);
+    // Findings only: the matrix sent/done dates and Case Flow are untouched.
+    updatePatientRecordById(patient.id, {
+      lastUpdate: today,
+      [kind === "xray" ? "xrayReferrals" : "mriReferrals"]: next,
+    } as UpdatePatientRecordPatch);
+    (kind === "xray" ? setXrayMessage : setMriMessage)(findings ? "Findings saved." : "Findings removed.");
+  };
+
+  const saveReferralFindingsEditor = () => {
+    if (!referralFindingsEditor) return;
+    writeReferralFindings(referralFindingsEditor.kind, referralFindingsEditor.id, referralFindingsEditor.text);
+    closeReferralFindingsEditor();
+  };
+
+  const removeReferralFindings = async (kind: ImagingMode | "specialist", id: string) => {
+    if (!(await appConfirm("Remove the findings from this referral?"))) return;
+    writeReferralFindings(kind, id, "");
+  };
+
+  const renderReferralFindings = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+  ) =>
+    entry.findings?.trim() ? (
+      <ReferralFindingsLine
+        findings={entry.findings}
+        onEdit={(event) => openReferralFindingsEditor(kind, entry, event)}
+        onRemove={() => void removeReferralFindings(kind, entry.id)}
+        testId={`referral-${kind}-findings-${entry.id}`}
+      />
+    ) : null;
+
+  const renderAddReferralFindings = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+  ) =>
+    entry.findings?.trim() ? null : (
+      <span className="inline-flex items-center self-center text-sm font-semibold">
+        <AddFindingsLink
+          onClick={(event) => openReferralFindingsEditor(kind, entry, event)}
+          testId={`referral-${kind}-add-findings-${entry.id}`}
+        />
+      </span>
+    );
 
   const openSpecialistEditor = (entry: SpecialistReferral, event?: MouseEvent<HTMLElement>) => {
     setEditingSpecialist({ ...entry });
@@ -4043,6 +4135,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         reportReceivedDate: entry.reportReceivedDate,
         reportReviewedDate: entry.reportReviewedDate,
         recommendations: entry.recommendations,
+        findings: entry.findings,
       })),
       // Patient-refused overrides per category — when set AND the
       // category has no entries on file, the narrative prints the
@@ -6339,10 +6432,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     {" | Reviewed: "}{entry.reportReviewedDate || "-"}
                   </p>
                   )}
-                  {entry.findings?.trim() && (
-                    <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
-                      <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
-                    </p>
+                  {entry.isPrior ? (
+                    entry.findings?.trim() && (
+                      <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
+                        <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
+                      </p>
+                    )
+                  ) : (
+                    renderReferralFindings("xray", entry)
                   )}
                   <div className="mt-2 flex gap-2">
                     {!entry.isPrior && (
@@ -6354,6 +6451,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Generate PDF
                     </button>
                     )}
+                    {!entry.isPrior && renderAddReferralFindings("xray", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openImagingEditor("xray", entry, event)}
@@ -6559,10 +6657,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     {" | Reviewed: "}{entry.reportReviewedDate || "-"}
                   </p>
                   )}
-                  {entry.findings?.trim() && (
-                    <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
-                      <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
-                    </p>
+                  {entry.isPrior ? (
+                    entry.findings?.trim() && (
+                      <p className="mt-1 whitespace-pre-wrap text-[var(--text-muted)]">
+                        <span className="font-semibold text-[var(--text-strong)]">Findings:</span> {entry.findings.trim()}
+                      </p>
+                    )
+                  ) : (
+                    renderReferralFindings("mri", entry)
                   )}
                   <div className="mt-2 flex gap-2">
                     {!entry.isPrior && (
@@ -6574,6 +6676,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Generate PDF
                     </button>
                     )}
+                    {!entry.isPrior && renderAddReferralFindings("mri", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openImagingEditor("mri", entry, event)}
@@ -6747,6 +6850,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   {entry.recommendations.trim() && (
                     <p className="mt-1 text-[var(--text-muted)]">{entry.recommendations}</p>
                   )}
+                  {renderReferralFindings("specialist", entry)}
                   {/* Which imaging findings to inject into the generated
                       referral PDF: XR/MR (both), MR (MRI only), XR (X-ray
                       only). Pick one, or click the active one again to
@@ -6808,6 +6912,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     >
                       Generate PDF
                     </button>
+                    {renderAddReferralFindings("specialist", entry)}
                     <button
                       className="btn btn-secondary btn-sm"
                       onClick={(event) => openSpecialistEditor(entry, event)}
@@ -9683,6 +9788,56 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 Save {editingImagingReferral.modalityLabel}
               </button>
             </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {referralFindingsEditor && (
+        <div className="fixed inset-0 z-50 bg-black/45 p-4">
+          <ScrollLock />
+          <div className="relative h-full w-full">
+            <form
+              className="panel-card resize overflow-auto p-4"
+              data-testid="referral-findings-editor"
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveReferralFindingsEditor();
+              }}
+              style={getAnchoredModalStyle(referralFindingsAnchor, 720, 60, { resizable: true })}
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="text-xl font-semibold">Findings — {referralFindingsEditor.title}</h3>
+                <button className="btn btn-secondary btn-sm" onClick={closeReferralFindingsEditor} type="button">
+                  Close
+                </button>
+              </div>
+              <label className="grid min-w-0 gap-1">
+                <span className="text-sm font-semibold text-[var(--text-muted)]">Findings</span>
+                <textarea
+                  aria-label="Findings"
+                  autoFocus
+                  className="min-h-[160px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                  onChange={(event) =>
+                    setReferralFindingsEditor((current) => (current ? { ...current, text: event.target.value } : current))
+                  }
+                  placeholder={
+                    referralFindingsEditor.kind === "specialist"
+                      ? "Enter specialist findings..."
+                      : `Enter ${referralFindingsEditor.kind === "xray" ? "X-Ray" : "MRI / CT"} findings...`
+                  }
+                  style={{ maxHeight: "60vh" }}
+                  value={referralFindingsEditor.text}
+                />
+              </label>
+              <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex justify-end gap-2 border-t border-[var(--line-soft)] bg-white px-4 py-3">
+                <button className="btn btn-secondary btn-sm" onClick={closeReferralFindingsEditor} type="button">
+                  Cancel
+                </button>
+                <button className="btn btn-primary btn-sm" type="submit">
+                  Save Findings
+                </button>
+              </div>
             </form>
           </div>
         </div>

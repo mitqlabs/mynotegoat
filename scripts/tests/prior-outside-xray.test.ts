@@ -35,7 +35,9 @@ assert.match(pcf, /renderPriorCareControls\("mri"\)/);
 // User 10/17: ticking Completed Prior Care must NOT open the findings editor; "+ Findings" opens it.
 const priorUi = pcf.slice(pcf.indexOf("const renderPriorCareControls"), pcf.indexOf("const saveImagingEditor"));
 assert.doesNotMatch(priorUi.slice(priorUi.indexOf("onChange="), priorUi.indexOf("Completed Prior Care\n")), /openPriorImagingEditor|openImagingEditor/, "checkbox only saves the flag");
-assert.match(priorUi, /data-testid=\{`prior-\$\{mode\}-add`\}[\s\S]{0,120}onClick=\{\(event\) => openPriorImagingEditor\(mode, event\)\}[\s\S]{0,60}\+ Findings/, "+ Findings opens the editor");
+// The "+ Findings" link is the shared AddFindingsLink (also used on each referral card).
+assert.match(priorUi, /<AddFindingsLink[\s\S]{0,80}onClick=\{\(event\) => openPriorImagingEditor\(mode, event\)\}[\s\S]{0,80}testId=\{`prior-\$\{mode\}-add`\}/, "+ Findings opens the editor");
+assert.match(readFileSync("src/components/referral-findings-controls.tsx", "utf8"), /\+ Findings/, "shared link reads + Findings");
 assert.doesNotMatch(pcf, /\+ Add findings|\+ Add Findings|\+ Add another/i, "no 'Add' in the findings button");
 const dash = readFileSync("src/app/(portal)/dashboard/page.tsx", "utf8");
 assert.equal((dash.match(/if \(ref\.isPrior === true\) continue;/g) ?? []).length, 2, "referral stats skip prior X-ray and MRI");
