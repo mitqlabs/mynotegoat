@@ -1578,6 +1578,19 @@ async function bootstrapTableBackedEntities() {
       }
     }
   }
+
+  // Folder mode: person fields (address, marital status, ...) are saved on
+  // the patient folder (workspace_kv), which loads AFTER the patients table.
+  // Paint the folder's person fields on again now that the folder data is
+  // the cloud copy, so a stale or empty folder cache can't leave them blank.
+  if (patientFoldersEnabled()) {
+    try {
+      const { installFolderPersonOverlay } = await import("@/lib/patient-folder-runtime");
+      installFolderPersonOverlay();
+    } catch (overlayErr) {
+      console.error("[Cloud Sync] Folder person overlay failed:", overlayErr);
+    }
+  }
 }
 
 /**
