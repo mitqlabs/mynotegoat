@@ -14,6 +14,7 @@ import { CASE_TOOLS } from "@/lib/mcp/tools/case-tools";
 import { OFFICE_TOOLS } from "@/lib/mcp/tools/office-tools";
 import { caseFlowTool, mriDueTool } from "@/lib/mcp/tools/case-flow-tool";
 import { WRITE_TOOLS } from "@/lib/mcp/tools/write-tools";
+import { REFERRAL_WRITE_TOOLS, referralEmailsTool } from "@/lib/mcp/tools/referral-write-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -34,8 +35,17 @@ export const MCP_INSTRUCTIONS_WITH_WRITES =
       "You cannot edit or delete anything, and you cannot send texts or emails. You cannot see source code, passwords, visit note (SOAP) text, or other offices. NoteGoat keeps a log entry each time you use a tool.",
   );
 
-export function mcpInstructions(writesEnabled: boolean): string {
-  return writesEnabled ? MCP_INSTRUCTIONS_WITH_WRITES : MCP_INSTRUCTIONS;
+export const MCP_REFERRAL_INSTRUCTIONS =
+  "For referral emails, goat_referral_emails gives the specialist's or imaging center's email and the case attorney's email in one call. " +
+  "G.O.A.T.+ can also add a referral and change a referral's Sent Date, each in two steps: first call the preview tool (goat_add_referral or goat_update_referral_sent_date), which saves nothing and returns exactly what would be saved. Show that to the person in plain words, ask if they want it saved, and only after a clear yes call the matching confirm tool (goat_confirm_add_referral or goat_confirm_update_referral_sent_date) with the confirm_token unchanged. " +
+  "If a preview returns candidates, needs_choice, needs_confirmation or possible_duplicate, ask the person; never guess. G.O.A.T.+ makes no referral PDF (use Generate PDF on the patient page) and never sends emails.";
+
+export function mcpInstructions(writesEnabled: boolean, referralWrites = false): string {
+  const base = writesEnabled ? MCP_INSTRUCTIONS_WITH_WRITES : MCP_INSTRUCTIONS;
+  if (!referralWrites) return base;
+  // Read-only wording would contradict the referral saves that are on.
+  const text = writesEnabled ? base : base.replace("G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat,", "Apart from referrals (below), G.O.A.T.+ cannot create, change, delete, or send anything in NoteGoat,");
+  return text + " " + MCP_REFERRAL_INSTRUCTIONS;
 }
 
 export const GOAT_PERSONA =
@@ -43,10 +53,15 @@ export const GOAT_PERSONA =
   "Lead with what needs attention. Name the location scope and the date you used. Use he or she only when the chart's sex is Male or Female; otherwise repeat the patient's name. " +
   "Say visit statuses in ordinary words: checked in, checked out, canceled, a no-show, rescheduled, scheduled (on a past date: never checked in).";
 
-export function registeredTools(opts: { writesEnabled: boolean }): ToolDef[] {
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : [])];
+export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
+  const referral = opts.referralWrites === true;
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? REFERRAL_WRITE_TOOLS : [])];
   for (const t of tools) {
-    if (t.kind !== "read" && !opts.writesEnabled) throw new Error(`Write tool ${t.name} needs MCP_CONNECTOR_WRITES_ENABLED.`);
+    if (t.kind === "read") continue;
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t);
+    if (isReferral ? !referral : !opts.writesEnabled) {
+      throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
+    }
   }
   return tools;
 }
@@ -89,7 +104,7 @@ export function toolResultContent(result: ToolResult) {
   return { content: [{ type: "text" as const, text: JSON.stringify(result.data) }], structuredContent: result.data };
 }
 
-export function registerGoatServer(server: McpServer, caller: McpCaller, opts: { writesEnabled: boolean; now?: () => Date }) {
+export function registerGoatServer(server: McpServer, caller: McpCaller, opts: { writesEnabled: boolean; referralWrites?: boolean; now?: () => Date }) {
   const now = opts.now ?? (() => new Date());
   for (const tool of registeredTools(opts)) {
     // A person whose role can't use a write tool never sees it.

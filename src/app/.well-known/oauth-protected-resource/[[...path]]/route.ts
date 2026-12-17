@@ -4,7 +4,7 @@
  * 404 while MCP_CONNECTOR_ENABLED is off. Turning Supabase's OAuth server on
  * is a separate prod setting that needs Mike's OK.
  */
-import { mcpAuthServerUrl, mcpConnectorEnabled, mcpDemoOnly } from "@/lib/mcp/config";
+import { mcpAuthServerUrl, mcpConnectorEnabled, mcpDemoOnly, mcpReferralWritesEnabled } from "@/lib/mcp/config";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +24,8 @@ export function GET(req: Request) {
       resource_name: "NoteGoat G.O.A.T.+",
       // Lets the Settings panel stay hidden for real offices while G.O.A.T.+ is Demo-only.
       goat_demo_only: mcpDemoOnly(),
+      // Lets the Settings panel show "G.O.A.T.+ Can Save Changes" only where referral saves exist (referral flag on).
+      goat_can_save: mcpReferralWritesEnabled(),
     },
     { headers: { ...CORS, "Cache-Control": "no-store" } },
   );

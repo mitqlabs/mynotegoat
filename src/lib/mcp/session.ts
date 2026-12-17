@@ -15,6 +15,7 @@ import { buildAccess, type McpAccess } from "@/lib/mcp/access";
 import { DEFAULT_OFFICE_TIMEZONE, MCP_CONNECTOR_KEY, normalizeConnectorSwitch } from "@/lib/mcp/config";
 import type { McpAuditSink, McpBackend, McpReader } from "@/lib/mcp/reader";
 import type { McpWriter } from "@/lib/mcp/writer";
+import { NO_REFERRAL_WRITER, type McpReferralWriter } from "@/lib/mcp/referral-writer";
 
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
@@ -45,6 +46,12 @@ export interface McpCaller {
   demoOnly: boolean;
   /** Signs the confirm tokens. "" = write tools can't confirm. */
   confirmSecret: string;
+  /** MCP_CONNECTOR_REFERRAL_WRITES_ENABLED was on for this request. */
+  referralWrites: boolean;
+  /** The office owner's "G.O.A.T.+ Can Save Changes" switch (off by default). */
+  officeWrites: boolean;
+  /** Referral saves: update one case's referral list (compare-and-swap on updated_at). */
+  referrals: McpReferralWriter;
   /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
   clientId: string;
 }
@@ -85,7 +92,7 @@ export function tokenClientId(token: string): string {
 export async function resolveSession(
   token: string | null,
   backend: McpBackend,
-  opts: { demoOnly: boolean; confirmSecret?: string },
+  opts: { demoOnly: boolean; confirmSecret?: string; referralWrites?: boolean },
 ): Promise<SessionResult> {
   if (!token) return { ok: false, status: 401, message: "Please connect NoteGoat and sign in first." };
   let user;
@@ -147,7 +154,7 @@ export async function resolveSession(
   const savedSwitch = kv.data.get(MCP_CONNECTOR_KEY);
   const sw =
     demo && savedSwitch === undefined
-      ? { enabled: true, timezone: DEFAULT_OFFICE_TIMEZONE, soapText: false }
+      ? { enabled: true, timezone: DEFAULT_OFFICE_TIMEZONE, soapText: false, allowWrites: false }
       : { ...normalizeConnectorSwitch(savedSwitch), soapText: false };
   if (!sw.enabled) return { ok: false, status: 404, message: "G.O.A.T.+ isn't turned on for this office." };
 
@@ -180,6 +187,9 @@ export async function resolveSession(
       writer: backend.writerFor(token),
       demoOnly: opts.demoOnly,
       confirmSecret: opts.confirmSecret ?? "",
+      referralWrites: opts.referralWrites === true,
+      officeWrites: sw.allowWrites,
+      referrals: backend.referralsFor?.(token) ?? NO_REFERRAL_WRITER,
       clientId: tokenClientId(token),
     },
   };

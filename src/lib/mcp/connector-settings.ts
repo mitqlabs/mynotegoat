@@ -25,7 +25,7 @@ export function timezoneChoices(current: string): { id: string; label: string }[
  * The next saved value. Only the owner switch and timezone change here; SOAP
  * text sharing stays off (not offered in Phase 1).
  */
-export function nextConnectorSwitch(current: unknown, patch: Partial<Pick<OfficeConnectorSwitch, "enabled" | "timezone">>): OfficeConnectorSwitch {
+export function nextConnectorSwitch(current: unknown, patch: Partial<Pick<OfficeConnectorSwitch, "enabled" | "timezone" | "allowWrites">>): OfficeConnectorSwitch {
   const base = normalizeConnectorSwitch(current);
   const merged = normalizeConnectorSwitch({ ...base, ...patch, soapText: false });
   return { ...merged, soapText: false };
