@@ -15,6 +15,7 @@ import { OFFICE_TOOLS } from "@/lib/mcp/tools/office-tools";
 import { caseFlowTool, mriDueTool } from "@/lib/mcp/tools/case-flow-tool";
 import { WRITE_TOOLS } from "@/lib/mcp/tools/write-tools";
 import { REFERRAL_WRITE_TOOLS, referralEmailsTool } from "@/lib/mcp/tools/referral-write-tools";
+import { REFERRAL_PDF_WRITE_TOOLS, referralEmailDraftTool } from "@/lib/mcp/tools/referral-pdf-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -38,14 +39,20 @@ export const MCP_INSTRUCTIONS_WITH_WRITES =
 export const MCP_REFERRAL_INSTRUCTIONS =
   "For referral emails, goat_referral_emails gives the specialist's or imaging center's email and the case attorney's email in one call. " +
   "G.O.A.T.+ can also add a referral and change a referral's Sent Date, each in two steps: first call the preview tool (goat_add_referral or goat_update_referral_sent_date), which saves nothing and returns exactly what would be saved. Show that to the person in plain words, ask if they want it saved, and only after a clear yes call the matching confirm tool (goat_confirm_add_referral or goat_confirm_update_referral_sent_date) with the confirm_token unchanged. " +
-  "If a preview returns candidates, needs_choice, needs_confirmation or possible_duplicate, ask the person; never guess. G.O.A.T.+ makes no referral PDF (use Generate PDF on the patient page) and never sends emails.";
+  "If a preview returns candidates, needs_choice, needs_confirmation or possible_duplicate, ask the person; never guess. G.O.A.T.+ never sends emails.";
+
+/** The rest of the referral flow: the PDF, then an Outlook DRAFT (never sent). */
+export const MCP_REFERRAL_PDF_INSTRUCTIONS =
+  "After a referral is saved, G.O.A.T.+ can make its referral PDF (the same PDF the patient page's Generate PDF makes) and save it in the patient's Patient Files, in two steps: goat_make_referral_pdf (preview, saves nothing), then after a clear yes goat_confirm_referral_pdf, which returns the PDF. " +
+  "For the email, goat_referral_email_draft gives To, CC, Subject and the person's saved Referral signature. Make an Outlook DRAFT with your Outlook tool's create_draft, with the PDF attached, and NEVER send it (no send_draft, send_mail, reply or forward): the person reviews it and presses Send. " +
+  "If no Referral signature is saved, offer to save it once with goat_save_referral_signature.";
 
 export function mcpInstructions(writesEnabled: boolean, referralWrites = false): string {
   const base = writesEnabled ? MCP_INSTRUCTIONS_WITH_WRITES : MCP_INSTRUCTIONS;
   if (!referralWrites) return base;
   // Read-only wording would contradict the referral saves that are on.
   const text = writesEnabled ? base : base.replace("G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat,", "Apart from referrals (below), G.O.A.T.+ cannot create, change, delete, or send anything in NoteGoat,");
-  return text + " " + MCP_REFERRAL_INSTRUCTIONS;
+  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS;
 }
 
 export const GOAT_PERSONA =
@@ -55,10 +62,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? REFERRAL_WRITE_TOOLS : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
