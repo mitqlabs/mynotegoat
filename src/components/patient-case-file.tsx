@@ -12,7 +12,7 @@ import {
   includeImagingFields,
   specialistIncludesImaging,
 } from "@/lib/specialist-include-imaging";
-import { AddFindingsLink, ReferralFindingsLine } from "@/components/referral-findings-controls";
+import { AddFindingsLink, EditFindingsButton, ReferralFindingsLine } from "@/components/referral-findings-controls";
 
 import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
@@ -399,6 +399,24 @@ function buildPatientNameLookupSet(fullName: string, firstName: string, lastName
 
 /** Sentinel for "not in Contacts — I'll type the name". */
 const SPECIALIST_OTHER = "__type-a-name__";
+
+/** Shared status-date line for X-Ray, MRI, and Specialist referral cards. Filled dates are bold; labels and "-" stay regular. */
+function ReferralStatusDates({ items }: { items: Array<{ label: string; value?: string | null }> }) {
+  return (
+    <p>
+      {items.map(({ label, value }, index) => {
+        const filled = Boolean(value && value.trim());
+        return (
+          <span key={label}>
+            {index > 0 ? " | " : ""}
+            {label}: {" "}
+            {filled ? <span className="font-bold text-[var(--text-strong)]">{value}</span> : "-"}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
 
 /** Imaging Center picker — same look and behavior as the Specialist
  *  dropdown: pick a saved Imaging Center contact, or choose
@@ -3131,7 +3149,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     entry.findings?.trim() ? (
       <ReferralFindingsLine
         findings={entry.findings}
-        onEdit={(event) => openReferralFindingsEditor(kind, entry, event)}
         testId={`referral-${kind}-findings-${entry.id}`}
       />
     ) : null;
@@ -3149,6 +3166,21 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         />
       </span>
     );
+
+  // "Edit Findings" sits inline right after Remove on the card's action row
+  // (Mike 12/17), in the same spot "+ Findings" uses before findings exist.
+  const renderEditReferralFindings = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+  ) =>
+    entry.findings?.trim() ? (
+      <span className="inline-flex items-center">
+        <EditFindingsButton
+          onClick={(event) => openReferralFindingsEditor(kind, entry, event)}
+          testId={`referral-${kind}-edit-findings-${entry.id}`}
+        />
+      </span>
+    ) : null;
 
   const openSpecialistEditor = (entry: SpecialistReferral, event?: MouseEvent<HTMLElement>) => {
     setEditingSpecialist({ ...entry });
@@ -5881,14 +5913,16 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   <ContactEmailLine contact={findEmailContact(contacts, entry.center)} key={`em-${entry.center}`} />
                   <p>Regions: {formatImagingRegionsSummary(entry, "xray")}</p>
                   {entry.isPrior ? (
-                    <p>Date done: {entry.doneDate || "-"}</p>
+                    <ReferralStatusDates items={[{ label: "Date done", value: entry.doneDate }]} />
                   ) : (
-                  <p>
-                    Sent: {entry.sentDate || "-"}
-                    {" | Completed: "}{entry.doneDate || "-"}
-                    {" | Received: "}{entry.reportReceivedDate || "-"}
-                    {" | Reviewed: "}{entry.reportReviewedDate || "-"}
-                  </p>
+                  <ReferralStatusDates
+                    items={[
+                      { label: "Sent", value: entry.sentDate },
+                      { label: "Completed", value: entry.doneDate },
+                      { label: "Received", value: entry.reportReceivedDate },
+                      { label: "Reviewed", value: entry.reportReviewedDate },
+                    ]}
+                  />
                   )}
                   {entry.isPrior ? (
                     entry.findings?.trim() && (
@@ -5924,6 +5958,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Remove
                     </button>
                     {!entry.isPrior && renderAddReferralFindings("xray", entry)}
+                    {!entry.isPrior && renderEditReferralFindings("xray", entry)}
                   </div>
                 </div>
               ))}
@@ -6115,15 +6150,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   <ContactEmailLine contact={findEmailContact(contacts, entry.center)} key={`em-${entry.center}`} />
                   <p>Regions: {formatImagingRegionsSummary(entry, "mri")}</p>
                   {entry.isPrior ? (
-                    <p>Date done: {entry.doneDate || "-"}</p>
+                    <ReferralStatusDates items={[{ label: "Date done", value: entry.doneDate }]} />
                   ) : (
-                  <p>
-                    Sent: {entry.sentDate || "-"}
-                    {" | Scheduled: "}{entry.scheduledDate || "-"}
-                    {" | Completed: "}{entry.doneDate || "-"}
-                    {" | Received: "}{entry.reportReceivedDate || "-"}
-                    {" | Reviewed: "}{entry.reportReviewedDate || "-"}
-                  </p>
+                  <ReferralStatusDates
+                    items={[
+                      { label: "Sent", value: entry.sentDate },
+                      { label: "Scheduled", value: entry.scheduledDate },
+                      { label: "Completed", value: entry.doneDate },
+                      { label: "Received", value: entry.reportReceivedDate },
+                      { label: "Reviewed", value: entry.reportReviewedDate },
+                    ]}
+                  />
                   )}
                   {entry.isPrior ? (
                     entry.findings?.trim() && (
@@ -6159,6 +6196,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Remove
                     </button>
                     {!entry.isPrior && renderAddReferralFindings("mri", entry)}
+                    {!entry.isPrior && renderEditReferralFindings("mri", entry)}
                   </div>
                 </div>
               ))}
@@ -6335,11 +6373,18 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     )}
                   </div>
                   <ContactEmailLine contact={findEmailContact(contacts, entry.specialist)} key={`em-${entry.specialist}`} />
-                  <p>Sent: {entry.sentDate || "-"} | Scheduled: {entry.scheduledDate || "-"} | Completed: {entry.completedDate || "-"}</p>
+                  <ReferralStatusDates
+                    items={[
+                      { label: "Sent", value: entry.sentDate },
+                      { label: "Scheduled", value: entry.scheduledDate },
+                      { label: "Completed", value: entry.completedDate },
+                    ]}
+                  />
                   {entry.recommendations.trim() && (
                     <p className="mt-1 text-[var(--text-muted)]">{entry.recommendations}</p>
                   )}
-                  {renderReferralFindings("specialist", entry)}
+                  {/* Specialist findings are no longer shown on the card (Mike 12/17:
+                      only recommendations matter). Any saved findings stay stored. */}
                   {specialistIncludesImaging(entry) && (
                     <p className="mt-1 text-[var(--text-muted)]" data-testid={`specialist-include-imaging-${entry.id}`}>
                       Include Imaging
@@ -6367,7 +6412,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     >
                       Remove
                     </button>
-                    {renderAddReferralFindings("specialist", entry)}
                   </div>
                 </div>
               ))}
@@ -9285,7 +9329,15 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 e.preventDefault();
                 saveReferralFindingsEditor();
               }}
-              style={getAnchoredModalStyle(referralFindingsAnchor, 720, 60, { resizable: true })}
+              style={{
+                ...getAnchoredModalStyle(referralFindingsAnchor, 960, 88, { resizable: true }),
+                // Open large by default (Mike 12/17): wide and tall enough for
+                // multi-region MRI findings. min* keeps the drag-resize working.
+                minWidth: "min(960px, calc(100vw - 32px))",
+                minHeight: "min(86vh, calc(100vh - 32px))",
+                display: "flex",
+                flexDirection: "column",
+              }}
             >
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-xl font-semibold">Findings — {referralFindingsEditor.title}</h3>
@@ -9293,12 +9345,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   Close
                 </button>
               </div>
-              <label className="grid min-w-0 gap-1">
+              <label className="grid min-w-0 flex-1 gap-1">
                 <span className="text-sm font-semibold text-[var(--text-muted)]">Findings</span>
                 <textarea
                   aria-label="Findings"
                   autoFocus
-                  className="min-h-[160px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                  className="h-full min-h-[55vh] w-full min-w-full resize-y rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                  rows={18}
                   onChange={(event) =>
                     setReferralFindingsEditor((current) => (current ? { ...current, text: event.target.value } : current))
                   }
@@ -9307,7 +9360,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       ? "Enter specialist findings..."
                       : `Enter ${referralFindingsEditor.kind === "xray" ? "X-Ray" : "MRI / CT"} findings...`
                   }
-                  style={{ maxHeight: "60vh" }}
                   value={referralFindingsEditor.text}
                 />
               </label>

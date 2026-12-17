@@ -6,13 +6,15 @@ const pcf = readFileSync("src/components/patient-case-file.tsx", "utf8");
 const ctl = readFileSync("src/components/referral-findings-controls.tsx", "utf8");
 
 // 1. "+ Findings" is the last button on each referral card and uses the shared pill button.
-for (const [kind, removeText] of [["xray", "Remove this X-ray referral?"], ["mri", "Remove this MRI referral?"], ["specialist", "Remove this specialist referral?"]] as const) {
+for (const [kind, removeText] of [["xray", "Remove this X-ray referral?"], ["mri", "Remove this MRI referral?"]] as const) {
   const i = pcf.indexOf(removeText);
   assert.ok(i > 0, kind + " remove button");
   const after = pcf.slice(i, pcf.indexOf("</div>", i));
   assert.match(after, new RegExp("renderAddReferralFindings\\(\"" + kind + "\""), kind + ": + Findings after Remove");
 }
-assert.equal((pcf.match(/renderAddReferralFindings\("(xray|mri|specialist)", entry\)/g) ?? []).length, 3, "one + Findings per card type");
+assert.equal((pcf.match(/renderAddReferralFindings\("(xray|mri)", entry\)/g) ?? []).length, 2, "one + Findings per X-Ray / MRI card type");
+// Mike 12/17: take findings off Specialist cards (only recommendations matter). Data is kept.
+assert.doesNotMatch(pcf, /render(Add|Edit)?ReferralFindings\("specialist"/, "no + Findings / Edit Findings / findings text on Specialist cards");
 assert.match(ctl, /asButton\s*\?\s*"btn btn-secondary btn-sm/, "pill style reuses shared btn classes");
 assert.match(pcf, /<AddFindingsLink\s+asButton\s+onClick=\{\(event\) => openReferralFindingsEditor/, "card + Findings uses the pill");
 
@@ -32,9 +34,16 @@ console.log("PASS findings-v2 (mock data)");
 assert.doesNotMatch(ctl, /Remove Findings/, "shared findings line has no Remove Findings button");
 assert.doesNotMatch(pcf, /Remove Findings|removeReferralFindings|onRemove=/, "case page has no Remove Findings handler");
 assert.doesNotMatch(ctl, /onRemove/, "onRemove prop removed");
-const line = ctl.slice(ctl.indexOf("export function ReferralFindingsLine"));
-assert.match(line, /Edit Findings/, "Edit Findings stays");
-assert.equal((line.match(/<button/g) ?? []).length, 1, "saved findings line has exactly one button");
+const line = ctl.slice(ctl.indexOf("export function ReferralFindingsLine"), ctl.indexOf("export function EditFindingsButton"));
+assert.equal((line.match(/<button/g) ?? []).length, 0, "saved findings line is text only");
+// Mike 12/17: Edit Findings sits inline right after Remove (same spot as + Findings).
+assert.match(ctl, /export function EditFindingsButton[\s\S]*Edit Findings/, "Edit Findings stays");
+for (const kind of ["xray", "mri"]) {
+  const add = pcf.indexOf(`renderAddReferralFindings("${kind}", entry)}`);
+  const edit = pcf.indexOf(`renderEditReferralFindings("${kind}", entry)}`);
+  assert.ok(add > 0 && edit > add && edit - add < 120, kind + ": Edit Findings right after Remove / + Findings");
+}
+assert.equal((pcf.match(/renderEditReferralFindings\("(xray|mri)", entry\)/g) ?? []).length, 2, "one Edit Findings per X-Ray / MRI card type");
 
 // 5. Clearing findings via Edit Findings: Save Findings is not blocked for empty text,
 //    the editor opens prefilled with the saved findings, and saving writes the trimmed text
