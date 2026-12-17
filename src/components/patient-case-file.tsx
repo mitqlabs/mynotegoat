@@ -81,8 +81,9 @@ import { suggestMriDiagnoses } from "@/lib/dx-suggest-joints";
 import { suggestXrayDiagnoses, xrayInputFromGoat } from "@/lib/dx-suggest-xray";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { editedPatch, flatten, takeExternal, decodeFlat, type Flat } from "@/lib/field-merge";
+import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, personAutosaveReady, pickPersonPatch } from "@/lib/person-autosave";
 import { onLocalChange } from "@/lib/local-sync";
-import { getPatientById, PATIENTS_STORAGE_KEY } from "@/lib/mock-data";
+import { getPatientById, PATIENTS_STORAGE_KEY, waitForLastPersonSave } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { folderForCase, groupPatientCases, splitFullName } from "@/lib/patient-folders";
 import { loadFolderCloud } from "@/lib/patient-folder-store";
@@ -4628,24 +4629,38 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const performPatientSave = async (
     overrides: Parameters<typeof buildPatientPatch>[0] = {},
-    opts: { silent: boolean } = { silent: false },
+    opts: { silent: boolean; personOnly?: boolean } = { silent: false },
   ): Promise<boolean> => {
-    // Billing: only the fields the user changed, so a stale tab can't undo a payment logged elsewhere.
-    const bNow = billingNow();
-    const bBase = billingBaseRef.current;
-    const bPatch: { billedAmount?: number; paidAmount?: number; paidDate?: string } = {};
-    if (!bBase || bNow.billedAmount !== bBase.billedAmount) bPatch.billedAmount = bNow.billedAmount;
-    if (!bBase || bNow.paidAmount !== bBase.paidAmount) bPatch.paidAmount = bNow.paidAmount;
-    if (!bBase || bNow.paidDate !== bBase.paidDate) bPatch.paidDate = bNow.paidDate;
-    if (Object.keys(bPatch).length) setPatientBillingCoreFields(patient.id, bPatch);
-    billingBaseRef.current = bNow;
+    // Person auto-save (DOB, Sex, Marital Status, Address...) writes only the
+    // person boxes; the rest of the case still waits for Save & Close.
+    if (!opts.personOnly) {
+      // Billing: only the fields the user changed, so a stale tab can't undo a payment logged elsewhere.
+      const bNow = billingNow();
+      const bBase = billingBaseRef.current;
+      const bPatch: { billedAmount?: number; paidAmount?: number; paidDate?: string } = {};
+      if (!bBase || bNow.billedAmount !== bBase.billedAmount) bPatch.billedAmount = bNow.billedAmount;
+      if (!bBase || bNow.paidAmount !== bBase.paidAmount) bPatch.paidAmount = bNow.paidAmount;
+      if (!bBase || bNow.paidDate !== bBase.paidDate) bPatch.paidDate = bNow.paidDate;
+      if (Object.keys(bPatch).length) setPatientBillingCoreFields(patient.id, bPatch);
+      billingBaseRef.current = bNow;
+    }
 
     // Patient record: only edited fields (plus lastUpdate) are written.
     const full = buildPatientPatch(overrides);
     const base = mergeBaseRef.current;
-    const patch = base ? editedPatch(full as Record<string, unknown>, base, { always: ["lastUpdate"] }) : full;
+    const edited = base ? editedPatch(full as Record<string, unknown>, base, { always: ["lastUpdate"] }) : full;
+    const patch = opts.personOnly ? pickPersonPatch(edited as Record<string, unknown> | null) : edited;
+    if (opts.personOnly && !patch) return true;
+    const savesPerson = Boolean(patch && PERSON_AUTOSAVE_KEYS.some((key) => key in (patch as Record<string, unknown>)));
     const savedPatient = patch ? updatePatientRecordById(patient.id, patch as UpdatePatientRecordPatch) : getPatientById(patient.id);
-    if (savedPatient) mergeBaseRef.current = flatten(full as Record<string, unknown>);
+    if (savedPatient) {
+      const fullFlat = flatten(full as Record<string, unknown>);
+      if (opts.personOnly && base) {
+        for (const key of PERSON_AUTOSAVE_KEYS) if (key in fullFlat) base[key] = fullFlat[key];
+      } else {
+        mergeBaseRef.current = fullFlat;
+      }
+    }
     if (!savedPatient) {
       setSaveStatus("error");
       setSaveMessage("Could not save patient record. Try again or refresh.");
@@ -4656,6 +4671,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     setSaveMessage(opts.silent ? "Auto-saving..." : "Saving — pushing to cloud...");
     try {
       await forceSyncNow();
+      // Folders on: person fields go to the patient folder, not the patients
+      // row. Wait for that write too, and never say "Saved" when it failed.
+      if (savesPerson && patientFoldersEnabled()) {
+        const personResult = await waitForLastPersonSave();
+        if (!personResult.cloudOk) throw new Error("patient info cloud save failed");
+      }
       setSaveStatus("saved");
       setSaveMessage(opts.silent ? "Auto-saved" : "Saved & synced to cloud");
       window.setTimeout(() => {
@@ -4675,6 +4696,54 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const autoSavePatientFile = (overrides: Parameters<typeof buildPatientPatch>[0] = {}) => {
     void performPatientSave(overrides, { silent: true });
   };
+
+  // Person auto-save (Mike, 12/17): DOB, Sex, Marital Status, Phone, Email,
+  // Name and Address save by themselves a moment after typing stops, and
+  // again when the page is left (case link, sidebar, refresh), so they are
+  // never lost because Save & Close (at the bottom) was not pressed.
+  const performSaveRef = useRef(performPatientSave);
+  performSaveRef.current = performPatientSave;
+  const personAutosaveTimerRef = useRef<number | null>(null);
+  const personAutosavePendingRef = useRef(false);
+  const personAutosaveFirstRunRef = useRef(true);
+  const flushPersonAutosave = () => {
+    if (personAutosaveTimerRef.current !== null) {
+      window.clearTimeout(personAutosaveTimerRef.current);
+      personAutosaveTimerRef.current = null;
+    }
+    if (!personAutosavePendingRef.current) return;
+    personAutosavePendingRef.current = false;
+    void performSaveRef.current({}, { silent: true, personOnly: true });
+  };
+  const flushPersonAutosaveRef = useRef(flushPersonAutosave);
+  flushPersonAutosaveRef.current = flushPersonAutosave;
+  useEffect(() => {
+    if (personAutosaveFirstRunRef.current) {
+      personAutosaveFirstRunRef.current = false;
+      return;
+    }
+    if (personAutosaveTimerRef.current !== null) window.clearTimeout(personAutosaveTimerRef.current);
+    personAutosaveTimerRef.current = null;
+    // Half-typed DOB: wait (saving now would clear the saved date).
+    if (!personAutosaveReady(patientDob)) {
+      personAutosavePendingRef.current = false;
+      return;
+    }
+    personAutosavePendingRef.current = true;
+    personAutosaveTimerRef.current = window.setTimeout(() => {
+      personAutosaveTimerRef.current = null;
+      flushPersonAutosaveRef.current();
+    }, PERSON_AUTOSAVE_DELAY_MS);
+  }, [lastName, firstName, patientDob, patientPhone, patientSex, maritalStatus, patientEmail, patientAddress]);
+  useEffect(() => {
+    const onLeave = () => flushPersonAutosaveRef.current();
+    window.addEventListener("pagehide", onLeave);
+    return () => {
+      window.removeEventListener("pagehide", onLeave);
+      // Leaving the case page inside the app (Case List, Patient Page, sidebar).
+      flushPersonAutosaveRef.current();
+    };
+  }, []);
 
   // Review is a follow-up flag, so it saves the moment it changes (the rest
   // of that row waits for Save & Close). Shared by the Review pill beside
