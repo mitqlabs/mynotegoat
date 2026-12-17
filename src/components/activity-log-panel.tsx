@@ -15,23 +15,24 @@ import { useOfficeSettings } from "@/hooks/use-office-settings";
 import {
   ACCESS_FILTERS,
   accessEventLabel,
-  isAccessEventAction,
   matchesAccessFilter,
   type AccessFilter,
 } from "@/lib/activity-access-events";
+import { activityPatientDisplay, buildActivityPatientNames } from "@/lib/activity-patient-names";
 
 /**
  * Dashboard Activity Log: who did what. Filter by category (e.g. Billing
- * only), time period, person and patient. Admins can clear the log, and old
- * entries are kept: the log can't be cleared or auto-deleted (HIPAA audit
- * trail). Views, downloads, prints and sign-ins are logged alongside changes.
+ * only), time period, person and patient. Entries are kept: the log can't be
+ * cleared or auto-deleted (HIPAA audit trail). Views, downloads, prints and
+ * sign-ins are logged alongside changes. Access entries store only the
+ * patient id; the name is looked up here for display.
  */
 
 const PERIOD_CHOICES = [
   { days: 1, label: "Today" },
-  { days: 7, label: "Last 7 days" },
-  { days: 30, label: "Last 30 days" },
-  { days: 120, label: "Last 120 days" },
+  { days: 7, label: "Last 7 Days" },
+  { days: 30, label: "Last 30 Days" },
+  { days: 120, label: "Last 120 Days" },
   { days: 0, label: "Everything" },
 ];
 const DAY_MS = 86_400_000;
@@ -88,15 +89,30 @@ export function ActivityLogPanel() {
   const people = useMemo(() => buildPersonOptions(entries ?? [], roster), [entries, roster]);
   const selectedPerson = useMemo(() => people.find((p) => p.key === person) ?? null, [people, person]);
 
+  const patientNames = useMemo(() => {
+    void entries; // rebuild when the log reloads (patients may have changed)
+    return typeof window === "undefined" ? new Map<string, string>() : buildActivityPatientNames();
+  }, [entries]);
+  const patientDisplay = useCallback(
+    (e: ActivityEntry) => activityPatientDisplay(e, patientNames),
+    [patientNames],
+  );
+
   const visible = useMemo(() => {
     return (entries ?? []).filter(
       (e) =>
         (isAdmin || e.actorRole === "manager" || e.actorRole === "staff") &&
         (!selectedPerson || entryMatchesPerson(e, selectedPerson)) &&
-        matchesSearchQuery(patientQuery, [e.patientName, e.summary, accessEventLabel(e.action) ?? ""]) &&
+        matchesSearchQuery(patientQuery, [
+          e.patientName,
+          patientDisplay(e),
+          e.patientId,
+          e.summary,
+          accessEventLabel(e.action) ?? "",
+        ]) &&
         matchesAccessFilter(e.action, accessFilter),
     );
-  }, [entries, selectedPerson, patientQuery, isAdmin, accessFilter]);
+  }, [entries, selectedPerson, patientQuery, isAdmin, accessFilter, patientDisplay]);
 
   const toggleCategory = (key: string) =>
     setCategories((current) => {
@@ -167,7 +183,7 @@ export function ActivityLogPanel() {
           </select>
         </label>
         <label className="grid min-w-[12rem] flex-1 gap-1 text-xs font-semibold text-[var(--text-muted)]">
-          Patient or action
+          Patient Or Action
           <input
             className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm font-normal text-[var(--text-primary)]"
             onChange={(e) => setPatientQuery(e.target.value)}
@@ -238,9 +254,13 @@ export function ActivityLogPanel() {
                     )}
                   </td>
                   <td className="px-3 py-2">
-                    {e.patientName || (isAccessEventAction(e.action) && e.patientId ? (
+                    {patientDisplay(e) && patientDisplay(e) !== e.patientId ? (
+                      patientDisplay(e)
+                    ) : e.patientId && !e.patientName ? (
                       <span className="font-mono text-xs text-[var(--text-muted)]" title="Patient ID">{e.patientId}</span>
-                    ) : null)}
+                    ) : (
+                      e.patientName
+                    )}
                   </td>
                 </tr>
               ))
