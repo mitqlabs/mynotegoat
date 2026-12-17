@@ -23,6 +23,14 @@ export interface CaseForUpdate {
   updatedAt: string;
 }
 
+export const NOTES_KEY = "casemate.case-note-entries.v1";
+
+export interface KvSnapshot {
+  value: unknown;
+  /** null = the office has no row for this key yet. */
+  updatedAt: string | null;
+}
+
 export interface McpReferralWriter {
   caseForUpdate(workspaceId: string, patientId: string): Promise<Lookup<CaseForUpdate | null>>;
   updateCaseReferrals(
@@ -31,6 +39,8 @@ export interface McpReferralWriter {
     expectedUpdatedAt: string,
     patch: { column: ReferralColumn; referrals: unknown[]; matrix: Record<string, unknown>; last_update: string },
   ): Promise<SaveResult>;
+  notesSnapshot(workspaceId: string): Promise<Lookup<KvSnapshot>>;
+  notesReplace(workspaceId: string, value: unknown, expectedUpdatedAt: string | null): Promise<SaveResult>;
 }
 
 function failed(e: unknown): SaveResult {
@@ -70,8 +80,46 @@ export function supabaseReferralWriter(db: SupabaseClient): McpReferralWriter {
         return failed(e);
       }
     },
+    notesSnapshot(workspaceId) {
+      return notesSnapshotImpl(db, workspaceId);
+    },
+    async notesReplace(workspaceId, value, expectedUpdatedAt) {
+      try {
+        if (expectedUpdatedAt === null) {
+          const { error } = await db.from("workspace_kv").insert({ workspace_id: workspaceId, key: NOTES_KEY, value });
+          if (error) return { ok: false, error: error.message, conflict: error.code === "23505" };
+          return { ok: true };
+        }
+        if (!expectedUpdatedAt) return { ok: false, error: "no updated_at to compare" };
+        const { data, error } = await db
+          .from("workspace_kv")
+          .update({ value })
+          .eq("workspace_id", workspaceId)
+          .eq("key", NOTES_KEY)
+          .eq("updated_at", expectedUpdatedAt)
+          .select("key");
+        if (error) return { ok: false, error: error.message };
+        if (!Array.isArray(data) || data.length !== 1) return { ok: false, error: "changed since it was read", conflict: true };
+        return { ok: true };
+      } catch (e) {
+        return failed(e);
+      }
+    },
   };
 }
+
+async function notesSnapshotImpl(db: SupabaseClient, workspaceId: string): Promise<Lookup<KvSnapshot>> {
+  try {
+    const { data, error } = await db.from("workspace_kv").select("value, updated_at").eq("workspace_id", workspaceId).eq("key", NOTES_KEY).limit(1).maybeSingle();
+    if (error) return { ok: false, error: error.message };
+    if (!data) return { ok: true, data: { value: null, updatedAt: null } };
+    const row = data as { value: unknown; updated_at: string | null };
+    return { ok: true, data: { value: row.value, updatedAt: row.updated_at ?? "" } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "read failed" };
+  }
+}
+
 
 /** Used when the backend has no referral writer (tests of other tools): every save refuses. */
 export const NO_REFERRAL_WRITER: McpReferralWriter = {
@@ -79,6 +127,12 @@ export const NO_REFERRAL_WRITER: McpReferralWriter = {
     return { ok: false, error: "saving is off" };
   },
   async updateCaseReferrals() {
+    return { ok: false, error: "saving is off" };
+  },
+  async notesSnapshot() {
+    return { ok: false, error: "saving is off" };
+  },
+  async notesReplace() {
     return { ok: false, error: "saving is off" };
   },
 };

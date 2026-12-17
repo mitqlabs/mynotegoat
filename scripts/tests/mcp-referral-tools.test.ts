@@ -16,11 +16,11 @@ import {
   addReferralTool,
   confirmAddReferralTool,
   confirmUpdateSentDateTool,
-  includeImagingFields,
   pickRegions,
   referralEmailsTool,
   updateSentDateTool,
 } from "../../src/lib/mcp/tools/referral-write-tools";
+import { includeImagingFields } from "../../src/lib/specialist-include-imaging";
 
 let pass = 0;
 const tests: Array<[string, () => unknown]> = [];
@@ -35,12 +35,18 @@ const SECRET = "test-secret-0123456789-abcdefghij";
 type Row = Record<string, unknown> & { id: string };
 const rows = new Map<string, { row: Row; v: number }>();
 let saves = 0;
+let notesRow: { value: unknown; v: number } | null = null;
+let autoNotes: unknown = null;
+let noteWrites = 0;
 let conflictOnce = false;
 
 function reset() {
   rows.clear();
   saves = 0;
   conflictOnce = false;
+  notesRow = null;
+  autoNotes = null;
+  noteWrites = 0;
   const mk = (id: string, full: string, extra: Record<string, unknown> = {}): Row => ({
     id, full_name: full, dob: "01/02/1990", sex: null, phone: "", email: null, address: null, attorney: "Lantern Law", case_status: "Active",
     date_of_loss: "10/01/2026", matrix: { initialExam: "2026-10-05" }, alerts: null, is_cash_patient: false, location_id: null, related_cases: null,
@@ -89,7 +95,23 @@ const writer: McpReferralWriter = {
     saves += 1;
     return { ok: true };
   },
+  async notesSnapshot() {
+    return { ok: true as const, data: notesRow ? { value: structuredClone(notesRow.value), updatedAt: "n" + notesRow.v } : { value: null, updatedAt: null } };
+  },
+  async notesReplace(_ws, value, expected) {
+    if (expected === null) {
+      if (notesRow) return { ok: false as const, error: "exists", conflict: true };
+      notesRow = { value: structuredClone(value), v: 1 };
+    } else {
+      if (!notesRow || "n" + notesRow.v !== expected) return { ok: false as const, error: "changed", conflict: true };
+      notesRow = { value: structuredClone(value), v: notesRow.v + 1 };
+    }
+    noteWrites += 1;
+    return { ok: true as const };
+  },
 };
+const notes = () => ((notesRow?.value ?? []) as Loose[]);
+const rulesOn = (...ids: string[]) => ({ events: Object.fromEntries(ids.map((id) => [id, { on: true }])) });
 
 function backend(): McpBackend {
   const users: Record<string, McpUser> = {
@@ -105,7 +127,7 @@ function backend(): McpBackend {
       return { ok: true as const, data: { approval_status: "approved", is_admin: false } };
     },
     async kv(_ws: string, keys: string[]) {
-      const all: Record<string, unknown> = { "casemate.role-settings.v1": { rolePages: { staff: { patients: "view" } } }, "casemate.mcp-connector.v1": kvSwitch, "casemate.contact-directory.v1": contacts, "casemate.office-settings.v1": { officeName: "Test" } };
+      const all: Record<string, unknown> = { "casemate.role-settings.v1": { rolePages: { staff: { patients: "view" } } }, "casemate.mcp-connector.v1": kvSwitch, "casemate.contact-directory.v1": contacts, "casemate.office-settings.v1": { officeName: "Test" }, ...(autoNotes ? { "casemate.auto-notes.v1": autoNotes } : {}) };
       const m = new Map<string, unknown>();
       for (const k of keys) if (k in all) m.set(k, all[k]);
       return { ok: true as const, data: m };
@@ -367,8 +389,71 @@ test("MRI sent date update writes matrix mriSent like the page's editor", async 
 
 test("referral writer only updates one referral column with an updated_at check", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/mcp/referral-writer.ts"), "utf8");
-  assert.doesNotMatch(src, /\.insert\(|\.upsert\(|\.delete\(|\.rpc\(/);
+  // Only the Notes log may be inserted (first Auto-Note in an office with no Notes yet), into workspace_kv, key NOTES_KEY.
+  assert.doesNotMatch(src, /\.upsert\(|\.delete\(|\.rpc\(/);
+  assert.equal((src.match(/\.insert\(/g) ?? []).length, 1);
+  assert.match(src, /from\("workspace_kv"\)\.insert\(\{ workspace_id: workspaceId, key: NOTES_KEY, value \}\)/);
+  assert.match(src, /\.update\(\{ value \}\)\n\s*\.eq\("workspace_id", workspaceId\)\n\s*\.eq\("key", NOTES_KEY\)/);
   assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
+});
+
+// ---- Auto-Notes (the office's automatic referral "sent" note) ------------------------
+
+test("Auto-Note: rules Off (default) writes no note, same as the page", async () => {
+  reset();
+  const c = await caller();
+  const p = await run(addReferralTool, c, { patient: "p1", type: "specialist", contact: "Dr. Oak", sent_date: "12/16/2026" });
+  assert.equal(p.data!.auto_note, null);
+  const r = await run(confirmAddReferralTool, c, { confirm_token: p.data!.confirm_token });
+  assert.equal(r.ok, true);
+  assert.equal(r.data!.auto_note_added, null);
+  assert.equal(noteWrites, 0);
+});
+
+test("Auto-Note: rule On, preview shows the page's sent note; confirm writes it once with the page's entry shape", async () => {
+  reset();
+  autoNotes = rulesOn("pmSent", "mriSent");
+  const c = await caller();
+  const p = await run(addReferralTool, c, { patient: "p1", type: "specialist", contact: "Dr. Oak", sent_date: "12/16/2026" });
+  assert.equal(p.data!.auto_note, "PM referral sent to Dr. Oak on 12/16/2026.");
+  assert.ok(p.data!.will_save.some((w: string) => w.includes("PM referral sent to Dr. Oak on 12/16/2026.")));
+  assert.equal(noteWrites, 0, "preview saves nothing");
+  const r = await run(confirmAddReferralTool, c, { confirm_token: p.data!.confirm_token });
+  assert.equal(r.ok, true);
+  assert.equal(r.data!.auto_note_added, "PM referral sent to Dr. Oak on 12/16/2026.");
+  assert.match(r.data!.summary, /Auto-Note added to Notes/);
+  assert.equal(notes().length, 1);
+  const n = notes()[0];
+  assert.equal(n.patientId, "p1");
+  assert.equal(n.author, "Auto-Note");
+  assert.equal(n.text, "PM referral sent to Dr. Oak on 12/16/2026.");
+  assert.equal(n.date, "2026-12-16");
+  assert.equal(n.autoKey, "pmSent|p1|" + list("p1", "specialist_referrals")[0].id + ":2026-12-16");
+  const again = await run(confirmAddReferralTool, c, { confirm_token: p.data!.confirm_token });
+  assert.equal(again.ok, true);
+  assert.equal(notes().length, 1, "repeat confirm does not duplicate the note");
+  assert.equal(list("p1", "specialist_referrals").length, 1);
+  // MRI uses the MRI rule and center name.
+  const m = await run(addReferralTool, c, { patient: "p1", type: "mri_ct", contact: "Maple MRI", sent_date: "12/16/2026", regions: ["Cervical"] });
+  assert.equal(m.data!.auto_note, "MRI sent to Maple MRI on 12/16/2026.");
+  const mr = await run(confirmAddReferralTool, c, { confirm_token: m.data!.confirm_token });
+  assert.equal(mr.data!.auto_note_added, "MRI sent to Maple MRI on 12/16/2026.");
+  assert.equal(notes().length, 2);
+});
+
+test("Auto-Note: sent date edit writes the sent note for the new date, like the page's editor", async () => {
+  reset();
+  autoNotes = rulesOn("pmSent");
+  notesRow = { value: [{ id: "keep", patientId: "p2", text: "Keep me", date: "2026-12-01", author: "Owner", authorUserId: "", createdAt: "x", updatedAt: "x" }], v: 3 };
+  const c = await caller();
+  const p = await run(updateSentDateTool, c, { patient: "p3", type: "specialist", referral_id: "sp-1", new_sent_date: "12/18/2026" });
+  assert.equal(p.data!.auto_note, "PM referral sent to Dr. Oak on 12/18/2026.");
+  const r = await run(confirmUpdateSentDateTool, c, { confirm_token: p.data!.confirm_token });
+  assert.equal(r.ok, true);
+  assert.equal(r.data!.auto_note_added, "PM referral sent to Dr. Oak on 12/18/2026.");
+  assert.equal(notes().length, 2);
+  assert.equal(notes()[0].text, "Keep me", "existing notes are kept");
+  assert.equal(notes()[1].autoKey, "pmSent|p3|sp-1:2026-12-18");
 });
 
 (async () => {

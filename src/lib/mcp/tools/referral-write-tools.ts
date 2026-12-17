@@ -28,6 +28,11 @@
 import { z } from "zod";
 import { migrateLegacyCategory } from "@/lib/contact-categories";
 import { normalizeReferralList } from "@/lib/imaging-dates";
+import { includeImagingFields, specialistIncludesImaging } from "@/lib/specialist-include-imaging";
+import { AUTO_NOTES_KEY, buildAutoNote, normalizeAutoNoteSettings, type AutoNoteEventId } from "@/lib/auto-notes";
+import { CASE_NOTE_ENTRIES_KEY, makeEntry, normalizeEntries } from "@/lib/case-note-entries";
+import { normalizeOfficeSettings } from "@/lib/office-settings";
+import { OFFICE_SETTINGS_KEY } from "@/lib/mcp/session";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
 import { loadKv, loadPatients } from "@/lib/mcp/data";
@@ -275,20 +280,7 @@ function regionsSummary(regions: unknown, lat: unknown): string {
 
 // ---- Include Imaging (specialist) ---------------------------------------------
 
-/**
- * Specialist "Include Imaging" is stored on the specialist referral with the
- * existing fields includeImagingFindings / imagingFindingsMode, the same
- * values the Include Imaging checkbox (#370) saves.
- */
-export function includeImagingFields(on: boolean): { includeImagingFindings: boolean; imagingFindingsMode: "both" | "none" } {
-  return { includeImagingFindings: on, imagingFindingsMode: on ? "both" : "none" };
-}
-function specialistIncludesImaging(e: Record<string, unknown>): boolean {
-  const m = e.imagingFindingsMode;
-  if (m === "both" || m === "mri" || m === "xray") return true;
-  if (m === "none") return false;
-  return e.includeImagingFindings === true;
-}
+// Specialist "Include Imaging" fields come from src/lib/specialist-include-imaging.ts (#370), the same helper the checkbox uses.
 
 // ---- Matrix (Case Flow dates), same as the patient page ---------------------------
 
@@ -317,6 +309,79 @@ function imagingMatrix(mode: ImagingMode, e: Record<string, unknown>): Record<st
   return mode === "xray"
     ? { xraySent: sent, xrayDone: done, xrayReceived: received, xrayReviewed: reviewed }
     : { mriSent: sent, mriScheduled: scheduled, mriDone: done, mriReceived: received, mriReviewed: reviewed };
+}
+
+// ---- Auto-Notes (the office's automatic "sent" note), same as the page ---------------
+
+/** Same author the page's fireAutoNote writes (auto-notes-store.ts). */
+const AUTO_NOTE_AUTHOR = "Auto-Note";
+
+/** Same event the page's fireReferralAutoNotes uses for a Sent Date: xraySent, mriSent, or pmSent for Specialist. */
+function sentEvent(type: ReferralType): AutoNoteEventId {
+  return type === "specialist" ? "pmSent" : type === "xray" ? "xraySent" : "mriSent";
+}
+
+interface AutoNotePlan {
+  text: string;
+  date: string;
+  autoKey: string;
+}
+
+/**
+ * The Auto-Note the page would write for this Sent Date, or null when the
+ * office has that rule Off (or the same note is already in Notes). Uses the
+ * page's own buildAutoNote, so the text is identical.
+ */
+async function planAutoNote(
+  caller: McpCaller,
+  person: PatientRowLite,
+  row: Record<string, unknown>,
+  type: ReferralType,
+  entry: Record<string, unknown>,
+  sentDate: string,
+  now: Date,
+  existing: { autoKey?: string }[],
+): Promise<AutoNotePlan | null> {
+  const kv = await loadKv(caller, [AUTO_NOTES_KEY, OFFICE_SETTINGS_KEY]);
+  if (!kv) return null;
+  const settings = normalizeAutoNoteSettings(kv.get(AUTO_NOTES_KEY));
+  const office = normalizeOfficeSettings(kv.get(OFFICE_SETTINGS_KEY));
+  const note = buildAutoNote(
+    settings,
+    {
+      event: sentEvent(type),
+      patient: { id: person.id, fullName: person.full_name, dob: person.dob, dateOfLoss: str(row.date_of_loss) || person.date_of_loss, attorney: str(row.attorney) || person.attorney },
+      date: sentDate,
+      details: entryName(type, entry),
+      ref: str(entry.id),
+      officeName: office.officeName,
+      today: isoDateInZone(now, caller.timezone),
+    },
+    existing,
+  );
+  return note ? { text: note.text, date: note.date, autoKey: note.autoKey } : null;
+}
+
+async function notesExisting(caller: McpCaller): Promise<{ autoKey?: string }[]> {
+  const snap = await caller.referrals.notesSnapshot(caller.workspaceId);
+  return snap.ok ? normalizeEntries(snap.data.value) : [];
+}
+
+/** Append the planned Auto-Note to the Notes log, the same entry fireAutoNote saves. */
+async function writeAutoNote(caller: McpCaller, person: PatientRowLite, plan: AutoNotePlan, now: Date): Promise<boolean> {
+  const ws = caller.workspaceId;
+  for (let i = 0; i < SAVE_TRIES; i += 1) {
+    const snap = await caller.referrals.notesSnapshot(ws);
+    if (!snap.ok) return false;
+    const rawList = asList(snap.data.value);
+    if (normalizeEntries(rawList).some((e) => e.autoKey === plan.autoKey)) return true;
+    const made = makeEntry({ patientId: person.id, text: plan.text, author: AUTO_NOTE_AUTHOR, authorUserId: caller.userId, now });
+    if (!made) return false;
+    const res = await caller.referrals.notesReplace(ws, [...rawList, { ...made, date: plan.date, autoKey: plan.autoKey }], snap.data.updatedAt);
+    if (res.ok) return true;
+    if (!res.conflict) return false;
+  }
+  return false;
 }
 
 // ---- Lookup (read-only) -----------------------------------------------------------
@@ -543,6 +608,7 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
   const status = person.case_status || "Active";
   if (caller.closedStatuses.some((s) => s.toLowerCase() === status.toLowerCase())) warnings.push("This case's status is " + status + ", which counts as closed.");
 
+  const notePlan = await planAutoNote(caller, person, caseRes.data.row, type, entry, str(entry.sentDate), now, await notesExisting(caller));
   const claims: AddClaims = { pid: person.id, type, entry, dupOk: a.allow_duplicate === true };
   const token = mintConfirmToken(caller.confirmSecret, { k: "add_referral", u: caller.userId, w: caller.workspaceId, p: claims }, now.getTime());
   return {
@@ -558,7 +624,11 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
         ...(type === "specialist" ? { include_imaging: specialistIncludesImaging(entry) } : { body_parts: regionsSummary(entry.regions, entry.lateralityByRegion) }),
         attorney: { name: att.name, email: att.email },
       },
-      will_save: ["One new " + TYPE_LABEL[type] + " referral on " + displayName(person.full_name) + "'s case, exactly as the patient page's Add button makes it: " + describeEntry(type, entry) + "."],
+      will_save: [
+        "One new " + TYPE_LABEL[type] + " referral on " + displayName(person.full_name) + "'s case, exactly as the patient page's Add button makes it: " + describeEntry(type, entry) + ".",
+        ...(notePlan ? ['An Auto-Note in the case\'s Notes, the same one Add writes on the page: "' + notePlan.text + '"'] : []),
+      ],
+      auto_note: notePlan ? notePlan.text : null,
       nothing_saved_yet: true,
       nothing_sent: NOTHING_SENT,
       warnings,
@@ -621,18 +691,29 @@ async function confirmAdd(caller: McpCaller, a: z.infer<typeof addConfirmInput>,
     return { ok: true, list: next, matrix: { ...asObj(row.matrix), ...dates } };
   });
   if (!saved.ok) return { ok: false, reason: saved.conflict ? "conflict" : "error", refusal: saved.refusal };
+  // The office's Sent Auto-Note, the same note the page's Add writes (only when that rule is On).
+  const caseNow = await caller.referrals.caseForUpdate(caller.workspaceId, pid);
+  const notePlan = await planAutoNote(caller, person, caseNow.ok && caseNow.data ? caseNow.data.row : {}, type, entry, str(entry.sentDate), now, await notesExisting(caller));
+  let autoNoteAdded: string | null = null;
+  let noteWarning: string | null = null;
+  if (notePlan) {
+    if (await writeAutoNote(caller, person, notePlan, now)) autoNoteAdded = notePlan.text;
+    else noteWarning = "The referral was saved, but its Auto-Note couldn't be added to Notes. Tell the person to check the case's Notes.";
+  }
   return {
     ok: true,
     recordId: str(entry.id),
     repeat: saved.repeat,
     about: { id: person.id, name: person.full_name },
     data: saved.repeat
-      ? { saved: true, already_saved: true, message: "This referral was already saved from this preview. Nothing new was added.", nothing_sent: NOTHING_SENT }
+      ? { saved: true, already_saved: true, message: "This referral was already saved from this preview. Nothing new was added.", auto_note_added: autoNoteAdded, nothing_sent: NOTHING_SENT }
       : {
           saved: true,
-          summary: "Added " + TYPE_LABEL[type] + " referral for " + displayName(person.full_name) + ": " + describeEntry(type, entry) + ".",
+          summary: "Added " + TYPE_LABEL[type] + " referral for " + displayName(person.full_name) + ": " + describeEntry(type, entry) + "." + (autoNoteAdded ? ' Auto-Note added to Notes: "' + autoNoteAdded + '"' : ""),
           referral_id: str(entry.id),
           referral_type: type,
+          auto_note_added: autoNoteAdded,
+          ...(noteWarning ? { warnings: [noteWarning] } : {}),
           nothing_sent: NOTHING_SENT,
           next_step: "Use Generate PDF on the patient page for the referral PDF, as usual.",
         },
@@ -728,6 +809,7 @@ async function prepareUpdate(caller: McpCaller, a: z.infer<typeof updateInput>, 
   if (from === to) {
     return { ok: true, data: { no_change: true, message: "That referral's Sent Date is already " + to + ". Nothing to change.", referral: referralSummary(a.type, entry), nothing_saved: true } };
   }
+  const notePlan = await planAutoNote(caller, person, caseRes.data.row, a.type, entry, to, now, await notesExisting(caller));
   const claims: UpdateClaims = { pid: person.id, type: a.type, rid: str(entry.id), from, to };
   const token = mintConfirmToken(caller.confirmSecret, { k: "referral_sent_date", u: caller.userId, w: caller.workspaceId, p: claims }, now.getTime());
   return {
@@ -741,7 +823,11 @@ async function prepareUpdate(caller: McpCaller, a: z.infer<typeof updateInput>, 
         sent_date_now: from,
         sent_date_new: to,
       },
-      will_save: ["Change the Sent Date on " + displayName(person.full_name) + "'s " + TYPE_LABEL[a.type] + " referral (" + entryName(a.type, entry) + ") from " + (from || "(blank)") + " to " + to + ". Nothing else on the referral changes."],
+      will_save: [
+        "Change the Sent Date on " + displayName(person.full_name) + "'s " + TYPE_LABEL[a.type] + " referral (" + entryName(a.type, entry) + ") from " + (from || "(blank)") + " to " + to + ". Nothing else on the referral changes.",
+        ...(notePlan ? ['An Auto-Note in the case\'s Notes, the same one editing the Sent Date writes on the page: "' + notePlan.text + '"'] : []),
+      ],
+      auto_note: notePlan ? notePlan.text : null,
       nothing_saved_yet: true,
       confirm_token: token,
       expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60000),
@@ -776,6 +862,13 @@ async function confirmUpdate(caller: McpCaller, a: z.infer<typeof updateConfirmI
     return { ok: true, list: next, matrix: { ...asObj(row.matrix), ...dates } };
   });
   if (!saved.ok) return { ok: false, reason: saved.conflict ? "conflict" : "error", refusal: saved.refusal };
+  // Editing a Sent Date on the page fires the Sent Auto-Note for the new date (when that rule is On).
+  const caseNow = await caller.referrals.caseForUpdate(caller.workspaceId, pid);
+  const rowNow = caseNow.ok && caseNow.data ? caseNow.data.row : {};
+  const entryNow = asList(rowNow[COLUMN[type]]).map(asObj).find((e) => str(e.id) === rid) ?? { id: rid };
+  const notePlan = await planAutoNote(caller, person, rowNow, type, entryNow, to, now, await notesExisting(caller));
+  let autoNoteAdded: string | null = null;
+  if (notePlan && (await writeAutoNote(caller, person, notePlan, now))) autoNoteAdded = notePlan.text;
   return {
     ok: true,
     recordId: rid,
@@ -790,6 +883,7 @@ async function confirmUpdate(caller: McpCaller, a: z.infer<typeof updateConfirmI
       referral_id: rid,
       referral_type: type,
       sent_date: to,
+      auto_note_added: autoNoteAdded,
     },
   };
 }

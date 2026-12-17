@@ -1288,8 +1288,12 @@ test("no write calls and no service-role key in connector code", () => {
       assert.deepEqual(inserts, [".update("], `unexpected call in ${f}`);
       assert.match(src, /createHmac\("sha256", secret\)\.update\(/);
     } else if (f.endsWith(join("lib", "mcp", "referral-writer.ts"))) {
-      // Referral saves: ONE guarded update of a case's referral list (compare-and-swap on updated_at). No insert, upsert, delete or rpc.
-      assert.deepEqual(inserts, [".update("], `only the referral-list update is allowed in ${f}`);
+      // Referral saves: ONE guarded update of a case's referral list (compare-and-swap on updated_at),
+      // plus the office's Auto-Note appended to the Notes log (workspace_kv, NOTES_KEY only): one guarded update, or one insert when the office has no Notes yet.
+      assert.deepEqual(inserts, [".update(", ".insert(", ".update("], `only the referral-list update and the Notes log writes are allowed in ${f}`);
+      assert.equal((src.match(/from\("workspace_kv"\)/g) ?? []).length, 3);
+      assert.equal((src.match(/\.eq\("key", NOTES_KEY\)/g) ?? []).length, 2);
+      assert.match(src, /\.insert\(\{ workspace_id: workspaceId, key: NOTES_KEY, value \}\)/);
       assert.match(src, /\.update\(\{ \[patch\.column\]: patch\.referrals, matrix: patch\.matrix, last_update: patch\.last_update \}\)/);
       assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
     } else {
