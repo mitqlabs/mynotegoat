@@ -18,8 +18,8 @@
  *                           goat_update_referral_sent_date /
  *                           goat_confirm_update_referral_sent_date).
  *                           Default OFF. Even when on, an office saves nothing
- *                           until its owner turns on "G.O.A.T.+ Can Save
- *                           Changes" (allowWrites, off by default), and only
+ *                           until its owner turns on "G.O.A.T.+ Write" (allowWrites,
+ *                           off by default), and only
  *                           roles that can edit cases may use it.
  *
  * A real office also needs its own owner switch (casemate.mcp-connector.v1),
@@ -104,7 +104,7 @@ export interface OfficeConnectorSwitch {
   timezone: string;
   /** Owner's SOAP text switch. Off by default; not used by any Phase 1A tool. */
   soapText: boolean;
-  /** Owner's "G.O.A.T.+ Can Save Changes" switch. Off by default; needed for any G.O.A.T.+ save that changes a case (referrals). */
+  /** Owner's "G.O.A.T.+ Write" switch. Off by default; needed for any G.O.A.T.+ save that changes a case (referrals). */
   allowWrites: boolean;
 }
 

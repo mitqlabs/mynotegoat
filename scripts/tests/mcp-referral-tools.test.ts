@@ -185,7 +185,7 @@ test("gates: flag off, office switch off, demo-only, and view-only role all refu
   kvSwitch = { enabled: true, timezone: "America/Los_Angeles" };
   r = await run(addReferralTool, await caller(), { patient: "p1", type: "specialist", contact: "Dr. Oak", sent_date: "12/16/2026" });
   assert.equal(r.ok, false);
-  assert.match(r.refusal!, /Can Save Changes/);
+  assert.match(r.refusal!, /G\.O\.A\.T\.\+ Write/);
   kvSwitch = { enabled: true, timezone: "America/Los_Angeles", allowWrites: true };
   const refusedSession = await resolveSession("tok-owner", backend(), { demoOnly: true, confirmSecret: SECRET, referralWrites: true });
   assert.equal(refusedSession.ok, false, "demo-only: a real office can't even connect");

@@ -17,8 +17,8 @@
  * existing Generate PDF on the patient page.
  *
  * The write tools are off unless MCP_CONNECTOR_REFERRAL_WRITES_ENABLED and
- * MCP_CONFIRM_SECRET are set, the office owner turned on "G.O.A.T.+ Can Save
- * Changes", the person's role can edit the Patient List, and (while
+ * MCP_CONFIRM_SECRET are set, the office owner turned on "G.O.A.T.+ Write",
+ * the person's role can edit the Patient List, and (while
  * MCP_CONNECTOR_DEMO_ONLY is on) the office is the Demo Office. Same gates as
  * the draft MRI referral save (#359).
  *
@@ -77,7 +77,7 @@ export function referralWriteGate(caller: McpCaller): Gate {
   if (!caller.officeWrites) {
     return {
       reason: "off",
-      message: "The office owner hasn't turned on G.O.A.T.+ Can Save Changes (Settings → G.O.A.T. → G.O.A.T.+), so nothing was saved.",
+      message: "The office owner hasn't turned on G.O.A.T.+ Write (Settings → G.O.A.T. → G.O.A.T.+), so nothing was saved.",
     };
   }
   if (caller.access.access("patients") !== "edit") {

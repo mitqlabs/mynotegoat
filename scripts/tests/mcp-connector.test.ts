@@ -754,7 +754,7 @@ test("settings screen: Title Case labels, Disconnect per app, owner-only control
   const apps = { state: "ready" as const, apps: connectedAppsFrom([{ client: { id: "c1", name: "Claude" }, granted_at: "2026-12-08T18:00:00Z" }, { client: { id: "c2", name: "Demo AI App" }, granted_at: "2026-12-01T18:00:00Z" }]) };
   const props = { address: "https://demo.example/api/mcp", apps, copied: false, office: { enabled: true, timezone: "America/Los_Angeles", soapText: false, allowWrites: false }, onCopy: () => {}, onDisconnect: () => {}, onSave: () => {}, saveError: "", saving: false };
   const html = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: true }));
-  for (const label of ["G.O.A.T.+", "G.O.A.T.+ For This Office", "Office Time Zone", "G.O.A.T.+ Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
+  for (const label of ["G.O.A.T.+", "G.O.A.T.+ Read", "Office Time Zone", "G.O.A.T.+ Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
   assert.equal(html.match(/>Disconnect</g)?.length, 2);
   // The shared ToggleSwitch knob is white by design; no box or row may be light.
   assert.doesNotMatch(html.replace(/rounded-full bg-white shadow/g, ""), /GOAT(?!\.)|bg-white|bg-amber|bg-yellow|cream|#fff/);

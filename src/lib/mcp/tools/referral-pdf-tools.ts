@@ -22,7 +22,7 @@
  * title, with the case-number rule the Patient Files upload applies.
  *
  * Same gates as the other G.O.A.T.+ referral saves: the server flag, the
- * confirm secret, the owner's "G.O.A.T.+ Can Save Changes", the person's role
+ * confirm secret, the owner's "G.O.A.T.+ Write", the person's role
  * (edit Patient List and My Files), and Demo-only while that's on.
  */
 import { hash } from "node:crypto";
