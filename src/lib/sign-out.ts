@@ -5,7 +5,8 @@ import { wipeLocalWorkspaceForSignOut } from "@/lib/cloud-state";
 
 /**
  * The ONE sign-out path (the sidebar Sign Out button and the idle auto
- * sign-out both use it): end the Supabase session, wipe every browser copy
+ * sign-out both use it): end the Supabase session in THIS browser only
+ * (scope "local"), so G.O.A.T.+ and other devices stay signed in, wipe every browser copy
  * of the office data (including the G.O.A.T. chat history), then go to Sign In.
  */
 export async function signOutAndClearBrowser(
@@ -24,7 +25,7 @@ export async function signOutAndClearBrowser(
   } catch {
     // Logging must never block signing out.
   }
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: "local" });
   // Wipe every casemate.* key so the next user to use this browser
   // starts with a truly empty slate. Defense-in-depth: the portal
   // bootstrap also re-checks on mount.
