@@ -6,6 +6,7 @@ import { FormEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { IDLE_NOTICE_KEY } from "@/lib/idle-logout";
 import { isConsentPath } from "@/lib/mcp/consent-path";
 import { resolveAuthAccessState } from "@/lib/auth-access";
+import { markSignInPending } from "@/lib/activity-log";
 import { DemoPasscodeDialog } from "@/components/demo-passcode-box";
 import { AuthPageButton } from "@/components/auth/auth-page-button";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
@@ -55,6 +56,8 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
       email: email.trim(),
       password,
     });
+
+    if (!signInError) markSignInPending();
 
     if (signInError) {
       setLoading(false);

@@ -5,6 +5,7 @@ import { displayFileName, downloadFileName, withRealFileExtension } from "@/lib/
 import { matchesSearchQuery } from "@/lib/search-match";
 import { caseNamePrefixFor } from "@/lib/file-storage";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
+import { logPatientFileAccess } from "@/lib/activity-log";
 import { useCallback, useEffect, useRef, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { useFileManager } from "@/hooks/use-file-manager";
@@ -28,6 +29,9 @@ import { loadCaseStatuses } from "@/lib/case-statuses";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { patients as patientRecords } from "@/lib/mock-data";
 import { ScrollLock } from "@/components/scroll-lock";
+import { PatientFileCopyToDialog } from "@/components/patient-file-copy-to";
+import { patientIdForFolder } from "@/lib/file-naming";
+import type { FileRecord as CopyFileRecord } from "@/lib/file-manager";
 import { appConfirm } from "@/components/app-dialog";
 
 // ---------------------------------------------------------------------------
@@ -126,6 +130,11 @@ export default function MyFilesPage() {
     deletedFiles,
     deletedFolders,
   } = useFileManager(patients, caseStatuses);
+
+  // Copy To (patient/case files only): copy into another case of the same patient.
+  const [copyToFile, setCopyToFile] = useState<CopyFileRecord | null>(null);
+  const canCopyToCase = (file: { folderId: string }) =>
+    Boolean(patientIdForFolder(state.folders, file.folderId));
 
   // "Move to..." picker state. When a file/folder's Move button is
   // clicked we capture which item is being moved (and its kind so
@@ -318,6 +327,7 @@ export default function MyFilesPage() {
   };
 
   const handleDownload = (file: FileRecord) => {
+    logPatientFileAccess("file.downloaded", file);
     downloadFile(file.storagePath, file.name);
   };
 
@@ -409,6 +419,7 @@ export default function MyFilesPage() {
       const body = encodeURIComponent(renderEmailTemplate(settings.bodyTemplate, ctx));
 
       // Wait for the download to actually complete before opening mailto
+      logPatientFileAccess("file.downloaded", file);
       await downloadFile(file.storagePath, file.name);
 
       // Show toast pointing to downloads
@@ -446,6 +457,7 @@ export default function MyFilesPage() {
       }
 
       // Fetch the file as a blob so we can share it natively
+      logPatientFileAccess("file.downloaded", file);
       const response = await fetch(url);
       const blob = await response.blob();
       const shareFile = new File([blob], downloadFileName(file.name, file.storagePath), { type: file.mimeType });
@@ -475,6 +487,7 @@ export default function MyFilesPage() {
   };
 
   const handlePreview = async (file: FileRecord) => {
+    logPatientFileAccess("file.viewed", file);
     setPreviewFile(file);
     setPreviewLoading(true);
     setPreviewUrl("");
@@ -1159,6 +1172,18 @@ export default function MyFilesPage() {
                           >
                             <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7a2 2 0 012-2h3l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" /><path strokeLinecap="round" strokeLinejoin="round" d="M9 13h6M12 10l3 3-3 3" /></svg>
                           </button>
+                          {/* Copy To — patient/case files only */}
+                          {canCopyToCase(file) && (
+                            <button
+                              className="rounded-lg px-2 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 transition-colors"
+                              data-testid={`my-files-copy-to-${file.id}`}
+                              onClick={() => setCopyToFile(file)}
+                              title="Copy To Another Case"
+                              type="button"
+                            >
+                              Copy To
+                            </button>
+                          )}
                           {/* Download — arrow-down-tray */}
                           <button
                             className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 transition-colors"
@@ -1495,6 +1520,10 @@ export default function MyFilesPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {copyToFile && (
+        <PatientFileCopyToDialog file={copyToFile} onClose={() => setCopyToFile(null)} />
       )}
 
       {/* Move-to picker modal. Shown when the user clicks a Move

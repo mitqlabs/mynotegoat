@@ -1,5 +1,7 @@
 "use client";
 
+import { logSignOut } from "@/lib/activity-log";
+
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { resolveAuthAccessState } from "@/lib/auth-access";
@@ -52,6 +54,7 @@ export default function PendingApprovalPage() {
   const signOut = async () => {
     const supabase = getSupabaseBrowserClient();
     if (supabase) {
+      await logSignOut();
       await supabase.auth.signOut();
     }
     router.replace("/auth/login");

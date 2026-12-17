@@ -83,6 +83,8 @@ type NarrativeSpecialistEntry = {
   reportReceivedDate: string;
   reportReviewedDate?: string;
   recommendations?: string;
+  /** Findings added with "+ Findings" on the specialist referral card. */
+  findings?: string;
 };
 
 export interface NarrativeReportBuildInput {
@@ -392,6 +394,15 @@ export function formatSpecialistSummary(entries: NarrativeSpecialistEntry[]) {
         for (const item of group.items) {
           parts.push(block(isAlternatives ? REC_ALT_INDENT : REC_INDENT, escapeRecHtml(item)));
         }
+      }
+      const findings = normalizeMultilineText(entry.findings);
+      if (findings) {
+        const findingParts: string[] = groups.length === 0 ? [header] : [...parts];
+        findingParts.push(block(REC_INDENT, "Findings:"));
+        for (const line of findings.split("\n")) {
+          if (line.trim()) findingParts.push(block(REC_INDENT, escapeRecHtml(line)));
+        }
+        return findingParts.join("");
       }
       return parts.join("");
     })

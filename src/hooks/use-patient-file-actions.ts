@@ -12,6 +12,7 @@ import {
   type FileRecord,
 } from "@/lib/file-manager";
 import { joinCaseNumberPrefix, patientIdForFolder, splitCaseNumberPrefix } from "@/lib/file-naming";
+import { logPatientFileAccess } from "@/lib/activity-log";
 import { caseNamePrefixFor, deleteFileFromStorage, downloadFile, getSignedUrl } from "@/lib/file-storage";
 import { displayFileName, downloadFileName, withRealFileExtension } from "@/lib/file-display-name";
 import { caseNumberOf } from "@/lib/follow-up-queue";
@@ -77,6 +78,7 @@ export function usePatientFileActions(options?: {
   );
 
   const handlePatientFilePreview = useCallback(async (file: FileRecord) => {
+    logPatientFileAccess("file.viewed", file);
     const { url, error } = await getSignedUrl(file.storagePath);
     if (!error && url) window.open(url, "_blank");
   }, []);
@@ -141,6 +143,7 @@ export function usePatientFileActions(options?: {
         const subject = encodeURIComponent(renderEmailTemplate(settings.subjectTemplate, ctx));
         const body = encodeURIComponent(renderEmailTemplate(settings.bodyTemplate, ctx));
 
+        logPatientFileAccess("file.downloaded", file);
         await downloadFile(file.storagePath, file.name);
 
         setEmailToast(`"${displayFileName(file.name)}" downloaded — check your Downloads folder to attach it.`);
@@ -157,6 +160,8 @@ export function usePatientFileActions(options?: {
     [fallbackPatient],
   );
 
+  const [copyToFile, setCopyToFile] = useState<FileRecord | null>(null);
+
   const canShare = typeof navigator !== "undefined" && !!navigator.share;
   const [sharingFileId, setSharingFileId] = useState<string | null>(null);
 
@@ -165,6 +170,7 @@ export function usePatientFileActions(options?: {
     try {
       const { url, error } = await getSignedUrl(file.storagePath);
       if (error || !url) return;
+      logPatientFileAccess("file.downloaded", file);
       const response = await fetch(url);
       const blob = await response.blob();
       const shareFile = new File([blob], downloadFileName(file.name, file.storagePath), { type: file.mimeType });
@@ -197,6 +203,12 @@ export function usePatientFileActions(options?: {
     handleSharePatientFile,
     handlePatientFileDelete,
     handlePatientFilePreview,
-    downloadPatientFile: (file: FileRecord) => void downloadFile(file.storagePath, file.name),
+    copyToFile,
+    startCopyToFile: (file: FileRecord) => setCopyToFile(file),
+    closeCopyToFile: () => setCopyToFile(null),
+    downloadPatientFile: (file: FileRecord) => {
+      logPatientFileAccess("file.downloaded", file);
+      void downloadFile(file.storagePath, file.name);
+    },
   };
 }

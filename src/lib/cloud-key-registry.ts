@@ -35,6 +35,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.contact-directory.v1": "workspace",
   "casemate.contact-categories.v1": "workspace",
   "casemate.contact-subcategories.v1": "workspace",
+  // Settings → Templates → Contacts: the office's own top-level categories (key + label).
+  "casemate.contact-top-categories.v1": "workspace",
   "casemate.schedule-appointment-types.v1": "workspace",
   "casemate.schedule-rooms.v1": "workspace",
   "casemate.room-timer-presets.v1": "workspace",
@@ -177,6 +179,10 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "notegoat-boot-": "system", // BroadcastChannel name: boot progress relay between tabs
   "notegoat-boot-notes-": "system", // Web Lock name: one tab downloads notes at a time
   "casemate.active-workspace-id.v1": "system",
+  // Activity Log view dedupe (last view times per user/patient, this browser only; the entries live in audit_log).
+  "notegoat.activity-access-dedupe.v1": "system",
+  // "Signed In" waiting to be written once the office workspace is loaded (sessionStorage).
+  "notegoat.activity-pending-sign-in.v1": "system",
   "casemate.location-view-main-applied.v1": "system", // per-device marker: which Main location was last applied at login
   "casemate.local-cache-workspace.v1": "system", // which workspace the local cache belongs to
   "casemate.__safety-backup__.v1": "system",

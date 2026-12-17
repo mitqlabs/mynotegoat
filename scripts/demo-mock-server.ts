@@ -195,7 +195,16 @@ const server = createServer(async (req, res) => {
   if (method === "POST" || method === "PUT") {
     const conflict = url.searchParams.get("on_conflict") || "";
     if (conflict) upsertRows(table, incoming, conflict);
-    else tables.set(table, [...(tables.get(table) ?? []), ...incoming]);
+    else
+      tables.set(table, [
+        ...(tables.get(table) ?? []),
+        // Local demo only: give audit rows an id and time like Postgres defaults do.
+        ...incoming.map((row) =>
+          table === "audit_log"
+            ? { id: crypto.randomUUID(), created_at: new Date().toISOString(), ...row }
+            : row,
+        ),
+      ]);
     const prefer = String(req.headers.prefer ?? "");
     return send(res, 201, prefer.includes("return=representation") ? incoming : null);
   }

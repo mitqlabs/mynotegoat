@@ -27,7 +27,7 @@ import {
   type ImportPlan,
 } from "@/lib/chirotouch-import";
 import { QuestionnaireInsertBanner } from "@/components/questionnaire-insert-banner";
-import { logActivity } from "@/lib/activity-log";
+import { logActivity, logNotePrinted } from "@/lib/activity-log";
 import { refreshFormRequests } from "@/hooks/use-form-requests";
 import { answersToMacroFills, answersToPatientInfo, customAnswersHtml, findMacroByName, findSectionMacro, patientInfoPatch, PATIENT_INFO_FIELDS } from "@/lib/patient-forms";
 import { manageFormRequest, type FormRequestRow } from "@/lib/patient-forms-client";
@@ -56,6 +56,16 @@ import {
   removeEmptyPromptSpan,
 } from "@/lib/plan-region-lines";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
+import { RecallFromLastCaseButton, RecallFromLastCasePanel } from "@/components/recall-from-last-case";
+import {
+  applyRecallToObjective,
+  caseShortLabel,
+  latestRecallItems,
+  mostRecentOtherCase,
+  type RecallItem,
+  type RecallNoteInput,
+  type RecallSource,
+} from "@/lib/recall-from-last-case";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
@@ -765,6 +775,11 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     [hookEncountersByNewest, cloudPatientNotes, cloudPatientId],
   );
   const [message, setMessage] = useState("");
+  // "Recall From Last Case" (Objective): the most recent OTHER case of this patient.
+  const [recallOpen, setRecallOpen] = useState(false);
+  const [recallLoading, setRecallLoading] = useState(false);
+  const [recallSource, setRecallSource] = useState<RecallSource | null>(null);
+  const [recallSourceNotes, setRecallSourceNotes] = useState<RecallNoteInput[]>([]);
   const [printSelectionByPatient, setPrintSelectionByPatient] = useState<Record<string, string[]>>({});
   const [openChargesPanel, setOpenChargesPanel] = useState(false);
   const [chargeSearch, setChargeSearch] = useState("");
@@ -1100,6 +1115,72 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     () => encountersByNewest.find((entry) => entry.id === resolvedEncounterId) ?? null,
     [encountersByNewest, resolvedEncounterId],
   );
+
+  const recallLastCase = useMemo(() => {
+    const patientId = selectedEncounter?.patientId;
+    if (!patientId) return null;
+    return mostRecentOtherCase(patientId, patients);
+    // patients is the shared in-memory list; re-check when the open note changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedEncounter?.patientId, patients.length]);
+  const showRecallFromLastCase =
+    activeSection === "objective" && Boolean(selectedEncounter) && !selectedEncounter?.signed && Boolean(recallLastCase);
+
+  const openRecallFromLastCase = async () => {
+    if (!selectedEncounter || !recallLastCase) return;
+    setRecallOpen(true);
+    setRecallLoading(true);
+    setRecallSource(null);
+    try {
+      let notes: RecallNoteInput[] = hookEncountersByNewest.filter((note) => note.patientId === recallLastCase.id);
+      try {
+        const { fetchEncounterNotesForPatient } = await import("@/lib/encounter-notes-cloud");
+        const cloud = await fetchEncounterNotesForPatient(recallLastCase.id);
+        if (cloud) notes = mergeNotesByNewest(notes, cloud) as RecallNoteInput[];
+      } catch {
+        // Read the in-memory notes instead.
+      }
+      setRecallSourceNotes(notes);
+      setRecallSource({
+        caseId: recallLastCase.id,
+        caseLabel: caseShortLabel(recallLastCase),
+        items: latestRecallItems(notes, recallLastCase.id),
+      });
+    } finally {
+      setRecallLoading(false);
+    }
+  };
+
+  const applyRecallFromLastCase = (items: RecallItem[]) => {
+    if (!selectedEncounter || selectedEncounter.signed || items.length === 0) {
+      setRecallOpen(false);
+      return;
+    }
+    const result = applyRecallToObjective(
+      selectedEncounter as RecallNoteInput,
+      recallSourceNotes,
+      items,
+      buildMacroContext(selectedEncounter.patientId, selectedEncounter.encounterDate),
+      createEncounterMacroRunId,
+    );
+    setSoapSection(selectedEncounter.id, "objective", result.objective);
+    result.updatedRuns.forEach((run) =>
+      updateMacroRun(selectedEncounter.id, run.id, { answers: run.answers, generatedText: run.generatedText }),
+    );
+    result.newRuns.forEach((run) =>
+      addMacroRun(selectedEncounter.id, {
+        id: run.id,
+        section: "objective",
+        macroId: run.macroId,
+        macroName: run.macroName,
+        body: run.body,
+        answers: run.answers,
+        generatedText: run.generatedText ?? "",
+      }),
+    );
+    setRecallOpen(false);
+    setMessage(`Recalled ${result.applied.length} item${result.applied.length === 1 ? "" : "s"} from the last case into Objective.`);
+  };
 
   const selectedPatient = useMemo(
     () =>
@@ -3339,6 +3420,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         })),
     });
     const opened = printHtmlWithIframeFallback(printableHtml);
+    if (opened) logNotePrinted(filteredEncounterPatientId);
     if (!opened) {
       setMessage("Could not open print view. Check popup/browser settings and try again.");
       return;
@@ -4504,9 +4586,12 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                     bottomStorageKey="casemate.soap-split-bottom-height.v1"
                     top={
                       <div className="grid gap-1">
-                        <span className="text-sm font-semibold text-[var(--text-muted)]">
-                          {sectionLabels[activeSection]} Note
-                        </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-[var(--text-muted)]">
+                            {sectionLabels[activeSection]} Note
+                          </span>
+                          {showRecallFromLastCase && <RecallFromLastCaseButton onClick={() => void openRecallFromLastCase()} />}
+                        </div>
                         <RichTextTemplateEditor
                           ref={soapEditorRef}
                           value={selectedEncounter.soap[activeSection]}
@@ -4524,9 +4609,12 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                   />
                 ) : (
                   <div className="mt-3 grid gap-1">
-                    <span className="text-sm font-semibold text-[var(--text-muted)]">
-                      {sectionLabels[activeSection]} Note
-                    </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-[var(--text-muted)]">
+                        {sectionLabels[activeSection]} Note
+                      </span>
+                      {showRecallFromLastCase && <RecallFromLastCaseButton onClick={() => void openRecallFromLastCase()} />}
+                    </div>
                     <RichTextTemplateEditor
                       ref={soapEditorRef}
                       value={selectedEncounter.soap[activeSection]}
@@ -4542,6 +4630,15 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                   </div>
                 )}
               </section>
+
+              {recallOpen && (
+                <RecallFromLastCasePanel
+                  loading={recallLoading}
+                  onCancel={() => setRecallOpen(false)}
+                  onOk={applyRecallFromLastCase}
+                  source={recallSource}
+                />
+              )}
 
               <section>
                 <article className="theme-surface rounded-xl border border-[var(--line-soft)] p-3">

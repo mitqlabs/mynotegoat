@@ -133,7 +133,7 @@ export function IdleLogout() {
     } catch {
       // Offline or sync unavailable: sign out anyway.
     }
-    await signOutAndClearBrowser(IDLE_SIGN_IN_PATH);
+    await signOutAndClearBrowser(IDLE_SIGN_IN_PATH, "auth.auto_signed_out");
   }, []);
 
   // Activity listeners.

@@ -18,6 +18,8 @@ type Props = {
   onEmail: (file: FileRecord) => void;
   onShare: (file: FileRecord) => void;
   onDelete: (file: FileRecord) => void;
+  /** Copy To: copy this file into another case of the same patient. */
+  onCopyTo?: (file: FileRecord) => void;
 };
 
 /**
@@ -35,9 +37,10 @@ export function PatientFileActionButtons({
   onEmail,
   onShare,
   onDelete,
+  onCopyTo,
 }: Props) {
   return (
-    <div className="inline-flex items-center gap-1">
+    <div className="inline-flex flex-wrap items-center justify-end gap-1">
       <button className={blueBtn} onClick={() => onPreview(file)} title="Preview" type="button">
         <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
           <circle cx="11" cy="11" r="8" />
@@ -80,6 +83,17 @@ export function PatientFileActionButtons({
             <circle cx="18" cy="19" r="3" />
             <path d="m8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98" strokeLinecap="round" />
           </svg>
+        </button>
+      )}
+      {onCopyTo && (
+        <button
+          className="btn btn-secondary btn-sm whitespace-nowrap px-2 py-1 text-xs"
+          data-testid={`patient-file-copy-to-${file.id}`}
+          onClick={() => onCopyTo(file)}
+          title="Copy To Another Case"
+          type="button"
+        >
+          Copy To
         </button>
       )}
       <button className={deleteBtn} onClick={() => onDelete(file)} title="Delete" type="button">

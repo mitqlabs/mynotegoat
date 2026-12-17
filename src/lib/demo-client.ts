@@ -1,6 +1,7 @@
 "use client";
 
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { markSignInPending } from "@/lib/activity-log";
 import { getActiveWorkspaceIdSync } from "@/lib/workspace-storage";
 import { clearLocalWorkspaceData } from "@/lib/cloud-state";
 import { clearBigCache } from "@/lib/big-cache";
@@ -117,5 +118,6 @@ export async function startDemoSession(passcode: string): Promise<{ ok: true } |
   if (!supabase) return { ok: false, error: "Supabase is not configured." };
   const { error } = await supabase.auth.setSession({ access_token: body.access_token, refresh_token: body.refresh_token });
   if (error) return { ok: false, error: error.message };
+  markSignInPending();
   return { ok: true };
 }

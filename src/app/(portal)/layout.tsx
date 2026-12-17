@@ -11,6 +11,9 @@ import { SkeletonCaseFile, SkeletonNote, SkeletonRows, SkeletonSchedule } from "
 import dynamic from "next/dynamic";
 import { AppShell } from "@/components/app-shell";
 import { IdleLogout } from "@/components/idle-logout";
+import { ActivityAccessTracker } from "@/components/activity-access-tracker";
+import { logSignOut } from "@/lib/activity-log";
+
 import { GoatCheckIn } from "@/components/goat-check-in";
 import {
   buildWorkspaceIdForUser,
@@ -254,7 +257,10 @@ export default function PortalLayout({
       // them out and bounce to a notice — never mount their owner's data.
       if (resolvedMembership.isMember && resolvedMembership.disabled) {
         const supabase = getSupabaseBrowserClient();
-        if (supabase) await supabase.auth.signOut();
+        if (supabase) {
+          await logSignOut();
+          await supabase.auth.signOut();
+        }
         routerRef.current.replace("/auth/login?disabled=1");
         return;
       }
@@ -619,7 +625,10 @@ export default function PortalLayout({
               onClick={() => {
                 void (async () => {
                   const supabase = getSupabaseBrowserClient();
-                  if (supabase) await supabase.auth.signOut();
+                  if (supabase) {
+                    await logSignOut();
+                    await supabase.auth.signOut();
+                  }
                   window.location.href = "/auth/login";
                 })();
               }}
@@ -654,6 +663,7 @@ export default function PortalLayout({
   return (
     <PlanTierProvider planTier={planTier}>
       <WorkspaceAccessProvider membership={membership}>
+      <ActivityAccessTracker />
       {pathname === "/" ? (
         <>
           {/* Stay on the check-in screen until the home page replaces "/"

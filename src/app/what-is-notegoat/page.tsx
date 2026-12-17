@@ -9,7 +9,13 @@ export const metadata: Metadata = {
     "NoteGoat brings patients, SOAP notes, scheduling, Case Flow, billing, reports and the G.O.A.T. assistant together for chiropractic and personal-injury offices.",
 };
 
-type Feature = { title: string; body: string };
+/**
+ * Apple device a feature needs. Automatic texting goes out through Apple's Shortcuts on
+ * the office iPhone (or a Mac as a backup sender), so texting features need one.
+ */
+type AppleDevice = "iPhone" | "iMac" | "iPhone/iMac";
+
+type Feature = { title: string; body: string; device?: AppleDevice };
 
 const FEATURES: Feature[] = [
   {
@@ -31,6 +37,7 @@ const FEATURES: Feature[] = [
   {
     title: "Text Reminders",
     body: "Write your own text messages and attach them to automatic appointment reminders, birthday texts, or one text to many patients.",
+    device: "iPhone/iMac",
   },
   {
     title: "Case Flow",
@@ -131,7 +138,7 @@ function GoatLogo({ size = 56 }: { size?: number }) {
 
 function SectionHeading({ id, eyebrow, title, lead }: { id: string; eyebrow: string; title: string; lead?: string }) {
   return (
-    <div className="mx-auto max-w-2xl text-center">
+    <div className="mx-auto max-w-3xl text-center">
       <p className="text-sm font-semibold uppercase tracking-wide text-[var(--brand-primary)]">{eyebrow}</p>
       <h2 id={id} className="mt-2 text-3xl font-semibold text-[var(--text-main)] sm:text-4xl">
         {title}
@@ -141,7 +148,20 @@ function SectionHeading({ id, eyebrow, title, lead }: { id: string; eyebrow: str
   );
 }
 
-function FeatureCard({ title, body, dark = false }: Feature & { dark?: boolean }) {
+/** The ONE device tag used on every feature card that needs an Apple device. */
+function DeviceTag({ device, dark = false }: { device: AppleDevice; dark?: boolean }) {
+  return (
+    <span
+      className={`mt-1.5 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+        dark ? "bg-white/10 text-[#cfe3f1]" : "bg-[var(--bg-soft)] text-[var(--brand-primary)]"
+      }`}
+    >
+      (Compatible With {device})
+    </span>
+  );
+}
+
+function FeatureCard({ title, body, device, dark = false }: Feature & { dark?: boolean }) {
   return (
     <div
       className={
@@ -151,6 +171,11 @@ function FeatureCard({ title, body, dark = false }: Feature & { dark?: boolean }
       }
     >
       <h3 className={`text-lg font-semibold ${dark ? "text-white" : "text-[var(--text-main)]"}`}>{title}</h3>
+      {device ? (
+        <div>
+          <DeviceTag device={device} dark={dark} />
+        </div>
+      ) : null}
       <p className={`mt-2 text-[15px] leading-relaxed ${dark ? "text-[#cfe3f1]" : "text-[var(--text-muted)]"}`}>{body}</p>
     </div>
   );
@@ -191,11 +216,14 @@ export default function WhatIsNoteGoatPage() {
               For Chiropractic and Personal-Injury Offices
             </p>
             <h1 className="mt-3 text-4xl font-semibold leading-tight sm:text-5xl">What Is NoteGoat?</h1>
-            <p className="mx-auto mt-5 max-w-2xl text-lg leading-relaxed text-[#d5ebf8] sm:text-xl">
-              NoteGoat is the all-in-one office system for chiropractic and personal-injury practices. Patients,
-              SOAP notes, scheduling, Case Flow, billing and reports live in one place, with G.O.A.T., your office
-              assistant, ready to help in plain words.
-            </p>
+            {/* Centered with a wrapper: the site-wide `p { margin: 0 }` rule beats mx-auto on a <p>. */}
+            <div className="mx-auto mt-5 max-w-2xl">
+              <p className="text-lg leading-relaxed text-[#d5ebf8] sm:text-xl">
+                NoteGoat is the all-in-one office system for chiropractic and personal-injury practices. Patients,
+                SOAP notes, scheduling, Case Flow, billing and reports live in one place, with G.O.A.T., your office
+                assistant, ready to help in plain words.
+              </p>
+            </div>
             <div className="mt-8 flex justify-center">
               <WhatIsNoteGoatActions tone="dark" />
             </div>
@@ -262,9 +290,11 @@ export default function WhatIsNoteGoatPage() {
             <h2 id="cta-title" className="mt-5 text-3xl font-semibold">
               See NoteGoat for Yourself
             </h2>
-            <p className="mx-auto mt-3 max-w-xl text-[17px] leading-relaxed text-[var(--text-muted)]">
-              Try the demo office, or create your account and set up your office your way.
-            </p>
+            <div className="mx-auto mt-3 max-w-xl">
+              <p className="text-[17px] leading-relaxed text-[var(--text-muted)]">
+                Try the demo office, or create your account and set up your office your way.
+              </p>
+            </div>
             <div className="mt-7 flex justify-center">
               <WhatIsNoteGoatActions tone="light" />
             </div>
