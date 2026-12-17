@@ -32,9 +32,16 @@ console.log("PASS findings-v2 (mock data)");
 assert.doesNotMatch(ctl, /Remove Findings/, "shared findings line has no Remove Findings button");
 assert.doesNotMatch(pcf, /Remove Findings|removeReferralFindings|onRemove=/, "case page has no Remove Findings handler");
 assert.doesNotMatch(ctl, /onRemove/, "onRemove prop removed");
-const line = ctl.slice(ctl.indexOf("export function ReferralFindingsLine"));
-assert.match(line, /Edit Findings/, "Edit Findings stays");
-assert.equal((line.match(/<button/g) ?? []).length, 1, "saved findings line has exactly one button");
+const line = ctl.slice(ctl.indexOf("export function ReferralFindingsLine"), ctl.indexOf("export function EditFindingsButton"));
+assert.equal((line.match(/<button/g) ?? []).length, 0, "saved findings line is text only");
+// Mike 12/17: Edit Findings sits inline right after Remove (same spot as + Findings).
+assert.match(ctl, /export function EditFindingsButton[\s\S]*Edit Findings/, "Edit Findings stays");
+for (const kind of ["xray", "mri", "specialist"]) {
+  const add = pcf.indexOf(`renderAddReferralFindings("${kind}", entry)}`);
+  const edit = pcf.indexOf(`renderEditReferralFindings("${kind}", entry)}`);
+  assert.ok(add > 0 && edit > add && edit - add < 120, kind + ": Edit Findings right after Remove / + Findings");
+}
+assert.equal((pcf.match(/renderEditReferralFindings\("(xray|mri|specialist)", entry\)/g) ?? []).length, 3, "one Edit Findings per card type");
 
 // 5. Clearing findings via Edit Findings: Save Findings is not blocked for empty text,
 //    the editor opens prefilled with the saved findings, and saving writes the trimmed text

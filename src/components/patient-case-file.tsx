@@ -12,7 +12,7 @@ import {
   includeImagingFields,
   specialistIncludesImaging,
 } from "@/lib/specialist-include-imaging";
-import { AddFindingsLink, ReferralFindingsLine } from "@/components/referral-findings-controls";
+import { AddFindingsLink, EditFindingsButton, ReferralFindingsLine } from "@/components/referral-findings-controls";
 
 import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
@@ -3131,7 +3131,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     entry.findings?.trim() ? (
       <ReferralFindingsLine
         findings={entry.findings}
-        onEdit={(event) => openReferralFindingsEditor(kind, entry, event)}
         testId={`referral-${kind}-findings-${entry.id}`}
       />
     ) : null;
@@ -3149,6 +3148,21 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         />
       </span>
     );
+
+  // "Edit Findings" sits inline right after Remove on the card's action row
+  // (Mike 12/17), in the same spot "+ Findings" uses before findings exist.
+  const renderEditReferralFindings = (
+    kind: ImagingMode | "specialist",
+    entry: { id: string; findings?: string; modalityLabel?: string; center?: string; specialist?: string },
+  ) =>
+    entry.findings?.trim() ? (
+      <span className="inline-flex items-center">
+        <EditFindingsButton
+          onClick={(event) => openReferralFindingsEditor(kind, entry, event)}
+          testId={`referral-${kind}-edit-findings-${entry.id}`}
+        />
+      </span>
+    ) : null;
 
   const openSpecialistEditor = (entry: SpecialistReferral, event?: MouseEvent<HTMLElement>) => {
     setEditingSpecialist({ ...entry });
@@ -5924,6 +5938,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Remove
                     </button>
                     {!entry.isPrior && renderAddReferralFindings("xray", entry)}
+                    {!entry.isPrior && renderEditReferralFindings("xray", entry)}
                   </div>
                 </div>
               ))}
@@ -6159,6 +6174,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Remove
                     </button>
                     {!entry.isPrior && renderAddReferralFindings("mri", entry)}
+                    {!entry.isPrior && renderEditReferralFindings("mri", entry)}
                   </div>
                 </div>
               ))}
@@ -6368,6 +6384,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       Remove
                     </button>
                     {renderAddReferralFindings("specialist", entry)}
+                    {renderEditReferralFindings("specialist", entry)}
                   </div>
                 </div>
               ))}
@@ -9285,7 +9302,15 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 e.preventDefault();
                 saveReferralFindingsEditor();
               }}
-              style={getAnchoredModalStyle(referralFindingsAnchor, 720, 60, { resizable: true })}
+              style={{
+                ...getAnchoredModalStyle(referralFindingsAnchor, 960, 88, { resizable: true }),
+                // Open large by default (Mike 12/17): wide and tall enough for
+                // multi-region MRI findings. min* keeps the drag-resize working.
+                minWidth: "min(960px, calc(100vw - 32px))",
+                minHeight: "min(86vh, calc(100vh - 32px))",
+                display: "flex",
+                flexDirection: "column",
+              }}
             >
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-xl font-semibold">Findings — {referralFindingsEditor.title}</h3>
@@ -9293,12 +9318,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   Close
                 </button>
               </div>
-              <label className="grid min-w-0 gap-1">
+              <label className="grid min-w-0 flex-1 gap-1">
                 <span className="text-sm font-semibold text-[var(--text-muted)]">Findings</span>
                 <textarea
                   aria-label="Findings"
                   autoFocus
-                  className="min-h-[160px] min-w-full resize rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                  className="h-full min-h-[55vh] w-full min-w-full resize-y rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-sm"
+                  rows={18}
                   onChange={(event) =>
                     setReferralFindingsEditor((current) => (current ? { ...current, text: event.target.value } : current))
                   }
@@ -9307,7 +9333,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                       ? "Enter specialist findings..."
                       : `Enter ${referralFindingsEditor.kind === "xray" ? "X-Ray" : "MRI / CT"} findings...`
                   }
-                  style={{ maxHeight: "60vh" }}
                   value={referralFindingsEditor.text}
                 />
               </label>
