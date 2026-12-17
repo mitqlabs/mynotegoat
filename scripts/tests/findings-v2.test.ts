@@ -27,3 +27,28 @@ assert.match(pcf, /data-testid="prior-mri-type"/, "Type MRI / CT on outside MRI 
 const dash = readFileSync("src/app/(portal)/dashboard/page.tsx", "utf8");
 assert.equal((dash.match(/if \(ref\.isPrior === true\) continue;/g) ?? []).length, 2, "dashboard skips outside studies");
 console.log("PASS findings-v2 (mock data)");
+
+// 4. No "Remove Findings" button anywhere (Mike 12/17: accidental clicks). Only Edit Findings stays.
+assert.doesNotMatch(ctl, /Remove Findings/, "shared findings line has no Remove Findings button");
+assert.doesNotMatch(pcf, /Remove Findings|removeReferralFindings|onRemove=/, "case page has no Remove Findings handler");
+assert.doesNotMatch(ctl, /onRemove/, "onRemove prop removed");
+const line = ctl.slice(ctl.indexOf("export function ReferralFindingsLine"));
+assert.match(line, /Edit Findings/, "Edit Findings stays");
+assert.equal((line.match(/<button/g) ?? []).length, 1, "saved findings line has exactly one button");
+
+// 5. Clearing findings via Edit Findings: Save Findings is not blocked for empty text,
+//    the editor opens prefilled with the saved findings, and saving writes the trimmed text
+//    (empty -> "" clears it, and the card goes back to showing + Findings).
+const editor = pcf.slice(pcf.indexOf('data-testid="referral-findings-editor"'));
+const editorForm = editor.slice(0, editor.indexOf("</form>"));
+assert.match(editorForm, /onSubmit=\{\(e\) => \{\s*e\.preventDefault\(\);\s*saveReferralFindingsEditor\(\);/, "editor submits to save");
+assert.match(editorForm, /<button className="btn btn-primary btn-sm" type="submit">\s*Save Findings/, "Save Findings enabled even when empty");
+assert.doesNotMatch(editorForm, /disabled/, "no disabled Save");
+assert.match(pcf, /text: entry\.findings \?\? ""/, "editor opens with existing findings");
+assert.match(pcf, /const saveReferralFindingsEditor = \(\) => \{\s*if \(!referralFindingsEditor\) return;\s*writeReferralFindings\(referralFindingsEditor\.kind, referralFindingsEditor\.id, referralFindingsEditor\.text\);/);
+const write = pcf.slice(pcf.indexOf("const writeReferralFindings"), pcf.indexOf("const saveReferralFindingsEditor"));
+assert.match(write, /const findings = text\.trim\(\);/, "whitespace-only counts as cleared");
+assert.equal((write.match(/entry\.id === id \? \{ \.\.\.entry, findings \}/g) ?? []).length, 2, "specialist + imaging write findings (incl. empty)");
+assert.match(pcf, /entry\.findings\?\.trim\(\) \? \(\s*<ReferralFindingsLine/, "cleared findings hide the findings line");
+assert.match(pcf, /entry\.findings\?\.trim\(\) \? null : \(/, "cleared findings bring back + Findings");
+console.log("PASS findings-v2: no Remove Findings; clear via Edit Findings");

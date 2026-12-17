@@ -35,18 +35,17 @@ export function AddFindingsLink({
 }
 
 /**
- * Saved findings on a referral card: "Findings: …" with Edit and Remove,
- * where Remove clears only the findings text (the referral stays).
+ * Saved findings on a referral card: "Findings: …" with Edit Findings.
+ * The separate one-click remove button was dropped (Mike 12/17: accidental
+ * clicks); to delete findings, open Edit Findings, clear the text and Save.
  */
 export function ReferralFindingsLine({
   findings,
   onEdit,
-  onRemove,
   testId,
 }: {
   findings: string;
   onEdit: (event: MouseEvent<HTMLButtonElement>) => void;
-  onRemove: () => void;
   testId?: string;
 }) {
   return (
@@ -57,9 +56,6 @@ export function ReferralFindingsLine({
       <div className="mt-1 flex gap-2">
         <button className="btn btn-secondary btn-sm" onClick={onEdit} type="button">
           Edit Findings
-        </button>
-        <button className="btn btn-secondary btn-sm" onClick={onRemove} type="button">
-          Remove Findings
         </button>
       </div>
     </div>
