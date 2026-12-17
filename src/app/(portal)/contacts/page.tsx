@@ -203,7 +203,7 @@ function EmailFieldList({
         onClick={() => onChange([...rows, blank])}
         type="button"
       >
-        + Add email
+        + Add Email
       </button>
     </div>
   );
@@ -553,9 +553,9 @@ export default function ContactsPage() {
           if (isEditing) {
             return [
               groupHeader,
-              <li key={contact.id} className="col-span-full rounded-xl border border-[var(--line-soft)] bg-[#f8fafc] px-5 py-3">
-                <p className="mb-2 text-sm font-semibold">{contact.name}</p>
-                <form className="grid max-w-2xl grid-cols-[minmax(0,1fr)] gap-2 py-1" onSubmit={(e) => { e.preventDefault(); if (canEditContacts) saveEditedContact(); }}>
+              <li key={contact.id} className="col-span-full rounded-xl border border-[var(--line-soft)] bg-[var(--bg-panel)] px-5 py-3 text-[var(--text)]">
+                <p className="mb-2 text-sm font-semibold text-[var(--text)]">{contact.name}</p>
+                <form className="grid max-w-3xl grid-cols-[minmax(0,1fr)] gap-2 py-1" onSubmit={(e) => { e.preventDefault(); if (canEditContacts) saveEditedContact(); }}>
                   <fieldset className="contents" disabled={!canEditContacts}>
                   <input
                     className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
@@ -595,12 +595,12 @@ export default function ContactsPage() {
                     }
                     placeholder={
                       editContactForm.category === "Specialist"
-                        ? "Sub-category (Pain Management, Orthopedic, …)"
+                        ? "Sub-Category (Pain Management, Orthopedic, …)"
                         : editContactForm.category === "Acute Care"
-                          ? "Sub-category (Hospital, Emergency Room, Urgent Care)"
+                          ? "Sub-Category (Hospital, Emergency Room, Urgent Care)"
                           : editContactForm.category === "Insurance Agent"
-                            ? "Insurance company (State Farm, Allstate, Farmers…)"
-                            : "Sub-category (optional)"
+                            ? "Insurance Company (State Farm, Allstate, Farmers…)"
+                            : "Sub-Category (Optional)"
                     }
                     value={editContactForm.subCategory}
                   />
@@ -780,7 +780,7 @@ export default function ContactsPage() {
       {showAddContactModal && (
         <div className="modal-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 px-4 py-8">
           <ScrollLock />
-          <form className="panel-card max-h-[85vh] w-full max-w-2xl overflow-auto p-4" onSubmit={(e) => { e.preventDefault(); saveNewContact(); }}>
+          <form className="panel-card max-h-[85vh] w-full max-w-3xl overflow-auto p-4" onSubmit={(e) => { e.preventDefault(); saveNewContact(); }}>
             <div className="mb-3 flex items-center justify-between gap-2">
               <h3 className="text-xl font-semibold">Add Contact</h3>
               <button
@@ -830,8 +830,8 @@ export default function ContactsPage() {
                   {addContactForm.category === "Insurance Agent"
                     ? "Insurance Company"
                     : addContactForm.category === "Specialist"
-                      ? "Specialty (optional)"
-                      : "Sub-Category (optional)"}
+                      ? "Specialty (Optional)"
+                      : "Sub-Category (Optional)"}
                 </span>
                 <input
                   className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"

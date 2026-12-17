@@ -101,18 +101,18 @@ export function AddressFieldGroup({
           onChange={(event) =>
             emit({ ...parts, address1: event.target.value })
           }
-          placeholder="Street address"
+          placeholder="Street Address"
           value={parts.address1}
         />
       </label>
-      <label className={`grid min-w-0 flex-[1_1_130px] ${streetCls} ${stackGap}`}>
+      <label className={`grid min-w-0 flex-[1_1_190px] ${streetCls} ${stackGap}`}>
         <span className={labelCls}>Address 2</span>
         <input
           className={`${inputCls} min-w-0`}
           onChange={(event) =>
             emit({ ...parts, address2: event.target.value })
           }
-          placeholder="Unit / Suite (optional)"
+          placeholder="Unit / Suite (Optional)"
           value={parts.address2}
         />
       </label>
