@@ -10,13 +10,21 @@ import type { MouseEvent } from "react";
 export function AddFindingsLink({
   onClick,
   testId,
+  asButton = false,
 }: {
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   testId?: string;
+  /** Render as the shared small pill button (same as Generate PDF / Edit /
+   *  Remove) instead of the inline text link used by Completed Prior Care. */
+  asButton?: boolean;
 }) {
   return (
     <button
-      className="whitespace-nowrap text-[var(--brand-primary)] underline-offset-2 hover:underline"
+      className={
+        asButton
+          ? "btn btn-secondary btn-sm whitespace-nowrap"
+          : "whitespace-nowrap text-[var(--brand-primary)] underline-offset-2 hover:underline"
+      }
       data-testid={testId}
       onClick={onClick}
       type="button"
