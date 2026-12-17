@@ -16,6 +16,7 @@ import { caseFlowTool, mriDueTool } from "@/lib/mcp/tools/case-flow-tool";
 import { WRITE_TOOLS } from "@/lib/mcp/tools/write-tools";
 import { REFERRAL_WRITE_TOOLS, referralEmailsTool } from "@/lib/mcp/tools/referral-write-tools";
 import { REFERRAL_PDF_WRITE_TOOLS, referralEmailDraftTool } from "@/lib/mcp/tools/referral-pdf-tools";
+import { GENERAL_NOTE_WRITE_TOOLS } from "@/lib/mcp/tools/general-note-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -52,8 +53,12 @@ export function mcpInstructions(writesEnabled: boolean, referralWrites = false):
   if (!referralWrites) return base;
   // Read-only wording would contradict the referral saves that are on.
   const text = writesEnabled ? base : base.replace("G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat,", "Apart from referrals (below), G.O.A.T.+ cannot create, change, delete, or send anything in NoteGoat,");
-  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS;
+  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS;
 }
+
+/** Adding a General Note to a case's Notes (preview + confirm). */
+export const MCP_GENERAL_NOTE_INSTRUCTIONS =
+  "G.O.A.T.+ can also add a General Note to a patient's case Notes, in two steps: first call goat_add_general_note (preview, saves nothing; note_date may be a past date such as an email's date, omitted = today), show the preview to the person in plain words, ask if they want it saved, and only after a clear yes call goat_confirm_add_general_note with the confirm_token unchanged. It never edits or deletes existing notes.";
 
 export const GOAT_PERSONA =
   "Greet with the time of day in the office timezone (Good Morning before noon, Good Afternoon until 5:00 PM, Good Evening after). " +
@@ -62,10 +67,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
