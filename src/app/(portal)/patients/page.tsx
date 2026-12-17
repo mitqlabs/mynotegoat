@@ -169,13 +169,16 @@ function saveCfHiddenCategories(hidden: Set<CfFollowUpCategory>) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(CF_HIDDEN_CATEGORIES_KEY, JSON.stringify(Array.from(hidden)));
 }
-type CfColumnId = "patient" | "caseNumber" | "attorney" | "category" | "followUp" | "anchorDate" | "age" | "caseStatus";
-const defaultCfColumnOrder: CfColumnId[] = ["patient", "caseNumber", "attorney", "category", "followUp", "anchorDate", "age", "caseStatus"];
+type CfColumnId = "patient" | "caseNumber" | "attorney" | "category" | "sentTo" | "followUp" | "anchorDate" | "age" | "caseStatus";
+const defaultCfColumnOrder: CfColumnId[] = ["patient", "caseNumber", "attorney", "category", "sentTo", "followUp", "anchorDate", "age", "caseStatus"];
+/** Column order saved before the Specialist / Location column existed (8 columns). */
+const legacyCfColumnOrder: CfColumnId[] = ["patient", "caseNumber", "attorney", "category", "followUp", "anchorDate", "age", "caseStatus"];
 const cfColumnLabels: Record<CfColumnId, string> = {
   patient: "Patient",
   caseNumber: "Case #",
   attorney: "Attorney",
   category: "Category",
+  sentTo: "Specialist / Location",
   followUp: "Follow Up",
   anchorDate: "Anchor Date",
   age: "Age",
@@ -231,7 +234,15 @@ function loadCfColumnOrder(): CfColumnId[] {
     const raw = window.localStorage.getItem(CF_COLUMN_ORDER_KEY);
     if (!raw) return defaultCfColumnOrder;
     const parsed = JSON.parse(raw) as string[];
-    if (!Array.isArray(parsed) || parsed.length !== defaultCfColumnOrder.length) return defaultCfColumnOrder;
+    if (!Array.isArray(parsed)) return defaultCfColumnOrder;
+    // Older saved order (before Specialist / Location): keep the user's
+    // order and put the new column right after Category.
+    if (parsed.length === legacyCfColumnOrder.length && parsed.every((id) => legacyCfColumnOrder.includes(id as CfColumnId)) && new Set(parsed).size === parsed.length) {
+      const next = [...(parsed as CfColumnId[])];
+      next.splice(next.indexOf("category") + 1, 0, "sentTo");
+      return next;
+    }
+    if (parsed.length !== defaultCfColumnOrder.length) return defaultCfColumnOrder;
     const valid = parsed.every((id) => defaultCfColumnOrder.includes(id as CfColumnId));
     return valid ? (parsed as CfColumnId[]) : defaultCfColumnOrder;
   } catch { return defaultCfColumnOrder; }
@@ -752,6 +763,16 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     });
   };
   const [cfColumnOrder, setCfColumnOrder] = useState<CfColumnId[]>(() => loadCfColumnOrder());
+  // Specialist / Location header follows the "Show:" chips: only Specialist →
+  // "Specialist"; only X-Ray and/or MRI / CT → "Location"; anything mixed →
+  // "Specialist / Location".
+  const cfSentToLabel = (() => {
+    const shown = cfFollowUpCategoryOrder.filter((c) => !cfHiddenCategories.has(c));
+    if (shown.length === 1 && shown[0] === "Specialist") return "Specialist";
+    if (shown.length > 0 && shown.every((c) => c === "X-Ray" || c === "MRI / CT")) return "Location";
+    return "Specialist / Location";
+  })();
+  const cfLabel = (colId: CfColumnId) => (colId === "sentTo" ? cfSentToLabel : cfColumnLabels[colId]);
   const [cfDragColumnId, setCfDragColumnId] = useState<CfColumnId | null>(null);
 
   // Column order (draggable)
@@ -1796,11 +1817,21 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       a: (typeof followUpItems)[number],
       b: (typeof followUpItems)[number],
       column: CfColumnId,
+      asc: boolean,
     ) => {
       if (column === "patient") return a.patientName.localeCompare(b.patientName);
       if (column === "caseNumber") return (a.caseNumber || "").localeCompare(b.caseNumber || "");
       if (column === "attorney") return (a.attorney || "").localeCompare(b.attorney || "");
       if (column === "category") return categoryRank(a.category) - categoryRank(b.category);
+      if (column === "sentTo") {
+        // Blank ("—") rows always sort last, whichever direction is picked.
+        const left = (a.sentTo ?? "").trim();
+        const right = (b.sentTo ?? "").trim();
+        if (!left && !right) return 0;
+        if (!left) return asc ? 1 : -1;
+        if (!right) return asc ? -1 : 1;
+        return left.localeCompare(right, undefined, { sensitivity: "base" });
+      }
       if (column === "followUp") return a.stage.localeCompare(b.stage);
       if (column === "anchorDate") return (a.anchorDate || "").localeCompare(b.anchorDate || "");
       if (column === "age") return (a.daysFromAnchor ?? -99999) - (b.daysFromAnchor ?? -99999);
@@ -1817,7 +1848,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     );
     items.sort((a, b) => {
       for (const level of cfSortLevels) {
-        const cmp = compareBy(a, b, level.column);
+        const cmp = compareBy(a, b, level.column, level.asc);
         const directed = level.asc ? cmp : -cmp;
         if (directed !== 0) return directed;
       }
@@ -1930,6 +1961,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       if (colId === "caseNumber") return item.caseNumber || "-";
       if (colId === "attorney") return item.attorney || "-";
       if (colId === "category") return item.category === "Lien / LOP" ? lienLabel : item.category;
+      if (colId === "sentTo") return item.sentTo?.trim() || "—";
       if (colId === "followUp") return item.stage;
       if (colId === "anchorDate") return item.anchorDate ? formatUsDateDisplay(item.anchorDate) : "-";
       if (colId === "age") return followUpAgeLabel(item.daysFromAnchor, followUpSettings.staleDaysThreshold);
@@ -1942,13 +1974,13 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const sortText = cfSortLevels
       .map((l) =>
         // Age counts days since the date, so a smaller age is newer.
-        sortWords(cfColumnLabels[l.column], l.column === "age" ? !l.asc : l.asc, l.column === "anchorDate" || l.column === "age"),
+        sortWords(cfLabel(l.column), l.column === "age" ? !l.asc : l.asc, l.column === "anchorDate" || l.column === "age"),
       )
       .join(", then ");
     type CfItem = (typeof sortedFollowUpItems)[number];
     const byId = new Map(filteredPatients.map((p) => [p.id, p]));
     const cols = withExtras<CfItem>(
-      cfColumnOrder.map((colId) => ({ label: cfColumnLabels[colId], cell: (item) => cellFor(item, colId), isAttorney: colId === "attorney" })),
+      cfColumnOrder.map((colId) => ({ label: cfLabel(colId), cell: (item) => cellFor(item, colId), isAttorney: colId === "attorney" })),
       (item) => byId.get(item.patientId),
       extras,
     );
@@ -3009,7 +3041,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                   >
                     {defaultCfColumnOrder.map((colId) => (
                       <option key={colId} value={colId}>
-                        {cfColumnLabels[colId]}
+                        {cfLabel(colId)}
                       </option>
                     ))}
                   </select>
@@ -3066,7 +3098,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                         title="Drag to reorder columns"
                       >
                         <span className="inline-flex items-center gap-1">
-                          {cfColumnLabels[colId]}
+                          {cfLabel(colId)}
                           {sortLevel && (
                             <span className={`text-[10px] ${sortIndex === 0 ? "" : "text-[var(--text-muted)]"}`}>
                               {sortIndex === 0 ? "" : `${sortIndex + 1}°`}
@@ -3108,13 +3140,16 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                           </td>
                         );
                       }
+                      if (colId === "sentTo") {
+                        return <td key={colId} className="px-4 py-3">{item.sentTo?.trim() || "—"}</td>;
+                      }
                       if (colId === "followUp") {
                         return (
                           <td key={colId} className="px-4 py-3">
                             {item.stage}
                             <button
                               className="ml-2 rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-[11px] font-semibold text-[var(--text-muted)] hover:text-[#b43b34]"
-                              onClick={() => confirmClear(followUpClearId(item.patientId, item.category), `${item.category === "Lien / LOP" ? lienLabel : item.category} · ${item.patientName}`)}
+                              onClick={() => confirmClear(item.clearId ?? followUpClearId(item.patientId, item.category), `${item.category === "Lien / LOP" ? lienLabel : item.category}${item.clearId && item.sentTo ? " · " + item.sentTo : ""} · ${item.patientName}`)}
                               title="Clear (ignore) this task for this case — not Done. Restore under Show cleared."
                               type="button"
                             >
@@ -3156,7 +3191,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                 ))}
                 {sortedFollowUpItems.length === 0 && (
                   <tr className="border-t border-[var(--line-soft)]">
-                    <td className="px-4 py-5 text-sm text-[var(--text-muted)]" colSpan={8}>
+                    <td className="px-4 py-5 text-sm text-[var(--text-muted)]" colSpan={cfColumnOrder.length}>
                       No follow-up items in the current filter.
                     </td>
                   </tr>

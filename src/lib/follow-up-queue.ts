@@ -29,6 +29,14 @@ export type FollowUpItem = {
   anchorDate: string;
   daysFromAnchor: number | null;
   note: string;
+  /** Who / where the referral went: the specialist's name (Specialist rows)
+   *  or the imaging center (X-Ray, MRI / CT rows). "" when nothing has been
+   *  sent yet (Needs Referral) and for Initial Visit / Lien rows. */
+  sentTo?: string;
+  /** "Clear task" id when it differs from fu:<patientId>|<category>:
+   *  per-specialist rows use fu:<patientId>|Specialist|<entry key> so one
+   *  specialist can be cleared without hiding the patient's other specialists. */
+  clearId?: string;
 };
 
 export type FollowUpQueueOptions = {
@@ -278,6 +286,51 @@ function isSpecialistCleared(
   return false;
 }
 
+/**
+ * "Specialist / Location" names for a Case Flow row: unique non-empty
+ * names from the open referral entries, joined by ", ". Refused and
+ * prior/outside entries are already left out of "entries".
+ */
+function entryText(entry: unknown, key: string): string {
+  const v = (entry as Record<string, unknown> | null)?.[key];
+  return typeof v === "string" ? v : "";
+}
+
+/** One specialist referral's report is in (same "Received" idea as the
+ *  matrix specialistReport, which is the latest reportReceivedDate). */
+function specialistEntryHasReport(entry: unknown): boolean {
+  return (
+    hasMatrixValue(entryText(entry, "reportReceivedDate")) ||
+    hasMatrixValue(entryText(entry, "reportReviewedDate"))
+  );
+}
+
+/** Stable key for one specialist entry (its id, else its position). */
+function specialistEntryKey(entry: unknown, index: number): string {
+  const id = entryText(entry, "id").trim();
+  return id || String(index);
+}
+
+/** "Clear task" id for a per-specialist Case Flow row. */
+export function specialistRowClearId(patientId: string, entryKey: string): string {
+  return "fu:" + patientId + "|Specialist|" + entryKey;
+}
+
+function referralSentTo(entries: unknown[], field: "center" | "specialist"): string {
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const entry of entries) {
+    const raw = (entry as Record<string, unknown> | null)?.[field];
+    const name = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
+    if (!name || name === "-" || name === "\u2014") continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names.join(", ");
+}
+
 export function buildFollowUpItems(
   patientRows: PatientRecord[],
   options: FollowUpQueueOptions = {},
@@ -448,6 +501,7 @@ export function buildFollowUpItems(
         anchorDate,
         daysFromAnchor: getDaysFromToday(anchorDate),
         note: "",
+        sentTo: "",
       });
     }
 
@@ -484,6 +538,7 @@ export function buildFollowUpItems(
             anchorDate,
             daysFromAnchor: getDaysFromToday(anchorDate),
             note: "",
+            sentTo: "",
           });
         } else if (hasSent && !hasReceived) {
           // Stage 2: Waiting for Report.
@@ -500,6 +555,7 @@ export function buildFollowUpItems(
             anchorDate: sentDate,
             daysFromAnchor: getDaysFromToday(sentDate),
             note: stripLeadingDatePart(xraySentRaw),
+            sentTo: referralSentTo(xrayOpenEntries, "center"),
           });
         }
       }
@@ -557,6 +613,7 @@ export function buildFollowUpItems(
             anchorDate,
             daysFromAnchor: getDaysFromToday(anchorDate),
             note: "",
+            sentTo: "",
           });
         } else if (hasSent && !hasScheduled && !hasReceived) {
           // Stage 2: Appt Not Scheduled. Honors the existing
@@ -588,6 +645,7 @@ export function buildFollowUpItems(
               anchorDate: sentDate,
               daysFromAnchor: daysSinceSent,
               note: stripLeadingDatePart(mriSentRaw),
+              sentTo: referralSentTo(mriOpenEntries, "center"),
             });
           }
         } else if (hasScheduled && !hasReceived) {
@@ -612,6 +670,7 @@ export function buildFollowUpItems(
               anchorDate: scheduledDate,
               daysFromAnchor: daysSinceScheduled,
               note: "",
+              sentTo: referralSentTo(mriOpenEntries, "center"),
             });
           }
         }
@@ -626,14 +685,24 @@ export function buildFollowUpItems(
       const specialistOpenEntries = specialistAllEntries.filter((entry) => !isRefused(entry));
       const specialistAllRefused =
         specialistAllEntries.length > 0 && specialistOpenEntries.length === 0;
-      const specCleared =
+      // Patient-level clears that always apply (overrides + all refused).
+      const specPatientCleared =
         isSpecialistCleared(
           specialistClearedBySet,
           patientOverrides?.specialist,
-          hasMatrixValue(specialistReportRaw),
+          // Report is handled below: with structured referrals it is judged
+          // per specialist, so one specialist's report never hides another.
+          false,
         ) ||
         // Every specialist referral on file is patient-refused.
         specialistAllRefused;
+      const specHasStructured = specialistOpenEntries.length > 0;
+      // Legacy (no structured specialist referrals): a received report clears
+      // the patient, as before. With structured referrals, each entry is
+      // judged on its own report instead.
+      const specCleared =
+        specPatientCleared ||
+        (!specHasStructured && specialistClearedBySet.has("report") && hasMatrixValue(specialistReportRaw));
 
       if (!specCleared) {
         const hasSent = hasMatrixValue(specialistSentRaw);
@@ -723,10 +792,71 @@ export function buildFollowUpItems(
             anchorDate,
             daysFromAnchor: getDaysFromToday(anchorDate),
             note: "",
+            sentTo: "",
           });
         }
 
-        if (hasSent && !hasScheduled && !hasMatrixValue(specialistReportRaw)) {
+        if (specHasStructured) {
+          // Structured referrals: each open specialist gets its own row, with
+          // its own dates and name, so e.g. Neurology (sent, not scheduled)
+          // and Pain Management (scheduled, waiting for report) both show.
+          specialistOpenEntries.forEach((entry, index) => {
+            if (specialistEntryHasReport(entry)) return;
+            const entryKey = specialistEntryKey(entry, index);
+            const entrySentRaw = entryText(entry, "sentDate");
+            const entryScheduledRaw = entryText(entry, "scheduledDate");
+            const clearId = specialistRowClearId(patient.id, entryKey);
+            const sentTo = referralSentTo([entry], "specialist");
+            if (!hasMatrixValue(entryScheduledRaw)) {
+              // Stage 2: Appt Not Scheduled (after the grace window).
+              // No sent date on the entry: fall back to the patient's latest sent date.
+              const sentDate = extractLeadingDatePart(entrySentRaw) || extractLeadingDatePart(specialistSentRaw);
+              const daysSinceSent = getDaysFromToday(sentDate);
+              const passedGrace =
+                daysSinceSent === null ? true : daysSinceSent >= specialistNoScheduleDays;
+              if (passedGrace) {
+                rows.push({
+                  id: patient.id + "-specialist-" + entryKey + "-scheduled",
+                  patientId: patient.id,
+                  patientName: patient.fullName,
+                  caseNumber,
+                  attorney: cleanAttorneyLabel(patient.attorney),
+                  caseStatus: patient.caseStatus,
+                  category: "Specialist",
+                  stage: "Appt Not Scheduled",
+                  anchorDate: sentDate,
+                  daysFromAnchor: daysSinceSent,
+                  note: stripLeadingDatePart(entrySentRaw),
+                  sentTo,
+                  clearId,
+                });
+              }
+            } else {
+              // Stage 3: Report Not Received (from the day after the appointment).
+              const scheduledDate = extractLeadingDatePart(entryScheduledRaw);
+              const daysSinceScheduled = getDaysFromToday(scheduledDate);
+              const visitHasPassed =
+                daysSinceScheduled === null ? true : daysSinceScheduled >= 1;
+              if (visitHasPassed) {
+                rows.push({
+                  id: patient.id + "-specialist-" + entryKey + "-report",
+                  patientId: patient.id,
+                  patientName: patient.fullName,
+                  caseNumber,
+                  attorney: cleanAttorneyLabel(patient.attorney),
+                  caseStatus: patient.caseStatus,
+                  category: "Specialist",
+                  stage: "Report Not Received",
+                  anchorDate: scheduledDate,
+                  daysFromAnchor: daysSinceScheduled,
+                  note: stripLeadingDatePart(entrySentRaw),
+                  sentTo,
+                  clearId,
+                });
+              }
+            }
+          });
+        } else if (hasSent && !hasScheduled && !hasMatrixValue(specialistReportRaw)) {
           // Stage 2: Appt Not Scheduled. Honors the existing
           // specialistNoScheduleWarningDays grace (default 3) so the row
           // doesn't pop up the second the referral leaves the office.
@@ -743,7 +873,7 @@ export function buildFollowUpItems(
               : daysSinceSent >= specialistNoScheduleDays;
           if (passedGrace) {
             rows.push({
-              id: `${patient.id}-specialist-scheduled`,
+              id: patient.id + "-specialist-scheduled",
               patientId: patient.id,
               patientName: patient.fullName,
               caseNumber,
@@ -754,6 +884,7 @@ export function buildFollowUpItems(
               anchorDate: sentDate,
               daysFromAnchor: daysSinceSent,
               note: stripLeadingDatePart(specialistSentRaw),
+              sentTo: "",
             });
           }
         } else if (hasScheduled && !hasMatrixValue(specialistReportRaw)) {
@@ -768,7 +899,7 @@ export function buildFollowUpItems(
             daysSinceScheduled === null ? true : daysSinceScheduled >= 1;
           if (visitHasPassed) {
             rows.push({
-              id: `${patient.id}-specialist-report`,
+              id: patient.id + "-specialist-report",
               patientId: patient.id,
               patientName: patient.fullName,
               caseNumber,
@@ -779,6 +910,7 @@ export function buildFollowUpItems(
               anchorDate: scheduledDate,
               daysFromAnchor: daysSinceScheduled,
               note: stripLeadingDatePart(specialistSentRaw),
+              sentTo: "",
             });
           }
         }
@@ -810,13 +942,22 @@ export function buildFollowUpItems(
           anchorDate,
           daysFromAnchor: getDaysFromToday(anchorDate),
           note: isNotSent ? "" : stripLeadingDatePart(lienRaw),
+          sentTo: "",
         });
       }
     }
   });
 
   const cleared = options.includeCleared ? new Set<string>() : options.clearedIds ?? clearedIdSet();
-  const kept = cleared.size ? rows.filter((r) => !cleared.has(followUpClearId(r.patientId, r.category))) : rows;
+  // A per-specialist row is hidden by its own clear id, or by the older
+  // whole-patient "fu:<patientId>|Specialist" clear (clears made before).
+  const kept = cleared.size
+    ? rows.filter(
+        (r) =>
+          !cleared.has(followUpClearId(r.patientId, r.category)) &&
+          !(r.clearId && cleared.has(r.clearId)),
+      )
+    : rows;
   const sorted = kept.sort((left, right) => {
     const leftDays = left.daysFromAnchor ?? -99999;
     const rightDays = right.daysFromAnchor ?? -99999;
