@@ -45,7 +45,7 @@ export function buildIncludeImagingSection(xray: string, mri: string): string {
   const parts: string[] = [];
   const x = realFindingsText(xray);
   const m = realFindingsText(mri);
-  if (x) parts.push(`Xray:\n${x}`);
+  if (x) parts.push(`X-Ray:\n${x}`);
   if (m) parts.push(`MRI:\n${m}`);
   return parts.length ? `Imaging Findings:\n${parts.join("\n\n")}` : "";
 }

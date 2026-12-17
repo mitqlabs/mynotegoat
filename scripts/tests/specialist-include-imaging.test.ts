@@ -20,10 +20,10 @@ assert.equal(specialistIncludesImaging(includeImagingFields(false)), false);
 
 assert.equal(
   buildIncludeImagingSection("C-spine: loss of lordosis", "L4-5 disc herniation"),
-  "Imaging Findings:\nXray:\nC-spine: loss of lordosis\n\nMRI:\nL4-5 disc herniation",
+  "Imaging Findings:\nX-Ray:\nC-spine: loss of lordosis\n\nMRI:\nL4-5 disc herniation",
 );
 assert.equal(buildIncludeImagingSection("-", "L4-5 disc herniation"), "Imaging Findings:\nMRI:\nL4-5 disc herniation");
-assert.equal(buildIncludeImagingSection("C-spine", ""), "Imaging Findings:\nXray:\nC-spine");
+assert.equal(buildIncludeImagingSection("C-spine", ""), "Imaging Findings:\nX-Ray:\nC-spine");
 assert.equal(buildIncludeImagingSection("-", "-"), "");
 assert.equal(buildIncludeImagingSection("", "  "), "");
 
