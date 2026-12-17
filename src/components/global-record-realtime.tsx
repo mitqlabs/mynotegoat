@@ -58,6 +58,16 @@ export function GlobalRecordRealtime() {
               const fresh = await fetchAllPatientsFromTable();
               if (!fresh || cancelled) return;
               replacePatientsFromCloud(fresh);
+              // Folder mode: the patients table keeps each case's original
+              // person columns; the saved address, marital status, etc. live
+              // on the patient folder and are painted on by the overlay.
+              // Re-apply it after every realtime reload, or those fields
+              // vanish from the case page until the next full reload.
+              const { patientFoldersEnabled } = await import("@/lib/patient-folder-flag");
+              if (patientFoldersEnabled()) {
+                const { installFolderPersonOverlay } = await import("@/lib/patient-folder-runtime");
+                installFolderPersonOverlay();
+              }
               // The patients array is mutated in place by
               // replacePatientsFromCloud. Components that read it on
               // their next render see the new state. There's no

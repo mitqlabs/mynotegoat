@@ -754,7 +754,7 @@ test("settings screen: Title Case labels, Disconnect per app, owner-only control
   const apps = { state: "ready" as const, apps: connectedAppsFrom([{ client: { id: "c1", name: "Claude" }, granted_at: "2026-12-08T18:00:00Z" }, { client: { id: "c2", name: "Demo AI App" }, granted_at: "2026-12-01T18:00:00Z" }]) };
   const props = { address: "https://demo.example/api/mcp", apps, copied: false, office: { enabled: true, timezone: "America/Los_Angeles", soapText: false, allowWrites: false }, onCopy: () => {}, onDisconnect: () => {}, onSave: () => {}, saveError: "", saving: false };
   const html = renderToStaticMarkup(createElement(McpConnectorSettingsView, { ...props, owner: true }));
-  for (const label of ["G.O.A.T.+", "G.O.A.T.+ For This Office", "Office Time Zone", "G.O.A.T.+ Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
+  for (const label of ["G.O.A.T.+", "G.O.A.T.+ Read", "Office Time Zone", "G.O.A.T.+ Address", "Your Connected Apps", "Pacific Time", "Claude", "Demo AI App", "Connected 12/08/2026"]) assert.ok(html.includes(label), label);
   assert.equal(html.match(/>Disconnect</g)?.length, 2);
   // The shared ToggleSwitch knob is white by design; no box or row may be light.
   assert.doesNotMatch(html.replace(/rounded-full bg-white shadow/g, ""), /GOAT(?!\.)|bg-white|bg-amber|bg-yellow|cream|#fff/);
@@ -808,13 +808,13 @@ function ENCOUNTER_COLUMNS_SAFE() {
 }
 
 // ---- Registry and MCP handshake -------------------------------------------
-test("with the writes switch off, only the 21 read tools are registered", () => {
+test("with the writes switch off, only the 22 read tools are registered", () => {
   const tools = registeredTools({ writesEnabled: false });
   assert.deepEqual(tools.map((t) => t.name), [
     "goat_patient_snapshot", "goat_whoami", "goat_search_patients", "goat_get_patient", "goat_schedule_day", "goat_visits",
     "goat_case_read", "goat_list_todos", "goat_list_cases", "goat_billing_for_patient", "goat_billing_totals", "goat_list_encounters", "goat_read_encounter",
     "goat_daily_briefing", "goat_attention_today", "goat_list_key_dates", "goat_list_contacts", "goat_list_files",
-    "goat_case_flow", "goat_mri_due", "goat_referral_emails",
+    "goat_case_flow", "goat_mri_due", "goat_referral_emails", "goat_referral_email_draft",
   ]);
   assert.ok(tools.every((t) => t.kind === "read"));
 });
@@ -839,7 +839,7 @@ test("real MCP handshake: initialize, tools/list, tools/call", async () => {
   assert.equal(init.body.result.serverInfo.name, "mynotegoat");
   const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
   const names = list.body.result.tools.map((t: { name: string }) => t.name);
-  assert.equal(names.length, 21);
+  assert.equal(names.length, 22);
   assert.ok(list.body.result.tools.every((t: { annotations?: { readOnlyHint?: boolean } }) => t.annotations?.readOnlyHint === true));
   const call = await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "goat_schedule_day", arguments: { date: "today" } } });
   const payload = JSON.parse(call.body.result.content[0].text);
@@ -869,7 +869,7 @@ test("registry: four write tools, only with the writes switch; they are not read
   assert.ok(WRITE_TOOLS.every((t) => t.kind !== "read"));
   assert.ok(registeredTools({ writesEnabled: false }).every((t) => t.kind === "read"));
   const tools = registeredTools({ writesEnabled: true });
-  assert.equal(tools.length, 25);
+  assert.equal(tools.length, 26);
   assert.deepEqual(tools.filter((t) => t.kind !== "read").map((t) => `${t.name}:${t.kind}`), [
     "goat_prepare_new_patient:prepare", "goat_confirm_new_patient:confirm", "goat_prepare_booking:prepare", "goat_confirm_booking:confirm",
   ]);
@@ -882,7 +882,7 @@ test("registry: four write tools, only with the writes switch; they are not read
   };
   await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
   const list = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }[];
-  assert.equal(list.length, 25);
+  assert.equal(list.length, 26);
   for (const t of list) {
     const write = /prepare|confirm/.test(t.name);
     assert.equal(t.annotations.readOnlyHint, !write, t.name);
@@ -902,7 +902,7 @@ test("a role that can't edit never sees the write tools, and the server refuses 
   };
   await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
   const names = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools.map((t: { name: string }) => t.name) as string[];
-  assert.equal(names.length, 21);
+  assert.equal(names.length, 22);
   assert.ok(!names.some((n) => /prepare|confirm/.test(n)));
   for (const [tool, args] of [[prepPatient, NEW_PATIENT], [confPatient, { confirm_token: "x".repeat(40) }], [prepBooking, { patient: "Rosa Quill", date: "12/09/2026" }], [confBooking, { confirm_token: "x".repeat(40) }]] as const) {
     const r = await run(tool, staff, args);
@@ -1296,6 +1296,13 @@ test("no write calls and no service-role key in connector code", () => {
       assert.match(src, /\.insert\(\{ workspace_id: workspaceId, key: NOTES_KEY, value \}\)/);
       assert.match(src, /\.update\(\{ \[patch\.column\]: patch\.referrals, matrix: patch\.matrix, last_update: patch\.last_update \}\)/);
       assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
+    } else if (f.endsWith(join("lib", "mcp", "file-writer.ts"))) {
+      // Referral PDF: the files list / saved signature in workspace_kv only (insert only when the row is missing,
+      // else ONE compare-and-swap update). The PDF itself is a storage upload that never overwrites. No upsert, delete or rpc.
+      assert.deepEqual(inserts, [".insert(", ".update("], `only the workspace_kv insert/update are allowed in ${f}`);
+      assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
+      assert.match(src, /upsert: false/);
+      assert.doesNotMatch(src, /\.remove\(|\.move\(|\.copy\(/);
     } else {
       assert.deepEqual(inserts, [], `write call in ${f}`);
     }

@@ -16,6 +16,7 @@ import { DEFAULT_OFFICE_TIMEZONE, MCP_CONNECTOR_KEY, normalizeConnectorSwitch } 
 import type { McpAuditSink, McpBackend, McpReader } from "@/lib/mcp/reader";
 import type { McpWriter } from "@/lib/mcp/writer";
 import { NO_REFERRAL_WRITER, type McpReferralWriter } from "@/lib/mcp/referral-writer";
+import { NO_FILE_WRITER, type McpFileWriter } from "@/lib/mcp/file-writer";
 
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
@@ -48,10 +49,12 @@ export interface McpCaller {
   confirmSecret: string;
   /** MCP_CONNECTOR_REFERRAL_WRITES_ENABLED was on for this request. */
   referralWrites: boolean;
-  /** The office owner's "G.O.A.T.+ Can Save Changes" switch (off by default). */
+  /** The office owner's "G.O.A.T.+ Write" switch (off by default). */
   officeWrites: boolean;
   /** Referral saves: update one case's referral list (compare-and-swap on updated_at). */
   referrals: McpReferralWriter;
+  /** Referral PDF: upload one new PDF, list it in Patient Files, the saved Referral signature (compare-and-swap). */
+  files: McpFileWriter;
   /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
   clientId: string;
 }
@@ -190,6 +193,7 @@ export async function resolveSession(
       referralWrites: opts.referralWrites === true,
       officeWrites: sw.allowWrites,
       referrals: backend.referralsFor?.(token) ?? NO_REFERRAL_WRITER,
+      files: backend.filesFor?.(token) ?? NO_FILE_WRITER,
       clientId: tokenClientId(token),
     },
   };

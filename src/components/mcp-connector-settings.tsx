@@ -161,7 +161,7 @@ export function McpConnectorSettingsView({
   onSave: (patch: ConnectorPatch) => void;
   owner: boolean;
   saveError: string;
-  /** This site offers G.O.A.T.+ referral saves (referral flag on): show "G.O.A.T.+ Can Save Changes". */
+  /** This site offers G.O.A.T.+ referral saves (referral flag on): show "G.O.A.T.+ Write". */
   saves?: boolean;
   saving: boolean;
 }) {
@@ -171,11 +171,11 @@ export function McpConnectorSettingsView({
       {office ? (
         <>
           <div className={rowClass}>
-            <span className="text-sm font-semibold">G.O.A.T.+ For This Office</span>
+            <span className="text-sm font-semibold">G.O.A.T.+ Read</span>
             <span className="flex items-center gap-2">
               <span className="text-sm text-[var(--text-muted)]">{office.enabled ? "On" : "Off"}</span>
               <ToggleSwitch
-                ariaLabel="G.O.A.T.+ For This Office"
+                ariaLabel="G.O.A.T.+ Read"
                 checked={office.enabled}
                 disabled={!owner || saving}
                 onChange={(enabled) => onSave({ enabled })}
@@ -185,11 +185,11 @@ export function McpConnectorSettingsView({
           </div>
           {saves && office.enabled ? (
             <div className={rowClass}>
-              <span className="text-sm font-semibold">G.O.A.T.+ Can Save Changes</span>
+              <span className="text-sm font-semibold">G.O.A.T.+ Write</span>
               <span className="flex items-center gap-2">
                 <span className="text-sm text-[var(--text-muted)]">{office.allowWrites ? "On" : "Off"}</span>
                 <ToggleSwitch
-                  ariaLabel="G.O.A.T.+ Can Save Changes"
+                  ariaLabel="G.O.A.T.+ Write"
                   checked={office.allowWrites}
                   disabled={!owner || saving}
                   onChange={(allowWrites) => onSave({ allowWrites })}
