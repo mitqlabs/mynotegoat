@@ -56,8 +56,8 @@ const asObj = (v: unknown): Record<string, unknown> => (v && typeof v === "objec
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-const TYPE_LABEL: Record<ReferralType, string> = { specialist: "Specialist", mri_ct: "MRI / CT", xray: "X-Ray" };
-const COLUMN: Record<ReferralType, "specialist_referrals" | "mri_referrals" | "xray_referrals"> = {
+export const TYPE_LABEL: Record<ReferralType, string> = { specialist: "Specialist", mri_ct: "MRI / CT", xray: "X-Ray" };
+export const COLUMN: Record<ReferralType, "specialist_referrals" | "mri_referrals" | "xray_referrals"> = {
   specialist: "specialist_referrals",
   mri_ct: "mri_referrals",
   xray: "xray_referrals",
@@ -92,7 +92,7 @@ export function referralWriteGate(caller: McpCaller): Gate {
 // ---- Cases and contacts ---------------------------------------------------------
 
 /** One case from a name: open cases first; a closed one only when it's the only match. */
-function pickCase(caller: McpCaller, patients: PatientRowLite[], query: string): ToolResult | { patient: PatientRowLite } {
+export function pickCase(caller: McpCaller, patients: PatientRowLite[], query: string): ToolResult | { patient: PatientRowLite } {
   const closed = new Set(caller.closedStatuses.map((s) => s.trim().toLowerCase()));
   const open = patients.filter((p) => !closed.has((p.case_status || "").trim().toLowerCase()));
   const first = pickPatient(caller, open, query);
@@ -744,7 +744,7 @@ type ReferralPick =
   | { ok: true; entry: Record<string, unknown> }
   | { ok: false; data: Record<string, unknown> };
 
-function referralSummary(type: ReferralType, e: Record<string, unknown>) {
+export function referralSummary(type: ReferralType, e: Record<string, unknown>) {
   return {
     referral_id: str(e.id),
     ...(type === "specialist" ? { specialist: str(e.specialist) } : { imaging_center: str(e.center), study: str(e.modalityLabel), body_parts: regionsSummary(e.regions, e.lateralityByRegion) }),
@@ -752,7 +752,7 @@ function referralSummary(type: ReferralType, e: Record<string, unknown>) {
   };
 }
 
-function pickReferral(type: ReferralType, list: unknown[], a: { referral_id?: string; contact?: string; current_sent_date?: string }, contacts: ContactLite[], today: string): ReferralPick {
+export function pickReferral(type: ReferralType, list: unknown[], a: { referral_id?: string; contact?: string; current_sent_date?: string }, contacts: ContactLite[], today: string): ReferralPick {
   const all = list.map(asObj).filter((e) => e.isPrior !== true);
   let hits = all;
   if (a.referral_id?.trim()) {

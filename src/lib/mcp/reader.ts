@@ -11,6 +11,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabaseWriter, type McpWriter } from "@/lib/mcp/writer";
 import { supabaseReferralWriter, type McpReferralWriter } from "@/lib/mcp/referral-writer";
+import { supabaseFileWriter, type McpFileWriter } from "@/lib/mcp/file-writer";
 
 export interface McpUser {
   id: string;
@@ -159,6 +160,8 @@ export interface McpBackend {
   writerFor(token: string): McpWriter;
   /** Referral saves only: update one case's referral list with the person's own token. */
   referralsFor?(token: string): McpReferralWriter;
+  /** Referral PDF only: one new file upload + the files list / saved signature, with the person's own token. */
+  filesFor?(token: string): McpFileWriter;
 }
 
 const PAGE = 1000;
@@ -279,6 +282,9 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
     },
     referralsFor(token) {
       return supabaseReferralWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    filesFor(token) {
+      return supabaseFileWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
   };
 }
