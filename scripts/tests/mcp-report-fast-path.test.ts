@@ -22,6 +22,8 @@ import type { ToolDef, ToolResult } from "../../src/lib/mcp/tools/shared";
 import {
   applyMriReviewedTool,
   confirmApplyMriReviewedTool,
+  applySpecialistSentMacroTool,
+  confirmApplySpecialistSentMacroTool,
   confirmCopyForwardReexamTool,
   confirmUpdateReexamFindingsTool,
   copyForwardReexamTool,
@@ -65,6 +67,15 @@ function makePatient(): PatientRowLite {
     is_cash_patient: false,
     location_id: "loc-1",
     related_cases: null,
+    specialist_referrals: [
+      {
+        id: "spec-1",
+        specialist: "Dr. Oak",
+        specialty: "Pain Management",
+        sentDate: "11/05/2026",
+        regions: ["Lumbar Spine"],
+      },
+    ],
     mri_referrals: [
       {
         id: "mri-1",
@@ -201,6 +212,7 @@ interface Store {
 
 function makeStore(opts?: {
   includeCustomMriMacro?: boolean;
+  includeCustomSpecialistMacro?: boolean;
   includePlanCoverage?: boolean;
   npTrimEnabled?: boolean;
 }): Store {
@@ -217,6 +229,21 @@ function makeStore(opts?: {
       questions: [
         { id: "regions", label: "MRI Regions", options: ["Cervical Spine", "Thoracic Spine", "Lumbar Spine"], multiSelect: true },
         { id: "mri_date", label: "MRI Date", options: [], dateInput: true, dateFillFrom: "mriDone" },
+      ],
+      active: true,
+    });
+  }
+
+  if (opts?.includeCustomSpecialistMacro !== false) {
+    templates.push({
+      id: "macro-referral-specialist",
+      section: "plan",
+      buttonName: "Referral to Specialist",
+      setName: "PI Macros",
+      body: "<p>Patient was referred to {{SPECIALIST_REFERRED}} on [[sent_date]] for [[regions]].</p>",
+      questions: [
+        { id: "sent_date", label: "Sent Date", options: [], dateInput: true, dateFillFrom: "pmSent" },
+        { id: "regions", label: "Regions", options: ["Cervical Spine", "Lumbar Spine"], multiSelect: true },
       ],
       active: true,
     });
@@ -442,6 +469,7 @@ test("registry & instructions: read tool always registered; 6 write tools gated 
   assert.match(instr, /goat_copy_forward_reexam/);
   assert.match(instr, /goat_update_reexam_findings/);
   assert.match(instr, /goat_apply_mri_reviewed/);
+  assert.match(instr, /goat_apply_specialist_sent_macro/);
 });
 
 // ---- 2. goat_report_session_plan -------------------------------------------
@@ -474,6 +502,16 @@ test("goat_report_session_plan returns timeline, carry-forward settings, ROM/Mus
   assert.equal(charge.found, true);
   assert.equal(charge.procedure_code, "76140");
   assert.equal(charge.effective_unit_price, 175); // 12/18/2026 uses 11/01/2026 schedule!
+
+  const specSummary = d.specialist_sent_summary as Record<string, unknown>;
+  const specRefs = specSummary.referrals_with_sent_date as Array<Record<string, unknown>>;
+  assert.equal(specRefs.length, 1);
+  assert.equal(specRefs[0].specialist, "Dr. Oak");
+  assert.equal(specRefs[0].sent_date, "11/05/2026");
+  assert.equal((specRefs[0].matched_encounter as Record<string, unknown>).encounter_id, "enc-re-1");
+  const specMacro = specSummary.specialist_sent_macro as Record<string, unknown>;
+  assert.equal(specMacro.source, "workspace");
+  assert.equal(specMacro.uses_specialist_picker, true);
 });
 
 // ---- 3. Copy forward existing re-exam (Plan protection + dropNpHistory) ----
@@ -765,6 +803,69 @@ test("bad, tampered, expired, wrong-tool, and wrong-person confirm tokens are re
   const rExp = await run(confirmCopyForwardReexamTool, caller, { confirm_token: token }, expiredNow);
   assert.equal(rExp.ok, false);
   assert.equal(rExp.reason, "expired");
+});
+
+
+// ---- 11. Specialist Sent macro (workspace {{SPECIALIST_REFERRED}} + CAS + duplicate) ----
+test("goat_apply_specialist_sent_macro: auto-resolves Sent Date & specialist, expands {{SPECIALIST_REFERRED}} macro on that date, prevents duplicates", async () => {
+  const store = makeStore({ includeCustomSpecialistMacro: true });
+  store.conflictOnceOnUpdate = true;
+  const caller = makeCaller(store);
+
+  // Omit sent_date & specialist_name -> auto-resolved from patient's specialist_referrals (11/05/2026 -> enc-re-1)
+  const prev = await run(applySpecialistSentMacroTool, caller, { patient_name: "John Smith" });
+  assert.equal(prev.ok, true);
+  const pd = prev.data as Record<string, unknown>;
+  const mp = pd.macro_preview as Record<string, unknown>;
+  assert.equal(mp.source, "workspace");
+  assert.equal(mp.section, "plan");
+  assert.equal(mp.sent_date, "11/05/2026");
+  assert.match(String(mp.rendered_text), /Dr\. Oak \(Pain Management\)/);
+  assert.match(String(mp.rendered_text), /11\/05\/2026/);
+  assert.match(String(mp.rendered_text), /Lumbar Spine/);
+  assert.equal(store.updateCalls, 0);
+
+  const token = String(pd.confirm_token);
+  const conf = await run(confirmApplySpecialistSentMacroTool, caller, { confirm_token: token });
+  assert.equal(conf.ok, true);
+  assert.equal(store.updateCalls, 2); // 1st conflicted, 2nd succeeded via CAS retry!
+  const enc = store.encounters.find((e) => e.id === "enc-re-1")!;
+  assert.match(enc.soap.plan, /Dr\. Oak \(Pain Management\)/);
+  assert.equal(enc.macro_runs.some((r) => r.answers.__specialist_referred__ === "Dr. Oak (Pain Management)"), true);
+
+  // Confirm again is idempotent
+  const conf2 = await run(confirmApplySpecialistSentMacroTool, caller, { confirm_token: token });
+  assert.equal(conf2.ok, true);
+  assert.equal((conf2.data as Record<string, unknown>).already_saved, true);
+
+  // Re-preview detects duplicate macro -> already_complete
+  const dupPrev = await run(applySpecialistSentMacroTool, caller, { patient_name: "John Smith" });
+  assert.equal(dupPrev.ok, true);
+  assert.equal((dupPrev.data as Record<string, unknown>).already_complete, true);
+});
+
+// ---- 12. Specialist Sent macro built-in fallback + signed guard ------------
+test("goat_apply_specialist_sent_macro: falls back to built-in macro when workspace has none and refuses signed encounters", async () => {
+  const store = makeStore({ includeCustomSpecialistMacro: false });
+  const caller = makeCaller(store);
+
+  const prev = await run(applySpecialistSentMacroTool, caller, {
+    patient_id: "pt-john",
+    sent_date: "11/05/2026",
+  });
+  assert.equal(prev.ok, true);
+  const pd = prev.data as Record<string, unknown>;
+  assert.equal((pd.macro_preview as Record<string, unknown>).source, "built_in_fallback");
+  assert.match(String((pd.macro_preview as Record<string, unknown>).rendered_text), /Dr\. Oak \(Pain Management\)/);
+
+  // Refuses signed encounter
+  const signedRes = await run(applySpecialistSentMacroTool, caller, {
+    patient_id: "pt-john",
+    sent_date: "10/05/2026",
+    specialist_name: "Dr. Oak",
+  });
+  assert.equal(signedRes.ok, false);
+  assert.equal(signedRes.reason, "conflict");
 });
 
 // ---- Runner ----------------------------------------------------------------

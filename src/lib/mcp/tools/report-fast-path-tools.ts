@@ -42,9 +42,11 @@ import {
   extractObjectiveRom,
   findMriEvaluationTreatment,
   findMriReviewedMacro,
+  findSpecialistSentMacro,
   hasActivePlanCoverage,
   htmlToPlainText,
   renderMriReviewedMacro,
+  renderSpecialistSentMacro,
   resolveMriEvaluationCharge,
   type MusculatureUpdatesInput,
   type RomUpdateInput,
@@ -255,6 +257,53 @@ function asMriReferrals(raw: unknown): MriRefLike[] {
   return normalizeReferralList(arr) as MriRefLike[];
 }
 
+
+interface SpecialistRefLike {
+  specialist?: string;
+  name?: string;
+  provider?: string;
+  specialty?: string;
+  sentDate?: string;
+  scheduledDate?: string;
+  completedDate?: string;
+  regions?: string[];
+}
+
+function asSpecialistReferralsWithSent(patient: PatientRowLite): Array<{
+  specialist: string;
+  specialty: string;
+  sentDateUs: string;
+  regions: string[];
+}> {
+  const rawList = Array.isArray(patient.specialist_referrals)
+    ? patient.specialist_referrals.filter((x): x is object => Boolean(x) && typeof x === "object")
+    : [];
+  const normalized = normalizeReferralList(rawList) as SpecialistRefLike[];
+  const out: Array<{ specialist: string; specialty: string; sentDateUs: string; regions: string[] }> = [];
+  for (const r of normalized) {
+    const sentDateUs = toUsDateString(str(r.sentDate));
+    if (!sentDateUs) continue;
+    const specialist = str(r.specialist) || str(r.name) || str(r.provider);
+    const regions = Array.isArray(r.regions) ? r.regions.map((x) => str(x).trim()).filter(Boolean) : [];
+    out.push({ specialist, specialty: str(r.specialty), sentDateUs, regions });
+  }
+  if (!out.length) {
+    const matrix = (patient.matrix && typeof patient.matrix === "object"
+      ? patient.matrix
+      : {}) as Record<string, unknown>;
+    const legacyRaw = str(matrix.specialistSent).trim();
+    const dateMatch = /(\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})/.exec(legacyRaw);
+    if (dateMatch) {
+      const sentDateUs = toUsDateString(dateMatch[1]);
+      if (sentDateUs) {
+        const rest = legacyRaw.replace(dateMatch[0], "").replace(/^[-\s:,]+/, "").trim();
+        out.push({ specialist: rest, specialty: "", sentDateUs, regions: [] });
+      }
+    }
+  }
+  return out;
+}
+
 function extractMriRegionsFromPatient(patient: PatientRowLite, mriDateUs?: string): string[] {
   const refs = asMriReferrals(patient.mri_referrals);
   if (!refs.length) return [];
@@ -443,6 +492,39 @@ export const reportSessionPlanTool: ToolDef = {
     // MRI referrals, macro & charge resolution
     const mriReferrals = asMriReferrals(patient.mri_referrals);
     const mriMacro = findMriReviewedMacro(cfg.macroLibrary);
+    const specMacro = findSpecialistSentMacro(cfg.macroLibrary);
+    const specSentRefs = asSpecialistReferralsWithSent(patient).map((r) => {
+      const sentKey = dateKey(r.sentDateUs);
+      const matchedEnc = encounters.find((e) => dateKey(e.encounter_date) === sentKey) ?? null;
+      const preview = matchedEnc
+        ? renderSpecialistSentMacro({
+            library: cfg.macroLibrary,
+            sentDateUs: r.sentDateUs,
+            specialistName: r.specialist,
+            specialty: r.specialty,
+            regions: r.regions,
+            renderContext: buildRenderContext(patient, r.sentDateUs),
+            dateContext: buildMacroDateContext(patient, r.sentDateUs),
+            existingSectionHtml: matchedEnc.soap[specMacro.section] ?? "",
+            existingMacroRuns: matchedEnc.macro_runs,
+          })
+        : null;
+      return {
+        specialist: r.specialist,
+        specialty: r.specialty,
+        sent_date: r.sentDateUs,
+        regions: r.regions,
+        matched_encounter: matchedEnc
+          ? {
+              encounter_id: matchedEnc.id,
+              visit_date: toUsDateString(matchedEnc.encounter_date) || matchedEnc.encounter_date,
+              appointment_type: matchedEnc.appointment_type,
+              signed: matchedEnc.signed,
+              macro_already_applied: preview?.alreadyApplied ?? false,
+            }
+          : null,
+      };
+    });
     const mriTreatment = findMriEvaluationTreatment(cfg.billingLibrary);
     const todayUs = toUsDateString(now.toISOString().slice(0, 10));
     const mriEvalPrice = mriTreatment
@@ -488,6 +570,16 @@ export const reportSessionPlanTool: ToolDef = {
                 price_list_label: priceListLabelFor(todayUs, cfg.priceSchedules),
               }
             : { found: false },
+        },
+        specialist_sent_summary: {
+          referrals_with_sent_date: specSentRefs,
+          specialist_sent_macro: {
+            source: specMacro.source,
+            macro_id: specMacro.macroId,
+            button_name: specMacro.buttonName,
+            section: specMacro.section,
+            uses_specialist_picker: specMacro.usesSpecialistPicker,
+          },
         },
       },
     };
@@ -1561,6 +1653,351 @@ export const confirmApplyMriReviewedTool: ToolDef = {
   },
 };
 
+
+// ============================================================================
+// TOOL 8 & 9: goat_apply_specialist_sent_macro + goat_confirm_apply_specialist_sent_macro
+// ============================================================================
+
+interface ApplySpecialistSentPayload {
+  patient_id: string;
+  encounter_id: string;
+  visit_date: string;
+  sent_date: string;
+  specialist_display: string;
+  section: EncounterSection;
+  macro_id: string;
+  macro_name: string;
+  macro_run_id: string;
+  macro_html: string;
+  macro_plain: string;
+  macro_answers: Record<string, string | string[]>;
+  expected_section_hash: string;
+}
+
+export const applySpecialistSentMacroTool: ToolDef = {
+  name: "goat_apply_specialist_sent_macro",
+  title: "Apply Specialist Sent Macro (Preview)",
+  logTitle: "Previewed Specialist Sent macro",
+  kind: "prepare",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 1 of 2 (saves NOTHING). Whenever a patient's specialist referral is marked Sent on a date, previews applying NoteGoat's exact specialist-referral macro (checking workspace custom macros with {{SPECIALIST_REFERRED}} first, then built-in fallback) into the encounter on that Sent Date. Refuses signed encounters and prevents duplicate macros. Returns a confirm_token for goat_confirm_apply_specialist_sent_macro.",
+  input: z.object({
+    ...reportPatientLookupShape,
+    sent_date: z.string().trim().min(1).max(40).optional().describe("The Specialist Sent Date (MM/DD/YYYY or YYYY-MM-DD). Auto-resolved from the patient's specialist referrals if omitted and unambiguous."),
+    specialist_name: z.string().trim().min(1).max(160).optional().describe("Optional specialist name (auto-resolved from the matching specialist referral on sent_date if omitted)."),
+    specialty: z.string().trim().min(1).max(120).optional().describe("Optional specialty (e.g. Pain Management, Orthopedic Surgery)."),
+    regions: z.array(z.string().trim().min(1).max(80)).max(12).optional().describe("Optional body regions."),
+    encounter_id: z.string().trim().min(1).max(120).optional().describe("Optional target encounter id (defaults to the encounter on sent_date)."),
+    visit_date: z.string().trim().min(1).max(40).optional().describe("Optional target visit date override (defaults to sent_date)."),
+    section: z.enum(["subjective", "objective", "assessment", "plan"]).optional().describe("Optional SOAP section override (defaults to the macro's configured section, e.g. plan)."),
+  }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const args = rawArgs as Record<string, unknown>;
+    const arg = reportPatientArgOf(args);
+    if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+
+    const patients = await loadPatients(caller);
+    if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
+    const picked = pickCase(caller, patients, arg);
+    if (!("patient" in picked)) return picked;
+    const patient = picked.patient;
+
+    const [encRes, cfg] = await Promise.all([
+      caller.encounters.encountersForPatient(caller.workspaceId, patient.id),
+      loadOfficeReportConfig(caller),
+    ]);
+    if (!encRes.ok || !cfg) return { ok: false, reason: "error", refusal: CANT_READ };
+
+    const todayIso = isoDateInZone(now, caller.timezone);
+    const specRefs = asSpecialistReferralsWithSent(patient);
+    let sentDateUs = normalizeDateToUs(str(args.sent_date), todayIso);
+    let specialistName = str(args.specialist_name).trim();
+    let specialty = str(args.specialty).trim();
+    let regions = Array.isArray(args.regions) ? (args.regions as string[]) : [];
+
+    if (!sentDateUs) {
+      if (specRefs.length === 0) {
+        return {
+          ok: false,
+          reason: "input",
+          refusal: `No specialist referral with a Sent Date was found for ${displayName(patient.full_name)}. Provide sent_date explicitly.`,
+        };
+      }
+      if (specRefs.length > 1) {
+        return {
+          ok: true,
+          data: {
+            needs_choice: true,
+            message: "More than one specialist referral has a Sent Date. Ask Mike which one to apply.",
+            candidates: specRefs.map((r) => ({
+              specialist: r.specialist,
+              specialty: r.specialty,
+              sent_date: r.sentDateUs,
+              regions: r.regions,
+            })),
+          },
+        };
+      }
+      sentDateUs = specRefs[0].sentDateUs;
+    }
+
+    // Fill specialist details from the matching referral on sentDateUs when omitted.
+    const sentKey = dateKey(sentDateUs);
+    const matchedRef =
+      specRefs.find((r) => dateKey(r.sentDateUs) === sentKey) ??
+      (specRefs.length === 1 ? specRefs[0] : null);
+    if (!specialistName && matchedRef?.specialist) specialistName = matchedRef.specialist;
+    if (!specialty && matchedRef?.specialty) specialty = matchedRef.specialty;
+    if (!regions.length && matchedRef?.regions?.length) regions = matchedRef.regions;
+
+    const encounters = sortEncountersChrono(encRes.data);
+    const encIdArg = str(args.encounter_id).trim();
+    const visitDateOverrideUs = normalizeDateToUs(str(args.visit_date), todayIso);
+    const targetDateKey = dateKey(visitDateOverrideUs ?? sentDateUs);
+
+    const targetEnc = encIdArg
+      ? (encounters.find((e) => e.id === encIdArg) ?? null)
+      : (encounters.find((e) => dateKey(e.encounter_date) === targetDateKey) ?? null);
+
+    if (!targetEnc) {
+      return {
+        ok: false,
+        reason: "other",
+        refusal: `I couldn't find an encounter on ${visitDateOverrideUs ?? sentDateUs} for ${displayName(patient.full_name)}. Create or copy forward that visit first, or pass encounter_id / visit_date.`,
+      };
+    }
+    if (targetEnc.signed) {
+      return {
+        ok: false,
+        reason: "conflict",
+        refusal: `The encounter on ${toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date} is closed (signed). Reopen it in NoteGoat first before applying the Specialist Sent macro.`,
+      };
+    }
+
+    const resolvedVisitDateUs = toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date;
+    const sectionOverride = args.section as EncounterSection | undefined;
+    const defaultSection = findSpecialistSentMacro(cfg.macroLibrary).section;
+
+    const macroRes = renderSpecialistSentMacro({
+      library: cfg.macroLibrary,
+      sentDateUs,
+      specialistName,
+      specialty,
+      regions,
+      renderContext: buildRenderContext(patient, resolvedVisitDateUs),
+      dateContext: buildMacroDateContext(patient, resolvedVisitDateUs),
+      existingSectionHtml: targetEnc.soap[sectionOverride ?? defaultSection] ?? "",
+      existingMacroRuns: targetEnc.macro_runs,
+      sectionOverride,
+    });
+
+    if (macroRes.alreadyApplied) {
+      return {
+        ok: true,
+        recordId: targetEnc.id,
+        data: {
+          saved: false,
+          already_complete: true,
+          message: `The Specialist Sent macro for ${macroRes.specialistDisplay || "this referral"} on ${sentDateUs} is already on the ${resolvedVisitDateUs} encounter. Nothing to change.`,
+          encounter: {
+            encounter_id: targetEnc.id,
+            visit_date: resolvedVisitDateUs,
+            appointment_type: targetEnc.appointment_type,
+          },
+          macro_preview: {
+            source: macroRes.source,
+            button_name: macroRes.buttonName,
+            section: macroRes.section,
+            rendered_text: macroRes.plainText,
+            already_applied: true,
+          },
+          note: NOTHING_SENT,
+        },
+      };
+    }
+
+    const payload: ApplySpecialistSentPayload = {
+      patient_id: patient.id,
+      encounter_id: targetEnc.id,
+      visit_date: resolvedVisitDateUs,
+      sent_date: sentDateUs,
+      specialist_display: macroRes.specialistDisplay,
+      section: macroRes.section,
+      macro_id: macroRes.macroId,
+      macro_name: macroRes.buttonName,
+      macro_run_id: macroRes.runId,
+      macro_html: macroRes.html,
+      macro_plain: macroRes.plainText,
+      macro_answers: macroRes.answers,
+      expected_section_hash: sha256(targetEnc.soap[macroRes.section] ?? ""),
+    };
+
+    const confirm_token = mintConfirmToken(
+      caller.confirmSecret,
+      { k: "specialist_sent_macro", u: caller.userId, w: caller.workspaceId, p: payload },
+      now.getTime(),
+    );
+
+    return {
+      ok: true,
+      recordId: targetEnc.id,
+      data: {
+        saved: false,
+        patient: patientSummary(caller, patient),
+        encounter: {
+          encounter_id: targetEnc.id,
+          visit_date: resolvedVisitDateUs,
+          appointment_type: targetEnc.appointment_type,
+        },
+        macro_preview: {
+          will_apply: true,
+          already_applied: false,
+          source: macroRes.source,
+          macro_id: macroRes.macroId,
+          button_name: macroRes.buttonName,
+          section: macroRes.section,
+          sent_date: sentDateUs,
+          specialist: macroRes.specialistDisplay,
+          regions: macroRes.regionsUsed,
+          rendered_text: macroRes.plainText,
+        },
+        confirm_token,
+        expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60_000),
+        next_step:
+          "Show Mike the exact Specialist Sent macro text and target encounter date/section. Only after a clear yes, call goat_confirm_apply_specialist_sent_macro with this confirm_token unchanged.",
+        note: NOTHING_SENT,
+      },
+    };
+  },
+};
+
+export const confirmApplySpecialistSentMacroTool: ToolDef = {
+  name: "goat_confirm_apply_specialist_sent_macro",
+  title: "Apply Specialist Sent Macro (Confirm & Save)",
+  logTitle: "Applied Specialist Sent macro",
+  kind: "confirm",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 2 of 2. Saves the exact Specialist Sent macro previewed by goat_apply_specialist_sent_macro. Call ONLY after the human explicitly confirms.",
+  input: z.object({ confirm_token: z.string().trim().min(10).max(16000) }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const { confirm_token } = rawArgs as { confirm_token: string };
+    const opened = openConfirmToken<ApplySpecialistSentPayload>(
+      caller.confirmSecret,
+      confirm_token,
+      { k: "specialist_sent_macro", u: caller.userId, w: caller.workspaceId },
+      now.getTime(),
+    );
+    if (!opened.ok) {
+      return {
+        ok: false,
+        reason: opened.why === "expired" ? "expired" : "input",
+        refusal: TOKEN_REFUSAL[opened.why],
+      };
+    }
+    const p = opened.claims.p;
+
+    for (let attempt = 0; attempt < SAVE_TRIES; attempt++) {
+      const encRes = await caller.encounters.encounterById(caller.workspaceId, p.encounter_id);
+      if (!encRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+      const enc = encRes.data;
+      if (!enc) return { ok: false, reason: "other", refusal: "That encounter no longer exists. Nothing was saved." };
+      if (enc.signed) return { ok: false, reason: "conflict", refusal: "That encounter was closed (signed) since the preview. Nothing was saved." };
+
+      const currentSectionHtml = enc.soap[p.section] ?? "";
+      const alreadyThere =
+        htmlToPlainText(currentSectionHtml).toLowerCase().includes(p.macro_plain.toLowerCase()) ||
+        enc.macro_runs.some((r) => r.id === p.macro_run_id);
+
+      if (alreadyThere) {
+        return {
+          ok: true,
+          repeat: true,
+          recordId: enc.id,
+          data: {
+            saved: true,
+            already_saved: true,
+            encounter_id: enc.id,
+            visit_date: p.visit_date,
+            sent_date: p.sent_date,
+            section: p.section,
+            note: NOTHING_SENT,
+          },
+        };
+      }
+
+      if (sha256(currentSectionHtml) !== p.expected_section_hash) {
+        return {
+          ok: false,
+          reason: "conflict",
+          refusal: `That encounter's ${p.section} section was edited in NoteGoat since the preview. Please preview again before saving.`,
+        };
+      }
+
+      const nowIso = now.toISOString();
+      const nextSoap = {
+        ...enc.soap,
+        [p.section]: currentSectionHtml.trim()
+          ? `${currentSectionHtml.trim()}\n${p.macro_html}`
+          : p.macro_html,
+      };
+      const nextMacroRuns: EncounterMacroRunRecord[] = [
+        ...enc.macro_runs,
+        {
+          id: p.macro_run_id,
+          section: p.section,
+          macroId: p.macro_id,
+          macroName: p.macro_name,
+          body: p.macro_html,
+          answers: p.macro_answers,
+          generatedText: p.macro_html,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ];
+
+      const upd = await caller.encounters.updateEncounter(
+        caller.workspaceId,
+        enc.id,
+        enc.updated_at,
+        {
+          soap: nextSoap,
+          macro_runs: nextMacroRuns,
+          updated_at_record: nowIso,
+        },
+      );
+      if (upd.ok) {
+        return {
+          ok: true,
+          recordId: enc.id,
+          data: {
+            saved: true,
+            encounter_id: enc.id,
+            visit_date: p.visit_date,
+            sent_date: p.sent_date,
+            specialist: p.specialist_display,
+            section: p.section,
+            macro_applied: true,
+            note: NOTHING_SENT,
+          },
+        };
+      }
+      if (!upd.conflict) {
+        return { ok: false, reason: "error", refusal: `Couldn't save the Specialist Sent macro (${upd.error}). Nothing was saved.` };
+      }
+    }
+
+    return {
+      ok: false,
+      reason: "conflict",
+      refusal: "Someone else updated that encounter at the same time. Please preview again and confirm.",
+    };
+  },
+};
+
 export const REPORT_FAST_PATH_READ_TOOLS: ToolDef[] = [reportSessionPlanTool];
 
 export const REPORT_FAST_PATH_WRITE_TOOLS: ToolDef[] = [
@@ -1570,4 +2007,6 @@ export const REPORT_FAST_PATH_WRITE_TOOLS: ToolDef[] = [
   confirmUpdateReexamFindingsTool,
   applyMriReviewedTool,
   confirmApplyMriReviewedTool,
+  applySpecialistSentMacroTool,
+  confirmApplySpecialistSentMacroTool,
 ];

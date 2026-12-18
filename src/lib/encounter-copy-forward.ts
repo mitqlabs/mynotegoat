@@ -1065,3 +1065,230 @@ export function contentFingerprint(value: string): string {
   }
   return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0") + "-" + value.length.toString(16);
 }
+
+
+// ---------------------------------------------------------------------------
+// 7. Specialist Sent macro resolution, rendering & duplicate protection
+// ---------------------------------------------------------------------------
+
+export interface ResolvedSpecialistSentMacro {
+  source: "workspace" | "built_in_fallback";
+  macro: MacroTemplate | null;
+  macroId: string;
+  buttonName: string;
+  section: EncounterSection;
+  usesSpecialistPicker: boolean;
+}
+
+/**
+ * Find the office's Specialist Referral / Sent macro in its Macro Library
+ * (active only). Matches exact button names first, then any macro using
+ * {{SPECIALIST_REFERRED}}, then fuzzy specialist+referral/sent button names.
+ * Falls back to a deterministic built-in Plan template when none is saved.
+ */
+export function findSpecialistSentMacro(library: MacroLibraryConfig): ResolvedSpecialistSentMacro {
+  const active = library.templates.filter((t) => t.active);
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+  const exactNames = new Set([
+    "referral to specialist",
+    "sent for specialist",
+    "referred to specialist",
+    "specialist referral",
+    "specialist sent",
+  ]);
+
+  const exact = active.find((t) => exactNames.has(norm(t.buttonName)));
+  const byToken =
+    exact ??
+    active.find((t) => /\{\{\s*SPECIALIST_REFERRED\s*\}\}/.test(t.body));
+  const fuzzy =
+    byToken ??
+    active.find(
+      (t) =>
+        /\bspecialist\b/.test(norm(t.buttonName)) &&
+        /\b(referral|refer|referred|sent)\b/.test(norm(t.buttonName)),
+    );
+
+  if (fuzzy) {
+    return {
+      source: "workspace",
+      macro: fuzzy,
+      macroId: fuzzy.id,
+      buttonName: fuzzy.buttonName,
+      section: fuzzy.section,
+      usesSpecialistPicker: /\{\{\s*SPECIALIST_REFERRED\s*\}\}/.test(fuzzy.body),
+    };
+  }
+
+  return {
+    source: "built_in_fallback",
+    macro: null,
+    macroId: "built-in-referral-to-specialist",
+    buttonName: "Referral to Specialist",
+    section: "plan",
+    usesSpecialistPicker: false,
+  };
+}
+
+export interface RenderSpecialistSentResult {
+  source: "workspace" | "built_in_fallback";
+  macroId: string;
+  buttonName: string;
+  section: EncounterSection;
+  runId: string;
+  html: string;
+  plainText: string;
+  answers: MacroAnswerMap;
+  specialistDisplay: string;
+  sentDateUs: string;
+  regionsUsed: string[];
+  alreadyApplied: boolean;
+}
+
+/**
+ * Render NoteGoat's exact Specialist Sent / Referral macro for a given
+ * specialist and Sent Date, injecting {{SPECIALIST_REFERRED}}, date prefills,
+ * region prefills, show-if rules, drop-blank findings, and prompt spans.
+ */
+export function renderSpecialistSentMacro(input: {
+  library: MacroLibraryConfig;
+  sentDateUs: string;
+  specialistName: string;
+  specialty?: string;
+  regions?: string[];
+  renderContext: MacroRenderContext;
+  dateContext: MacroDateContext;
+  existingSectionHtml: string;
+  existingMacroRuns: readonly EncounterMacroRunRecord[];
+  sectionOverride?: EncounterSection;
+}): RenderSpecialistSentResult {
+  const resolved = findSpecialistSentMacro(input.library);
+  const section = input.sectionOverride ?? resolved.section;
+  const runId = createEncounterMacroRunId();
+  const cleanName = input.specialistName.trim();
+  const cleanSpec = (input.specialty ?? "").trim();
+  const specialistDisplay =
+    cleanSpec && !cleanName.toLowerCase().includes(cleanSpec.toLowerCase())
+      ? `${cleanName} (${cleanSpec})`
+      : cleanName;
+  const cleanRegions = (input.regions ?? []).map((r) => r.trim()).filter(Boolean);
+
+  if (resolved.macro) {
+    const macro = resolved.macro;
+    const answers: MacroAnswerMap = {};
+    for (const q of macro.questions) {
+      answers[q.id] = q.multiSelect ? [] : (q.options[0] ?? "");
+    }
+    Object.assign(answers, macroDatePrefills(macro.questions, input.dateContext));
+    Object.assign(answers, macroRegionPrefills(macro.questions, input.dateContext));
+
+    for (const q of macro.questions) {
+      const label = q.label.toLowerCase();
+      if (q.dateInput || q.dateFillFrom || /\bdate\b/.test(label)) {
+        answers[q.id] = input.sentDateUs;
+      } else if (
+        cleanRegions.length > 0 &&
+        (q.multiSelect || /region|area|spine|body\s*part/i.test(label))
+      ) {
+        answers[q.id] = q.multiSelect ? cleanRegions : cleanRegions.join(", ");
+      } else if (/specialist|doctor|provider|referred\s*to/i.test(label) && specialistDisplay) {
+        answers[q.id] = specialistDisplay;
+      }
+    }
+
+    const context: MacroRenderContext = { ...input.renderContext };
+    if (specialistDisplay) {
+      answers.__specialist_referred__ = specialistDisplay;
+      context.SPECIALIST_REFERRED = specialistDisplay;
+    }
+
+    const dropBlank = input.library.saltDefaults.dropBlankFindings === true;
+    const insertParts = macroInsertParts(macro.body, macro.questions, answers, { dropBlank });
+    let html = renderMacroTemplateWithPromptSpans(
+      insertParts.template,
+      insertParts.answers,
+      context,
+      runId,
+    );
+    html = maybePluralizeForLaterality(html, insertParts.answers, macro.questions, macro.buttonName);
+    const plainText = htmlToPlainText(html);
+
+    const alreadyApplied = isSpecialistMacroAlreadyApplied(
+      input.existingSectionHtml,
+      input.existingMacroRuns,
+      macro.id,
+      cleanName,
+      input.sentDateUs,
+      plainText,
+    );
+
+    return {
+      source: "workspace",
+      macroId: macro.id,
+      buttonName: resolved.buttonName,
+      section,
+      runId,
+      html,
+      plainText,
+      answers,
+      specialistDisplay,
+      sentDateUs: input.sentDateUs,
+      regionsUsed: cleanRegions,
+      alreadyApplied,
+    };
+  }
+
+  // Built-in fallback when workspace has no custom specialist referral macro.
+  const regionPart = cleanRegions.length ? ` regarding the ${cleanRegions.join(", ")}` : "";
+  const targetPart = specialistDisplay ? `to ${specialistDisplay}` : "to a specialist";
+  const plainText = `Patient was referred ${targetPart} on ${input.sentDateUs}${regionPart} for further evaluation and management.`;
+  const html = `<p>${escapeHtml(plainText)}</p>`;
+  const alreadyApplied = isSpecialistMacroAlreadyApplied(
+    input.existingSectionHtml,
+    input.existingMacroRuns,
+    resolved.macroId,
+    cleanName,
+    input.sentDateUs,
+    plainText,
+  );
+
+  return {
+    source: "built_in_fallback",
+    macroId: resolved.macroId,
+    buttonName: resolved.buttonName,
+    section,
+    runId,
+    html,
+    plainText,
+    answers: {
+      __specialist_referred__: specialistDisplay,
+      sent_date: input.sentDateUs,
+      ...(cleanRegions.length ? { regions: cleanRegions } : {}),
+    },
+    specialistDisplay,
+    sentDateUs: input.sentDateUs,
+    regionsUsed: cleanRegions,
+    alreadyApplied,
+  };
+}
+
+function isSpecialistMacroAlreadyApplied(
+  existingSectionHtml: string,
+  existingMacroRuns: readonly EncounterMacroRunRecord[],
+  macroId: string,
+  specialistName: string,
+  sentDateUs: string,
+  renderedPlain: string,
+): boolean {
+  const plainExisting = htmlToPlainText(existingSectionHtml).toLowerCase();
+  if (renderedPlain && plainExisting.includes(renderedPlain.toLowerCase())) return true;
+  const specLower = specialistName.toLowerCase();
+  return existingMacroRuns.some((r) => {
+    if (r.macroId !== macroId) return false;
+    const textLower = htmlToPlainText(r.generatedText).toLowerCase();
+    const sameSpec = !specLower || textLower.includes(specLower) || String(r.answers.__specialist_referred__ ?? "").toLowerCase().includes(specLower);
+    const sameDate = !sentDateUs || textLower.includes(sentDateUs) || Object.values(r.answers).some((v) => (Array.isArray(v) ? v.includes(sentDateUs) : v === sentDateUs));
+    return sameSpec && sameDate;
+  });
+}
