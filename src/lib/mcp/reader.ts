@@ -140,6 +140,8 @@ export interface McpReader {
   encounterNotesForPatient(workspaceId: string, patientId: string): Promise<Lookup<EncounterNoteTextRow[]>>;
   /** One note by id, with its text. Read-only; only called for people who can open notes. */
   encounterNoteById(workspaceId: string, encounterId: string): Promise<Lookup<EncounterNoteTextRow | null>>;
+  /** Read-only download of a file (or its .goat-text sidecar) from the office's private user-files bucket. null = not found. */
+  downloadFile?(storagePath: string): Promise<Lookup<Uint8Array | null>>;
 }
 
 /**
@@ -244,6 +246,21 @@ export function supabaseReader(db: SupabaseClient): McpReader {
       return pageAll<FileRowLite>((from, to) =>
         db.from("patient_files").select(FILE_COLUMNS).eq("workspace_id", workspaceId).order("id", { ascending: true }).range(from, to),
       );
+    },
+    async downloadFile(storagePath) {
+      try {
+        const { data, error } = await db.storage.from("user-files").download(storagePath);
+        if (error) {
+          const msg = error.message ?? "";
+          if (/not found|404|object_not_found/i.test(msg)) return { ok: true, data: null };
+          return { ok: false, error: msg || "download failed" };
+        }
+        if (!data) return { ok: true, data: null };
+        const buf = await data.arrayBuffer();
+        return { ok: true, data: new Uint8Array(buf) };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : "download failed" };
+      }
     },
   };
 }

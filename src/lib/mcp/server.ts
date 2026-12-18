@@ -19,6 +19,7 @@ import { REFERRAL_PDF_WRITE_TOOLS, referralEmailDraftTool } from "@/lib/mcp/tool
 import { GENERAL_NOTE_WRITE_TOOLS } from "@/lib/mcp/tools/general-note-tools";
 import { REFERRAL_STATUS_DATE_TOOLS } from "@/lib/mcp/tools/referral-status-date-tools";
 import { FILES_AND_FINDINGS_WRITE_TOOLS } from "@/lib/mcp/tools/files-and-findings-tools";
+import { SPECIALIST_SUGGESTION_WRITE_TOOLS } from "@/lib/mcp/tools/specialist-suggestion-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -57,7 +58,7 @@ export function mcpInstructions(writesEnabled: boolean, referralWrites = false):
   // Read-only wording would contradict the referral saves that are on.
   const text = writesEnabled ? base : base.replace("G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat,", "Apart from referrals (below), G.O.A.T.+ cannot create, change, delete, or send anything in NoteGoat,");
   const filesAndFindings =
-    "G.O.A.T.+ can also upload a file into Patient Files (goat_upload_patient_file → goat_confirm_upload_patient_file) and update Referral Findings (MRI / CT or X-Ray) or Specialist Recommendations (goat_update_referral_findings → goat_confirm_update_referral_findings), each in two steps after a clear yes.";
+    "G.O.A.T.+ can also upload a file into Patient Files (goat_upload_patient_file → goat_confirm_upload_patient_file), update Referral Findings (MRI / CT or X-Ray) or Specialist Recommendations (goat_update_referral_findings → goat_confirm_update_referral_findings), and apply NoteGoat's built-in G.O.A.T. Suggestion from an uploaded specialist report PDF directly to Specialist Recommendations (goat_apply_specialist_suggestion → goat_confirm_apply_specialist_suggestion), each in two steps after a clear yes.";
   return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + filesAndFindings;
 }
 
@@ -72,10 +73,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
