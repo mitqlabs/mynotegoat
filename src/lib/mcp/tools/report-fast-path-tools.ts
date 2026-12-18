@@ -1,0 +1,1573 @@
+/**
+ * G.O.A.T.+ Report-Writing Fast-Path MCP Tools (GOA-138).
+ *
+ *   goat_report_session_plan            Read-only: inspects a patient's case,
+ *                                       encounters, appointments, carry-forward
+ *                                       settings, per-re-exam ROM & Musculature
+ *                                       baselines, MRI referrals, "MRIs reviewed"
+ *                                       macro, and MRI evaluation charge.
+ *   goat_copy_forward_reexam            Step 1 of 2: previews copying forward a
+ *                                       re-exam per NoteGoat's exact Copy SOAP /
+ *                                       exam carry-forward rules + returns
+ *                                       previous ROM & Musculature baselines.
+ *   goat_confirm_copy_forward_reexam    Step 2 of 2: saves the copy-forward with
+ *                                       CAS retry, idempotency, and signed guard.
+ *   goat_update_reexam_findings         Step 1 of 2: previews side-by-side ROM
+ *                                       (previous vs new) and Musculature diff
+ *                                       (kept, marked off, modified, added).
+ *   goat_confirm_update_reexam_findings Step 2 of 2: saves the findings with CAS
+ *                                       retry, concurrent-edit check & idempotency.
+ *   goat_apply_mri_reviewed             Step 1 of 2: previews applying NoteGoat's
+ *                                       exact "MRIs reviewed" macro (with date &
+ *                                       region prefill) + MRI evaluation charge
+ *                                       (effective-date price schedule, duplicate
+ *                                       protection).
+ *   goat_confirm_apply_mri_reviewed     Step 2 of 2: saves macro + charge with
+ *                                       CAS retry & idempotency.
+ *
+ * Zero AI calls, zero service role. Uses the caller's own Supabase token (RLS)
+ * and the exact same two-step preview-and-confirm + G.O.A.T.+ Write pattern as
+ * the referral fast-path tools.
+ */
+import { z } from "zod";
+import { normalizeBillingMacroLibrary, type BillingMacroLibraryConfig } from "@/lib/billing-macros";
+import {
+  applyObjectiveMusculatureUpdates,
+  applyObjectiveRomUpdates,
+  buildChargeEntry,
+  classifyVisitKind,
+  contentFingerprint,
+  copyForwardSoap,
+  extractObjectiveMusculature,
+  extractObjectiveRom,
+  findMriEvaluationTreatment,
+  findMriReviewedMacro,
+  hasActivePlanCoverage,
+  htmlToPlainText,
+  renderMriReviewedMacro,
+  resolveMriEvaluationCharge,
+  type MusculatureUpdatesInput,
+  type RomUpdateInput,
+} from "@/lib/encounter-copy-forward";
+import {
+  encounterSections,
+  type EncounterChargeEntry,
+  type EncounterMacroRunRecord,
+  type EncounterSection,
+} from "@/lib/encounter-notes";
+import { normalizeReferralList } from "@/lib/imaging-dates";
+import type { MacroDateContext } from "@/lib/macro-date-sources";
+import { normalizeMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "@/lib/macro-templates";
+import { dateKey, normalizePriceSchedules, priceFor, priceListLabelFor, toUsDateString, type PriceScheduleConfig } from "@/lib/price-schedules";
+import type { TreatmentPlan } from "@/lib/treatment-plans";
+import { roleLabel } from "@/lib/mcp/access";
+import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
+import { loadKv, loadPatients } from "@/lib/mcp/data";
+import type { EncounterFullRow, EncounterInsertRow } from "@/lib/mcp/encounter-writer";
+import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
+import type { McpCaller } from "@/lib/mcp/session";
+import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
+import { patientSummary } from "@/lib/mcp/tools/read-tools";
+import { pickCase } from "@/lib/mcp/tools/referral-write-tools";
+import { displayName, isoDateInZone, parseDateInput, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
+
+const SAVE_TRIES = 3;
+const CANT_READ = "G.O.A.T. couldn't read NoteGoat just now. Nothing was saved. Please try again.";
+const NOTHING_SENT = "NoteGoat did not email, fax or text anything.";
+
+const MACRO_LIBRARY_KEY = "casemate.macro-library.v1";
+const BILLING_MACROS_KEY = "casemate.billing-macros.v1";
+const PRICE_SCHEDULES_KEY = "casemate.price-schedules.v1";
+const TREATMENT_PLANS_KEY = "casemate.treatment-plans.v1";
+
+type Gate = ReturnType<NonNullable<ToolDef["gate"]>>;
+
+
+const reportPatientLookupShape = {
+  ...patientLookupShape,
+  patient_name: z.string().trim().min(1).max(120).optional().describe("Same as patient: a patient name."),
+  dob: z.string().trim().min(1).max(40).optional().describe("Optional DOB to disambiguate patients with the same name."),
+  date_of_loss: z.string().trim().min(1).max(40).optional().describe("Optional Date of Loss to disambiguate cases."),
+};
+
+function reportPatientArgOf(args: Record<string, unknown>): string {
+  const base = patientArgOf(args);
+  if (base) return base;
+  return typeof args.patient_name === "string" ? args.patient_name.trim() : "";
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+function sha256(value: string): string {
+  return contentFingerprint(value);
+}
+
+// ---- Gates ------------------------------------------------------------------
+
+export function encounterWriteGate(caller: McpCaller): Gate {
+  if (!caller.referralWrites || !caller.confirmSecret) {
+    return { reason: "off", message: "Saving encounters through G.O.A.T.+ isn't switched on, so nothing was saved." };
+  }
+  if (caller.demoOnly && !caller.demo) {
+    return { reason: "demo", message: "G.O.A.T.+ can only save things in the Demo Office right now, so nothing was saved." };
+  }
+  if (!caller.officeWrites) {
+    return {
+      reason: "off",
+      message: "The office owner hasn't turned on G.O.A.T.+ Write (Settings → G.O.A.T. → G.O.A.T.+), so nothing was saved.",
+    };
+  }
+  if (caller.access.access("encounters") !== "edit") {
+    return {
+      reason: "role",
+      message: `Your NoteGoat role (${roleLabel(caller.access.roleTier)}) can't edit Encounters, so nothing was saved.`,
+    };
+  }
+  return null;
+}
+
+export function mriBillingGateError(caller: McpCaller): ToolResult | null {
+  if (caller.access.access("billing") !== "edit") {
+    return {
+      ok: false,
+      reason: "role",
+      refusal: `Your NoteGoat role (${roleLabel(caller.access.roleTier)}) can't edit Billing to add the MRI evaluation charge. Ask an admin or pass add_charge: false to apply only the macro.`,
+    };
+  }
+  return null;
+}
+
+// ---- Shared loaders & helpers ----------------------------------------------
+
+interface OfficeReportConfig {
+  macroLibrary: MacroLibraryConfig;
+  billingLibrary: BillingMacroLibraryConfig;
+  priceSchedules: PriceScheduleConfig;
+  treatmentPlansByPatient: Record<string, TreatmentPlan[]>;
+}
+
+async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportConfig | null> {
+  const kv = await loadKv(caller, [
+    MACRO_LIBRARY_KEY,
+    BILLING_MACROS_KEY,
+    PRICE_SCHEDULES_KEY,
+    TREATMENT_PLANS_KEY,
+  ]);
+  if (!kv) return null;
+
+  const macroLibrary = normalizeMacroLibrary(kv.get(MACRO_LIBRARY_KEY));
+  const billingLibrary = normalizeBillingMacroLibrary(kv.get(BILLING_MACROS_KEY));
+  const priceSchedules = normalizePriceSchedules(kv.get(PRICE_SCHEDULES_KEY));
+
+  const rawPlans = kv.get(TREATMENT_PLANS_KEY);
+  const treatmentPlansByPatient: Record<string, TreatmentPlan[]> = {};
+  if (rawPlans && typeof rawPlans === "object" && !Array.isArray(rawPlans)) {
+    for (const [pid, list] of Object.entries(rawPlans as Record<string, unknown>)) {
+      if (Array.isArray(list)) treatmentPlansByPatient[pid] = list as TreatmentPlan[];
+    }
+  }
+
+  return { macroLibrary, billingLibrary, priceSchedules, treatmentPlansByPatient };
+}
+
+function hasAnySoapText(enc: Pick<EncounterFullRow, "soap">): boolean {
+  return encounterSections.some((s) => (enc.soap[s] ?? "").trim().length > 0);
+}
+
+function sortEncountersChrono(list: readonly EncounterFullRow[]): EncounterFullRow[] {
+  return [...list].sort((a, b) => {
+    const da = dateKey(a.encounter_date) ?? 0;
+    const db = dateKey(b.encounter_date) ?? 0;
+    if (da !== db) return da - db;
+    return (a.start_time ?? "").localeCompare(b.start_time ?? "");
+  });
+}
+
+function sortAppointmentsChrono(list: readonly AppointmentRowLite[]): AppointmentRowLite[] {
+  return [...list].sort((a, b) => {
+    const da = dateKey(a.date) ?? 0;
+    const db = dateKey(b.date) ?? 0;
+    if (da !== db) return da - db;
+    return (a.start_time ?? "").localeCompare(b.start_time ?? "");
+  });
+}
+
+/** Match NoteGoat's exact default saltSourceEncounter: most recent prior encounter with SOAP content. */
+function pickDefaultSourceEncounter(
+  allEncounters: readonly EncounterFullRow[],
+  targetDateUs: string,
+  excludeEncounterId?: string,
+): EncounterFullRow | null {
+  const targetKey = dateKey(targetDateUs) ?? Number.MAX_SAFE_INTEGER;
+  const prior = sortEncountersChrono(allEncounters)
+    .filter((e) => e.id !== excludeEncounterId && (dateKey(e.encounter_date) ?? 0) < targetKey)
+    .reverse();
+  return prior.find((e) => hasAnySoapText(e)) ?? prior[0] ?? null;
+}
+
+function normalizeDateToUs(raw: string | undefined, todayIso: string): string | null {
+  if (!raw?.trim()) return null;
+  const iso = parseDateInput(raw.trim(), todayIso);
+  if (!iso) return null;
+  return toUsDateString(iso);
+}
+
+function buildRenderContext(patient: PatientRowLite, visitDateUs: string): MacroRenderContext {
+  const full = displayName(patient.full_name);
+  const parts = full.split(/\s+/).filter(Boolean);
+  const first = parts[0] ?? "";
+  const last = parts.length > 1 ? parts[parts.length - 1] : "";
+  const sex = (patient.sex ?? "").trim().toLowerCase();
+  const heShe = sex === "male" ? "he" : sex === "female" ? "she" : full;
+  const himHer = sex === "male" ? "him" : sex === "female" ? "her" : full;
+  const hisHer = sex === "male" ? "his" : sex === "female" ? "her" : `${full}'s`;
+  const title = sex === "male" ? "Mr." : sex === "female" ? "Ms." : "";
+  return {
+    FIRST_NAME: first,
+    LAST_NAME: last,
+    FULL_NAME: full,
+    DOB: toUsDateString(patient.dob ?? ""),
+    INJURY_DATE: toUsDateString(patient.date_of_loss ?? ""),
+    ATTORNEY: patient.attorney ?? "",
+    SEX: patient.sex ?? "",
+    HE_SHE: heShe,
+    HIM_HER: himHer,
+    HIS_HER: hisHer,
+    MR_MRS_MS_LAST_NAME: title && last ? `${title} ${last}` : full,
+    MR_MRS_MS_FULL_NAME: title && full ? `${title} ${full}` : full,
+    VISIT_DATE: visitDateUs,
+  };
+}
+
+
+interface MriRefLike {
+  center?: string;
+  regions?: string[];
+  sentDate?: string;
+  scheduledDate?: string;
+  doneDate?: string;
+  reportReceivedDate?: string;
+  reportReviewedDate?: string;
+}
+
+function asMriReferrals(raw: unknown): MriRefLike[] {
+  const arr = Array.isArray(raw) ? raw.filter((x): x is object => Boolean(x) && typeof x === "object") : [];
+  return normalizeReferralList(arr) as MriRefLike[];
+}
+
+function extractMriRegionsFromPatient(patient: PatientRowLite, mriDateUs?: string): string[] {
+  const refs = asMriReferrals(patient.mri_referrals);
+  if (!refs.length) return [];
+  // Prefer a referral whose doneDate/scheduledDate/reportReviewedDate matches mriDateUs.
+  const targetKey = mriDateUs ? dateKey(mriDateUs) : null;
+  if (targetKey !== null) {
+    const matched = refs.find(
+      (r) =>
+        dateKey(r.doneDate) === targetKey ||
+        dateKey(r.scheduledDate) === targetKey ||
+        dateKey(r.reportReviewedDate) === targetKey ||
+        dateKey(r.sentDate) === targetKey,
+    );
+    if (matched?.regions?.length) return matched.regions;
+  }
+  const regions = new Set<string>();
+  for (const r of refs) {
+    for (const reg of r.regions ?? []) {
+      if (reg.trim()) regions.add(reg.trim());
+    }
+  }
+  return Array.from(regions);
+}
+
+function buildMacroDateContext(patient: PatientRowLite, visitDateUs: string): MacroDateContext {
+  const matrix = (patient.matrix && typeof patient.matrix === "object"
+    ? patient.matrix
+    : {}) as Record<string, unknown>;
+  return {
+    visitDate: visitDateUs,
+    dateOfInjury: patient.date_of_loss ?? "",
+    initialExam: str(matrix.initialExam),
+    discharge: str(matrix.discharge),
+    rbSent: str(matrix.rbSent),
+    redReqSigned: str(matrix.redReqSigned),
+    xrayReferrals: patient.xray_referrals ?? [],
+    mriReferrals: patient.mri_referrals ?? [],
+    specialistReferrals: patient.specialist_referrals ?? [],
+    legacyReviewed: { xray: str(matrix.xrayReviewed), mri: str(matrix.mriReviewed) },
+  };
+}
+
+// ============================================================================
+// TOOL 1: goat_report_session_plan (read-only)
+// ============================================================================
+
+export const reportSessionPlanTool: ToolDef = {
+  name: "goat_report_session_plan",
+  title: "Report Writing Session Plan",
+  logTitle: "Planned report-writing session",
+  kind: "read",
+  area: "encounters",
+  description:
+    "Read-only. Call this first when the user says they are working on a patient's report ('today we're working on John Smith's report, you do your end'). Returns the patient's chronological encounters & appointments (marking Initial Exam, Re-Exams, Regular Visits, signed vs draft, and re-exam appointments without encounters yet), the office's exact exam carry-forward setting, per-re-exam previous ROM and Musculature baselines, MRI referrals/dates, the resolved 'MRIs reviewed' macro, and the office's MRI evaluation charge + effective-date price.",
+  input: z.object(reportPatientLookupShape),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    if (!caller.access.canView("patients")) {
+      return { ok: false, reason: "role", refusal: "Your NoteGoat role can't view Patients." };
+    }
+    const arg = reportPatientArgOf(rawArgs as Record<string, unknown>);
+    if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+
+    const patients = await loadPatients(caller);
+    if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
+    const picked = pickCase(caller, patients, arg);
+    if (!("patient" in picked)) return picked;
+    const patient = picked.patient;
+    const [encRes, apptRes, cfg] = await Promise.all([
+      caller.encounters.encountersForPatient(caller.workspaceId, patient.id),
+      caller.reader.appointments(caller.workspaceId, { patientIds: [patient.id] }),
+      loadOfficeReportConfig(caller),
+    ]);
+    if (!encRes.ok || !apptRes.ok || !cfg) {
+      return { ok: false, reason: "error", refusal: CANT_READ };
+    }
+
+    const encounters = sortEncountersChrono(encRes.data);
+    const appointments = sortAppointmentsChrono(apptRes.data).filter(
+      (a) => a.status !== "Canceled" && a.status !== "No Show",
+    );
+    const patientPlans = cfg.treatmentPlansByPatient[patient.id] ?? [];
+
+    // Build chronological timeline merging encounters + un-encountered appointments.
+    const encByDate = new Map<string, EncounterFullRow[]>();
+    for (const e of encounters) {
+      const k = toUsDateString(e.encounter_date);
+      const list = encByDate.get(k) ?? [];
+      list.push(e);
+      encByDate.set(k, list);
+    }
+
+    const timeline: Array<Record<string, unknown>> = encounters.map((e) => ({
+      date: toUsDateString(e.encounter_date) || e.encounter_date,
+      visit_kind: classifyVisitKind(e.appointment_type),
+      appointment_type: e.appointment_type,
+      encounter_id: e.id,
+      has_encounter: true,
+      needs_encounter: false,
+      signed: e.signed,
+      has_soap_text: hasAnySoapText(e),
+      charge_count: e.charges.length,
+      provider: e.provider,
+    }));
+
+    const unencounteredReExams: AppointmentRowLite[] = [];
+    for (const a of appointments) {
+      const dateUs = toUsDateString(a.date);
+      const existing = encByDate.get(dateUs) ?? [];
+      if (existing.length > 0) continue;
+      const kind = classifyVisitKind(a.appointment_type);
+      if (kind === "re_exam") unencounteredReExams.push(a);
+      timeline.push({
+        date: dateUs || a.date,
+        visit_kind: kind,
+        appointment_type: a.appointment_type,
+        appointment_id: a.id,
+        status: a.status,
+        has_encounter: false,
+        needs_encounter: true,
+        signed: false,
+        has_soap_text: false,
+        charge_count: 0,
+        provider: a.provider,
+      });
+    }
+    timeline.sort((a, b) => (dateKey(String(a.date)) ?? 0) - (dateKey(String(b.date)) ?? 0));
+
+    // Per-re-exam planning with prior ROM & Musculature baselines.
+    const reExams: Array<Record<string, unknown>> = [];
+    for (const e of encounters) {
+      if (classifyVisitKind(e.appointment_type) !== "re_exam") continue;
+      const dateUs = toUsDateString(e.encounter_date) || e.encounter_date;
+      const source = pickDefaultSourceEncounter(encounters, dateUs, e.id);
+      const baselineObj = source?.soap.objective || e.soap.objective || "";
+      reExams.push({
+        encounter_id: e.id,
+        date: dateUs,
+        appointment_type: e.appointment_type,
+        has_encounter: true,
+        signed: e.signed,
+        can_copy_forward: !e.signed && Boolean(source),
+        protect_plan: hasActivePlanCoverage(patientPlans, dateUs),
+        source_encounter: source
+          ? {
+              encounter_id: source.id,
+              date: toUsDateString(source.encounter_date) || source.encounter_date,
+              appointment_type: source.appointment_type,
+              visit_kind: classifyVisitKind(source.appointment_type),
+            }
+          : null,
+        previous_rom: extractObjectiveRom(baselineObj),
+        previous_musculature: extractObjectiveMusculature(baselineObj),
+        current_rom: extractObjectiveRom(e.soap.objective),
+        current_musculature: extractObjectiveMusculature(e.soap.objective),
+      });
+    }
+
+    for (const a of unencounteredReExams) {
+      const dateUs = toUsDateString(a.date) || a.date;
+      const source = pickDefaultSourceEncounter(encounters, dateUs);
+      const baselineObj = source?.soap.objective || "";
+      reExams.push({
+        encounter_id: null,
+        appointment_id: a.id,
+        date: dateUs,
+        appointment_type: a.appointment_type,
+        appointment_status: a.status,
+        has_encounter: false,
+        signed: false,
+        can_copy_forward: Boolean(source),
+        protect_plan: hasActivePlanCoverage(patientPlans, dateUs),
+        source_encounter: source
+          ? {
+              encounter_id: source.id,
+              date: toUsDateString(source.encounter_date) || source.encounter_date,
+              appointment_type: source.appointment_type,
+              visit_kind: classifyVisitKind(source.appointment_type),
+            }
+          : null,
+        previous_rom: extractObjectiveRom(baselineObj),
+        previous_musculature: extractObjectiveMusculature(baselineObj),
+      });
+    }
+    reExams.sort((a, b) => (dateKey(String(a.date)) ?? 0) - (dateKey(String(b.date)) ?? 0));
+
+    // MRI referrals, macro & charge resolution
+    const mriReferrals = asMriReferrals(patient.mri_referrals);
+    const mriMacro = findMriReviewedMacro(cfg.macroLibrary);
+    const mriTreatment = findMriEvaluationTreatment(cfg.billingLibrary);
+    const todayUs = toUsDateString(now.toISOString().slice(0, 10));
+    const mriEvalPrice = mriTreatment
+      ? (priceFor(mriTreatment.id, todayUs, cfg.billingLibrary, cfg.priceSchedules, now) ?? mriTreatment.unitPrice)
+      : null;
+
+    return {
+      ok: true,
+      recordId: patient.id,
+      data: {
+        patient: patientSummary(caller, patient),
+        carry_forward_settings: {
+          np_objective_trim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+          drop_blank_findings: cfg.macroLibrary.saltDefaults.dropBlankFindings === true,
+          active_treatment_plans: patientPlans.filter((p) => p.active).length,
+        },
+        timeline,
+        re_exams: reExams,
+        mri_summary: {
+          referrals: mriReferrals.map((r) => ({
+            center: r.center,
+            regions: r.regions,
+            sent_date: r.sentDate,
+            scheduled_date: r.scheduledDate,
+            completed_date: r.doneDate,
+            report_received_date: r.reportReceivedDate,
+            report_reviewed_date: r.reportReviewedDate,
+          })),
+          mri_reviewed_macro: {
+            source: mriMacro.source,
+            macro_id: mriMacro.macroId,
+            button_name: mriMacro.buttonName,
+            section: mriMacro.section,
+          },
+          mri_evaluation_charge: mriTreatment
+            ? {
+                found: true,
+                treatment_id: mriTreatment.id,
+                name: mriTreatment.name,
+                procedure_code: mriTreatment.procedureCode,
+                effective_unit_price: mriEvalPrice,
+                default_units: mriTreatment.defaultUnits,
+                price_list_label: priceListLabelFor(todayUs, cfg.priceSchedules),
+              }
+            : { found: false },
+        },
+      },
+    };
+  },
+};
+
+// ============================================================================
+// TOOL 2 & 3: goat_copy_forward_reexam + goat_confirm_copy_forward_reexam
+// ============================================================================
+
+interface CopyForwardPayload {
+  patient_id: string;
+  target_encounter_id: string | null;
+  create_new: boolean;
+  new_encounter_id: string;
+  visit_date: string;
+  appointment_type: string;
+  provider: string;
+  start_time: string;
+  source_encounter_id: string;
+  source_date: string;
+  expected_target_hash: string;
+  protect_plan: boolean;
+}
+
+export const copyForwardReexamTool: ToolDef = {
+  name: "goat_copy_forward_reexam",
+  title: "Copy Forward Re-Exam (Preview)",
+  logTitle: "Previewed copy-forward re-exam",
+  kind: "prepare",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 1 of 2 (saves NOTHING). Previews copying forward a re-exam from the preceding encounter using NoteGoat's exact Copy SOAP / exam carry-forward rules (including Plan protection when an active treatment plan covers the date, and New Patient objective trim / history drop when enabled). Refuses to overwrite signed encounters. Returns what will be copied plus structured previous_rom and previous_musculature baselines for side-by-side review, and a confirm_token for goat_confirm_copy_forward_reexam.",
+  input: z.object({
+    ...reportPatientLookupShape,
+    encounter_id: z.string().trim().min(1).max(120).optional().describe("Target re-exam encounter id (if already created)."),
+    visit_date: z.string().trim().min(1).max(40).optional().describe("Target re-exam date (MM/DD/YYYY or YYYY-MM-DD). Used to locate the encounter or create one from a scheduled re-exam appointment."),
+    source_encounter_id: z.string().trim().min(1).max(120).optional().describe("Optional prior encounter id to copy from. Defaults to NoteGoat's exact Copy SOAP default (most recent prior encounter with SOAP text)."),
+  }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const args = rawArgs as Record<string, unknown>;
+    const arg = reportPatientArgOf(args);
+    if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+
+    const patients = await loadPatients(caller);
+    if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
+    const picked = pickCase(caller, patients, arg);
+    if (!("patient" in picked)) return picked;
+    const patient = picked.patient;
+    const [encRes, apptRes, cfg] = await Promise.all([
+      caller.encounters.encountersForPatient(caller.workspaceId, patient.id),
+      caller.reader.appointments(caller.workspaceId, { patientIds: [patient.id] }),
+      loadOfficeReportConfig(caller),
+    ]);
+    if (!encRes.ok || !apptRes.ok || !cfg) {
+      return { ok: false, reason: "error", refusal: CANT_READ };
+    }
+
+    const encounters = sortEncountersChrono(encRes.data);
+    const encIdArg = str(args.encounter_id).trim();
+    const visitDateUs = normalizeDateToUs(str(args.visit_date), isoDateInZone(now, caller.timezone));
+    if (!encIdArg && !visitDateUs) {
+      return { ok: false, reason: "input", refusal: "Please provide either encounter_id or visit_date for the re-exam." };
+    }
+
+    let targetEnc: EncounterFullRow | null = null;
+    if (encIdArg) {
+      targetEnc = encounters.find((e) => e.id === encIdArg) ?? null;
+      if (!targetEnc) return { ok: false, reason: "other", refusal: `I couldn't find encounter "${encIdArg}" for ${displayName(patient.full_name)}.` };
+    } else if (visitDateUs) {
+      const targetKey = dateKey(visitDateUs);
+      targetEnc = encounters.find((e) => dateKey(e.encounter_date) === targetKey) ?? null;
+    }
+
+    if (targetEnc?.signed) {
+      return {
+        ok: false,
+        reason: "conflict",
+        refusal: `The encounter on ${toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date} is closed (signed). NoteGoat never overwrites a signed encounter — reopen it in the app first if you want to copy SOAP into it.`,
+      };
+    }
+
+    let resolvedDateUs = targetEnc ? (toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date) : (visitDateUs ?? "");
+    let appointmentType = targetEnc?.appointment_type ?? "";
+    let provider = targetEnc?.provider ?? "";
+    let startTime = targetEnc?.start_time ?? "";
+
+    if (!targetEnc) {
+      const targetKey = dateKey(resolvedDateUs);
+      const appt = apptRes.data.find(
+        (a) => dateKey(a.date) === targetKey && a.status !== "Canceled" && a.status !== "No Show",
+      );
+      if (!appt) {
+        return {
+          ok: false,
+          reason: "other",
+          refusal: `I couldn't find an encounter or scheduled appointment on ${resolvedDateUs} for ${displayName(patient.full_name)}.`,
+        };
+      }
+      resolvedDateUs = toUsDateString(appt.date) || resolvedDateUs;
+      appointmentType = appt.appointment_type;
+      provider = appt.provider;
+      startTime = appt.start_time;
+    }
+
+    const sourceIdArg = str(args.source_encounter_id).trim();
+    const sourceEnc = sourceIdArg
+      ? (encounters.find((e) => e.id === sourceIdArg) ?? null)
+      : pickDefaultSourceEncounter(encounters, resolvedDateUs, targetEnc?.id);
+
+    if (!sourceEnc) {
+      return {
+        ok: false,
+        reason: "other",
+        refusal: `No prior encounter with SOAP notes was found before ${resolvedDateUs} to copy forward from.`,
+      };
+    }
+    if (!hasAnySoapText(sourceEnc)) {
+      return {
+        ok: false,
+        reason: "input",
+        refusal: `The prior encounter on ${toUsDateString(sourceEnc.encounter_date) || sourceEnc.encounter_date} has no SOAP text to copy forward.`,
+      };
+    }
+
+    const patientPlans = cfg.treatmentPlansByPatient[patient.id] ?? [];
+    const protectPlan = hasActivePlanCoverage(patientPlans, resolvedDateUs);
+
+    const previewCopy = copyForwardSoap({
+      sourceSoap: sourceEnc.soap,
+      sourceMacroRuns: sourceEnc.macro_runs,
+      sourceAppointmentType: sourceEnc.appointment_type,
+      targetSoap: targetEnc?.soap ?? { subjective: "", objective: "", assessment: "", plan: "" },
+      targetMacroRuns: targetEnc?.macro_runs ?? [],
+      targetAppointmentType: appointmentType,
+      npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+      protectPlan,
+      nowIso: now.toISOString(),
+    });
+
+    const newEncounterId = targetEnc?.id ?? `enc-goat-${sha256(`${patient.id}:${resolvedDateUs}:${sourceEnc.id}`).slice(0, 12)}`;
+    const expectedTargetHash = targetEnc ? sha256(JSON.stringify(targetEnc.soap)) : "new";
+
+    const payload: CopyForwardPayload = {
+      patient_id: patient.id,
+      target_encounter_id: targetEnc?.id ?? null,
+      create_new: !targetEnc,
+      new_encounter_id: newEncounterId,
+      visit_date: resolvedDateUs,
+      appointment_type: appointmentType,
+      provider,
+      start_time: startTime,
+      source_encounter_id: sourceEnc.id,
+      source_date: toUsDateString(sourceEnc.encounter_date) || sourceEnc.encounter_date,
+      expected_target_hash: expectedTargetHash,
+      protect_plan: protectPlan,
+    };
+
+    const confirm_token = mintConfirmToken(
+      caller.confirmSecret,
+      { k: "copy_forward_reexam", u: caller.userId, w: caller.workspaceId, p: payload },
+      now.getTime(),
+    );
+
+    const sourceDateUs = toUsDateString(sourceEnc.encounter_date) || sourceEnc.encounter_date;
+    const previousRom = extractObjectiveRom(sourceEnc.soap.objective);
+    const previousMusculature = extractObjectiveMusculature(sourceEnc.soap.objective);
+
+    return {
+      ok: true,
+      recordId: targetEnc?.id ?? newEncounterId,
+      data: {
+        saved: false,
+        patient: patientSummary(caller, patient),
+        target: {
+          encounter_id: targetEnc?.id ?? newEncounterId,
+          creating_new_encounter: !targetEnc,
+          visit_date: resolvedDateUs,
+          appointment_type: appointmentType,
+          provider,
+        },
+        source: {
+          encounter_id: sourceEnc.id,
+          visit_date: sourceDateUs,
+          appointment_type: sourceEnc.appointment_type,
+        },
+        copy_plan: {
+          sections_copied: previewCopy.copiedSections,
+          sections_preserved: previewCopy.preservedSections,
+          macros_copied: previewCopy.copiedMacroCount,
+          rules_applied: previewCopy.rulesApplied,
+        },
+        previous_rom: previousRom,
+        previous_musculature: previousMusculature,
+        confirm_token,
+        expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60_000),
+        next_step:
+          "Show Mike what will be copied forward (and the previous ROM & Musculature baselines). Only after a clear yes, call goat_confirm_copy_forward_reexam with this confirm_token unchanged.",
+        note: NOTHING_SENT,
+      },
+    };
+  },
+};
+
+export const confirmCopyForwardReexamTool: ToolDef = {
+  name: "goat_confirm_copy_forward_reexam",
+  title: "Copy Forward Re-Exam (Confirm & Save)",
+  logTitle: "Copied forward re-exam",
+  kind: "confirm",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 2 of 2. Saves the exact re-exam copy-forward previewed by goat_copy_forward_reexam. Call ONLY after the human explicitly confirms.",
+  input: z.object({ confirm_token: z.string().trim().min(10).max(8000) }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const { confirm_token } = rawArgs as { confirm_token: string };
+    const opened = openConfirmToken<CopyForwardPayload>(
+      caller.confirmSecret,
+      confirm_token,
+      { k: "copy_forward_reexam", u: caller.userId, w: caller.workspaceId },
+      now.getTime(),
+    );
+    if (!opened.ok) return { ok: false, reason: opened.why === "expired" ? "expired" : "input", refusal: TOKEN_REFUSAL[opened.why] };
+    const p = opened.claims.p;
+
+    const [cfg, patients] = await Promise.all([loadOfficeReportConfig(caller), loadPatients(caller)]);
+    if (!cfg || !patients) return { ok: false, reason: "error", refusal: CANT_READ };
+    const patient = patients.find((pt) => pt.id === p.patient_id);
+    if (!patient) return { ok: false, reason: "other", refusal: "That patient no longer exists. Nothing was saved." };
+
+    for (let attempt = 0; attempt < SAVE_TRIES; attempt++) {
+      const sourceRes = await caller.encounters.encounterById(caller.workspaceId, p.source_encounter_id);
+      if (!sourceRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+      const sourceEnc = sourceRes.data;
+      if (!sourceEnc) return { ok: false, reason: "other", refusal: "The source encounter no longer exists. Nothing was saved." };
+
+      if (p.create_new) {
+        const existingRes = await caller.encounters.encounterById(caller.workspaceId, p.new_encounter_id);
+        if (!existingRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+        if (existingRes.data) {
+          return {
+            ok: true,
+            repeat: true,
+            recordId: existingRes.data.id,
+            data: {
+              saved: true,
+              already_saved: true,
+              encounter_id: existingRes.data.id,
+              visit_date: p.visit_date,
+              previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
+              previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+              note: NOTHING_SENT,
+            },
+          };
+        }
+
+        const nowIso = now.toISOString();
+        const copied = copyForwardSoap({
+          sourceSoap: sourceEnc.soap,
+          sourceMacroRuns: sourceEnc.macro_runs,
+          sourceAppointmentType: sourceEnc.appointment_type,
+          targetSoap: { subjective: "", objective: "", assessment: "", plan: "" },
+          targetMacroRuns: [],
+          targetAppointmentType: p.appointment_type,
+          npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+          protectPlan: p.protect_plan,
+          nowIso,
+        });
+
+        const row: EncounterInsertRow = {
+          id: p.new_encounter_id,
+          workspace_id: caller.workspaceId,
+          patient_id: patient.id,
+          patient_name: patient.full_name,
+          provider: p.provider,
+          appointment_type: p.appointment_type,
+          encounter_date: p.visit_date,
+          start_time: p.start_time,
+          soap: copied.nextSoap,
+          macro_runs: copied.nextMacroRuns,
+          diagnoses: [...sourceEnc.diagnoses],
+          charges: [],
+          signed: false,
+          signed_at: "",
+          created_at_record: nowIso,
+          updated_at_record: nowIso,
+        };
+        const ins = await caller.encounters.insertEncounter(row);
+        if (ins.ok) {
+          return {
+            ok: true,
+            recordId: row.id,
+            data: {
+              saved: true,
+              created_new_encounter: true,
+              encounter_id: row.id,
+              visit_date: p.visit_date,
+              sections_copied: copied.copiedSections,
+              sections_preserved: copied.preservedSections,
+              macros_copied: copied.copiedMacroCount,
+              rules_applied: copied.rulesApplied,
+              previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
+              previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+              note: NOTHING_SENT,
+            },
+          };
+        }
+        if (ins.conflict) continue;
+        return { ok: false, reason: "error", refusal: `Couldn't save the new encounter (${ins.error}). Nothing was saved.` };
+      }
+
+      // Update existing unsigned encounter
+      const targetId = p.target_encounter_id!;
+      const targetRes = await caller.encounters.encounterById(caller.workspaceId, targetId);
+      if (!targetRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+      const targetEnc = targetRes.data;
+      if (!targetEnc) return { ok: false, reason: "other", refusal: "That encounter no longer exists. Nothing was saved." };
+      if (targetEnc.signed) {
+        return { ok: false, reason: "conflict", refusal: "That encounter was closed (signed) since the preview. Nothing was saved." };
+      }
+
+      const nowIso = now.toISOString();
+      const copied = copyForwardSoap({
+        sourceSoap: sourceEnc.soap,
+        sourceMacroRuns: sourceEnc.macro_runs,
+        sourceAppointmentType: sourceEnc.appointment_type,
+        targetSoap: targetEnc.soap,
+        targetMacroRuns: targetEnc.macro_runs,
+        targetAppointmentType: targetEnc.appointment_type,
+        npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+        protectPlan: p.protect_plan,
+        nowIso,
+      });
+
+      // Idempotency: if the target already has identical plain text for every copied section
+      const alreadySame = copied.copiedSections.every(
+        (s) => htmlToPlainText(targetEnc.soap[s]) === htmlToPlainText(copied.nextSoap[s]),
+      );
+      if (alreadySame && sha256(JSON.stringify(targetEnc.soap)) !== p.expected_target_hash) {
+        return {
+          ok: true,
+          repeat: true,
+          recordId: targetEnc.id,
+          data: {
+            saved: true,
+            already_saved: true,
+            encounter_id: targetEnc.id,
+            visit_date: p.visit_date,
+            previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
+            previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+            note: NOTHING_SENT,
+          },
+        };
+      }
+
+      // Concurrent edit protection
+      if (sha256(JSON.stringify(targetEnc.soap)) !== p.expected_target_hash) {
+        return {
+          ok: false,
+          reason: "conflict",
+          refusal: "That encounter was edited in NoteGoat since the preview was made. Please run goat_copy_forward_reexam again to review the latest version.",
+        };
+      }
+
+      const upd = await caller.encounters.updateEncounter(
+        caller.workspaceId,
+        targetEnc.id,
+        targetEnc.updated_at,
+        {
+          soap: copied.nextSoap,
+          macro_runs: copied.nextMacroRuns,
+          updated_at_record: nowIso,
+        },
+      );
+      if (upd.ok) {
+        return {
+          ok: true,
+          recordId: targetEnc.id,
+          data: {
+            saved: true,
+            encounter_id: targetEnc.id,
+            visit_date: p.visit_date,
+            sections_copied: copied.copiedSections,
+            sections_preserved: copied.preservedSections,
+            macros_copied: copied.copiedMacroCount,
+            rules_applied: copied.rulesApplied,
+            previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
+            previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+            note: NOTHING_SENT,
+          },
+        };
+      }
+      if (!upd.conflict) {
+        return { ok: false, reason: "error", refusal: `Couldn't save the copied encounter (${upd.error}). Nothing was saved.` };
+      }
+    }
+
+    return {
+      ok: false,
+      reason: "conflict",
+      refusal: "Someone else updated that encounter at the same time. Please preview again and confirm.",
+    };
+  },
+};
+
+// ============================================================================
+// TOOL 4 & 5: goat_update_reexam_findings + goat_confirm_update_reexam_findings
+// ============================================================================
+
+const romUpdateSchema = z.object({
+  region: z.string().trim().min(1).max(60),
+  movement: z.string().trim().min(1).max(80),
+  degrees: z.number().min(0).max(360).optional(),
+  normal: z.number().min(0).max(360).optional(),
+  quality: z.string().trim().min(1).max(80).optional(),
+  pain: z.enum(["with pain", "without pain", "pain-limited"]).optional(),
+  notes: z.string().trim().max(200).optional(),
+});
+
+const musculatureUpdatesSchema = z.object({
+  keep: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+  mark_off: z
+    .array(
+      z.object({
+        region: z.string().trim().max(60).optional(),
+        match: z.string().trim().min(1).max(300),
+        reason: z.string().trim().max(160).optional(),
+      }),
+    )
+    .max(50)
+    .optional(),
+  modify: z
+    .array(
+      z.object({
+        region: z.string().trim().max(60).optional(),
+        from: z.string().trim().min(1).max(300),
+        to: z.string().trim().min(1).max(400),
+      }),
+    )
+    .max(50)
+    .optional(),
+  add: z
+    .array(
+      z.object({
+        region: z.string().trim().min(1).max(60),
+        text: z.string().trim().min(1).max(400),
+      }),
+    )
+    .max(50)
+    .optional(),
+});
+
+interface UpdateFindingsPayload {
+  patient_id: string;
+  encounter_id: string;
+  visit_date: string;
+  expected_objective_hash: string;
+  next_objective_html: string;
+  next_objective_hash: string;
+  rom_changed: number;
+  musculature_changed: number;
+}
+
+export const updateReexamFindingsTool: ToolDef = {
+  name: "goat_update_reexam_findings",
+  title: "Update Re-Exam ROM & Musculature (Preview)",
+  logTitle: "Previewed re-exam ROM & musculature updates",
+  kind: "prepare",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 1 of 2 (saves NOTHING). Previews updating Range of Motion (ROM) and/or Musculature findings on an unsigned re-exam encounter. Returns a side-by-side ROM comparison (previous vs new for every motion) and a full Musculature diff (what it was, kept, marked off, modified, added), plus a confirm_token for goat_confirm_update_reexam_findings.",
+  input: z.object({
+    ...reportPatientLookupShape,
+    encounter_id: z.string().trim().min(1).max(120).optional(),
+    visit_date: z.string().trim().min(1).max(40).optional(),
+    rom_updates: z.array(romUpdateSchema).max(60).optional(),
+    musculature_updates: musculatureUpdatesSchema.optional(),
+  }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const args = rawArgs as Record<string, unknown>;
+    const arg = reportPatientArgOf(args);
+    if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+
+    const romUpdates = (args.rom_updates as RomUpdateInput[] | undefined) ?? [];
+    const muscUpdates = args.musculature_updates as MusculatureUpdatesInput | undefined;
+    const hasMusc =
+      Boolean(muscUpdates?.mark_off?.length) ||
+      Boolean(muscUpdates?.modify?.length) ||
+      Boolean(muscUpdates?.add?.length) ||
+      Boolean(muscUpdates?.keep?.length);
+    if (!romUpdates.length && !hasMusc) {
+      return { ok: false, reason: "input", refusal: "Please provide rom_updates and/or musculature_updates to preview." };
+    }
+
+    const patients = await loadPatients(caller);
+    if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
+    const picked = pickCase(caller, patients, arg);
+    if (!("patient" in picked)) return picked;
+    const patient = picked.patient;
+    const encRes = await caller.encounters.encountersForPatient(caller.workspaceId, patient.id);
+    if (!encRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+
+    const encIdArg = str(args.encounter_id).trim();
+    const visitDateUs = normalizeDateToUs(str(args.visit_date), isoDateInZone(now, caller.timezone));
+    const targetEnc = encIdArg
+      ? (encRes.data.find((e) => e.id === encIdArg) ?? null)
+      : visitDateUs
+        ? (encRes.data.find((e) => dateKey(e.encounter_date) === dateKey(visitDateUs)) ?? null)
+        : null;
+
+    if (!targetEnc) {
+      return { ok: false, reason: "other", refusal: "I couldn't find that re-exam encounter. Provide encounter_id or visit_date." };
+    }
+    if (targetEnc.signed) {
+      return {
+        ok: false,
+        reason: "conflict",
+        refusal: `The encounter on ${toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date} is closed (signed). Reopen it in NoteGoat first before editing findings.`,
+      };
+    }
+
+    let nextHtml = targetEnc.soap.objective ?? "";
+    const romRes = romUpdates.length
+      ? applyObjectiveRomUpdates(nextHtml, romUpdates)
+      : { html: nextHtml, comparison: [], changedCount: 0 };
+    nextHtml = romRes.html;
+
+    const muscRes = muscUpdates
+      ? applyObjectiveMusculatureUpdates(nextHtml, muscUpdates)
+      : {
+          html: nextHtml,
+          diff: {
+            previous: extractObjectiveMusculature(nextHtml),
+            kept: extractObjectiveMusculature(nextHtml),
+            marked_off: [],
+            modified: [],
+            added: [],
+          },
+          changedCount: 0,
+        };
+    nextHtml = muscRes.html;
+
+    const targetDateUs = toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date;
+    const expectedHash = sha256(targetEnc.soap.objective ?? "");
+    const nextHash = sha256(nextHtml);
+
+    const payload: UpdateFindingsPayload = {
+      patient_id: patient.id,
+      encounter_id: targetEnc.id,
+      visit_date: targetDateUs,
+      expected_objective_hash: expectedHash,
+      next_objective_html: nextHtml,
+      next_objective_hash: nextHash,
+      rom_changed: romRes.changedCount,
+      musculature_changed: muscRes.changedCount,
+    };
+
+    const confirm_token = mintConfirmToken(
+      caller.confirmSecret,
+      { k: "reexam_findings", u: caller.userId, w: caller.workspaceId, p: payload },
+      now.getTime(),
+    );
+
+    return {
+      ok: true,
+      recordId: targetEnc.id,
+      data: {
+        saved: false,
+        patient: patientSummary(caller, patient),
+        encounter: {
+          encounter_id: targetEnc.id,
+          visit_date: targetDateUs,
+          appointment_type: targetEnc.appointment_type,
+        },
+        rom_comparison: romRes.comparison,
+        musculature_diff: muscRes.diff,
+        objective_preview: htmlToPlainText(nextHtml).slice(0, 2000),
+        confirm_token,
+        expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60_000),
+        next_step:
+          "Show Mike the side-by-side ROM comparison and Musculature diff. Only after a clear yes, call goat_confirm_update_reexam_findings with this confirm_token unchanged.",
+        note: NOTHING_SENT,
+      },
+    };
+  },
+};
+
+export const confirmUpdateReexamFindingsTool: ToolDef = {
+  name: "goat_confirm_update_reexam_findings",
+  title: "Update Re-Exam ROM & Musculature (Confirm & Save)",
+  logTitle: "Updated re-exam ROM & musculature",
+  kind: "confirm",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 2 of 2. Saves the exact ROM and Musculature findings previewed by goat_update_reexam_findings. Call ONLY after the human explicitly confirms.",
+  input: z.object({ confirm_token: z.string().trim().min(10).max(16000) }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const { confirm_token } = rawArgs as { confirm_token: string };
+    const opened = openConfirmToken<UpdateFindingsPayload>(
+      caller.confirmSecret,
+      confirm_token,
+      { k: "reexam_findings", u: caller.userId, w: caller.workspaceId },
+      now.getTime(),
+    );
+    if (!opened.ok) return { ok: false, reason: opened.why === "expired" ? "expired" : "input", refusal: TOKEN_REFUSAL[opened.why] };
+    const p = opened.claims.p;
+
+    for (let attempt = 0; attempt < SAVE_TRIES; attempt++) {
+      const encRes = await caller.encounters.encounterById(caller.workspaceId, p.encounter_id);
+      if (!encRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+      const enc = encRes.data;
+      if (!enc) return { ok: false, reason: "other", refusal: "That encounter no longer exists. Nothing was saved." };
+      if (enc.signed) return { ok: false, reason: "conflict", refusal: "That encounter was closed (signed) since the preview. Nothing was saved." };
+
+      const currentHash = sha256(enc.soap.objective ?? "");
+      if (currentHash === p.next_objective_hash) {
+        return {
+          ok: true,
+          repeat: true,
+          recordId: enc.id,
+          data: {
+            saved: true,
+            already_saved: true,
+            encounter_id: enc.id,
+            visit_date: p.visit_date,
+            rom_changed: p.rom_changed,
+            musculature_changed: p.musculature_changed,
+            note: NOTHING_SENT,
+          },
+        };
+      }
+      if (currentHash !== p.expected_objective_hash) {
+        return {
+          ok: false,
+          reason: "conflict",
+          refusal: "That encounter's Objective section was edited in NoteGoat since the preview. Please preview again so nothing is overwritten.",
+        };
+      }
+
+      const nowIso = now.toISOString();
+      const upd = await caller.encounters.updateEncounter(
+        caller.workspaceId,
+        enc.id,
+        enc.updated_at,
+        {
+          soap: { ...enc.soap, objective: p.next_objective_html },
+          updated_at_record: nowIso,
+        },
+      );
+      if (upd.ok) {
+        return {
+          ok: true,
+          recordId: enc.id,
+          data: {
+            saved: true,
+            encounter_id: enc.id,
+            visit_date: p.visit_date,
+            rom_changed: p.rom_changed,
+            musculature_changed: p.musculature_changed,
+            note: NOTHING_SENT,
+          },
+        };
+      }
+      if (!upd.conflict) {
+        return { ok: false, reason: "error", refusal: `Couldn't save the findings (${upd.error}). Nothing was saved.` };
+      }
+    }
+
+    return {
+      ok: false,
+      reason: "conflict",
+      refusal: "Someone else updated that encounter at the same time. Please preview again and confirm.",
+    };
+  },
+};
+
+// ============================================================================
+// TOOL 6 & 7: goat_apply_mri_reviewed + goat_confirm_apply_mri_reviewed
+// ============================================================================
+
+interface ApplyMriReviewedPayload {
+  patient_id: string;
+  encounter_id: string;
+  visit_date: string;
+  mri_date: string;
+  section: EncounterSection;
+  apply_macro: boolean;
+  macro_id: string;
+  macro_name: string;
+  macro_run_id: string;
+  macro_html: string;
+  macro_plain: string;
+  macro_answers: Record<string, string | string[]>;
+  add_charge: boolean;
+  charge: EncounterChargeEntry | null;
+  expected_section_hash: string;
+  expected_charge_count: number;
+}
+
+export const applyMriReviewedTool: ToolDef = {
+  name: "goat_apply_mri_reviewed",
+  title: "Apply MRIs Reviewed Macro & MRI Evaluation Charge (Preview)",
+  logTitle: "Previewed MRIs Reviewed macro & charge",
+  kind: "prepare",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 1 of 2 (saves NOTHING). Auto-expands NoteGoat's exact 'MRIs reviewed' macro (checking workspace custom macros first, filling the MRI date and regions from the patient's MRI referrals if omitted, applying drop-blank rules) AND resolves the office's exact MRI evaluation charge using the effective-date Price Schedule for that visit date — with duplicate-macro and duplicate-charge protection. Returns a confirm_token for goat_confirm_apply_mri_reviewed.",
+  input: z.object({
+    ...reportPatientLookupShape,
+    mri_date: z.string().trim().min(1).max(40).describe("The MRI date Mike gives (MM/DD/YYYY or YYYY-MM-DD)."),
+    encounter_id: z.string().trim().min(1).max(120).optional().describe("Optional target encounter id. If omitted, resolves by visit_date, then encounter on mri_date, then latest unsigned encounter on/after mri_date."),
+    visit_date: z.string().trim().min(1).max(40).optional().describe("Optional visit date of the encounter where the MRI review is documented."),
+    regions: z.array(z.string().trim().min(1).max(80)).max(12).optional().describe("Optional MRI body regions (auto-prefilled from the patient's MRI referrals on file if omitted)."),
+    add_charge: z.boolean().optional().describe("Whether to also add the office's MRI evaluation charge (default: true). Requires Billing edit permission."),
+    charge_code: z.string().trim().min(1).max(40).optional().describe("Optional CPT code or treatment name override for the MRI evaluation charge."),
+    section: z.enum(["subjective", "objective", "assessment", "plan"]).optional().describe("Optional SOAP section override (defaults to the macro's configured section)."),
+  }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const args = rawArgs as Record<string, unknown>;
+    const arg = reportPatientArgOf(args);
+    if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+
+    const addCharge = args.add_charge !== false;
+    if (addCharge) {
+      const billingErr = mriBillingGateError(caller);
+      if (billingErr) return billingErr;
+    }
+
+    const mriDateUs = normalizeDateToUs(str(args.mri_date), isoDateInZone(now, caller.timezone));
+    if (!mriDateUs) {
+      return { ok: false, reason: "input", refusal: "Please provide a valid mri_date (MM/DD/YYYY or YYYY-MM-DD)." };
+    }
+
+    const patients = await loadPatients(caller);
+    if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
+    const picked = pickCase(caller, patients, arg);
+    if (!("patient" in picked)) return picked;
+    const patient = picked.patient;
+    const [encRes, cfg] = await Promise.all([
+      caller.encounters.encountersForPatient(caller.workspaceId, patient.id),
+      loadOfficeReportConfig(caller),
+    ]);
+    if (!encRes.ok || !cfg) return { ok: false, reason: "error", refusal: CANT_READ };
+
+    const encounters = sortEncountersChrono(encRes.data);
+    const encIdArg = str(args.encounter_id).trim();
+    const visitDateUs = normalizeDateToUs(str(args.visit_date), isoDateInZone(now, caller.timezone));
+    const mriKey = dateKey(mriDateUs) ?? 0;
+
+    let targetEnc: EncounterFullRow | null = null;
+    if (encIdArg) {
+      targetEnc = encounters.find((e) => e.id === encIdArg) ?? null;
+    } else if (visitDateUs) {
+      const vk = dateKey(visitDateUs);
+      targetEnc = encounters.find((e) => dateKey(e.encounter_date) === vk) ?? null;
+    } else {
+      targetEnc =
+        encounters.find((e) => dateKey(e.encounter_date) === mriKey) ??
+        [...encounters].reverse().find((e) => !e.signed && (dateKey(e.encounter_date) ?? 0) >= mriKey) ??
+        null;
+    }
+
+    if (!targetEnc) {
+      return {
+        ok: false,
+        reason: "other",
+        refusal: `I couldn't find an unsigned encounter for ${displayName(patient.full_name)} on or after ${mriDateUs}. Provide encounter_id or visit_date.`,
+      };
+    }
+    if (targetEnc.signed) {
+      return {
+        ok: false,
+        reason: "conflict",
+        refusal: `The encounter on ${toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date} is closed (signed). Reopen it in NoteGoat first before applying the MRIs Reviewed macro or charge.`,
+      };
+    }
+
+    const resolvedVisitDateUs = toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date;
+    const explicitRegions = Array.isArray(args.regions) ? (args.regions as string[]) : [];
+    const regions = explicitRegions.length ? explicitRegions : extractMriRegionsFromPatient(patient, mriDateUs);
+    const sectionOverride = args.section as EncounterSection | undefined;
+
+    const macroRes = renderMriReviewedMacro({
+      library: cfg.macroLibrary,
+      mriDateUs,
+      regions,
+      renderContext: buildRenderContext(patient, resolvedVisitDateUs),
+      dateContext: buildMacroDateContext(patient, resolvedVisitDateUs),
+      existingSectionHtml: targetEnc.soap[sectionOverride ?? findMriReviewedMacro(cfg.macroLibrary).section] ?? "",
+      existingMacroRuns: targetEnc.macro_runs,
+      sectionOverride,
+    });
+
+    const chargeRes = addCharge
+      ? resolveMriEvaluationCharge({
+          billingLibrary: cfg.billingLibrary,
+          priceSchedules: cfg.priceSchedules,
+          serviceDateUs: resolvedVisitDateUs,
+          existingCharges: targetEnc.charges,
+          chargeCodeOverride: str(args.charge_code) || undefined,
+          now,
+        })
+      : null;
+
+    if (addCharge && chargeRes && !chargeRes.found) {
+      return {
+        ok: false,
+        reason: "other",
+        refusal:
+          "No active MRI evaluation treatment macro was found in this office's Billing Macros (Settings → Billing). Add it there, pass a charge_code override, or pass add_charge: false to apply only the macro.",
+      };
+    }
+
+    const willApplyMacro = !macroRes.alreadyApplied;
+    const willAddCharge = Boolean(addCharge && chargeRes?.found && !chargeRes.alreadyPresent);
+
+    if (!willApplyMacro && !willAddCharge) {
+      return {
+        ok: true,
+        recordId: targetEnc.id,
+        data: {
+          saved: false,
+          already_complete: true,
+          message: `Both the MRIs Reviewed note for ${mriDateUs} and the MRI evaluation charge are already on the ${resolvedVisitDateUs} encounter. Nothing to change.`,
+          encounter: {
+            encounter_id: targetEnc.id,
+            visit_date: resolvedVisitDateUs,
+            appointment_type: targetEnc.appointment_type,
+          },
+          macro_preview: {
+            source: macroRes.source,
+            button_name: macroRes.buttonName,
+            section: macroRes.section,
+            rendered_text: macroRes.plainText,
+            already_applied: true,
+          },
+          charge_preview: chargeRes
+            ? {
+                name: chargeRes.name,
+                procedure_code: chargeRes.procedureCode,
+                unit_price: chargeRes.unitPrice,
+                units: chargeRes.units,
+                service_date: chargeRes.serviceDateUs,
+                price_list_label: chargeRes.priceListLabel,
+                already_present: true,
+              }
+            : null,
+          note: NOTHING_SENT,
+        },
+      };
+    }
+
+    const newCharge = willAddCharge && chargeRes ? buildChargeEntry(chargeRes) : null;
+    const payload: ApplyMriReviewedPayload = {
+      patient_id: patient.id,
+      encounter_id: targetEnc.id,
+      visit_date: resolvedVisitDateUs,
+      mri_date: mriDateUs,
+      section: macroRes.section,
+      apply_macro: willApplyMacro,
+      macro_id: macroRes.macroId,
+      macro_name: macroRes.buttonName,
+      macro_run_id: macroRes.runId,
+      macro_html: macroRes.html,
+      macro_plain: macroRes.plainText,
+      macro_answers: macroRes.answers,
+      add_charge: willAddCharge,
+      charge: newCharge,
+      expected_section_hash: sha256(targetEnc.soap[macroRes.section] ?? ""),
+      expected_charge_count: targetEnc.charges.length,
+    };
+
+    const confirm_token = mintConfirmToken(
+      caller.confirmSecret,
+      { k: "mri_reviewed", u: caller.userId, w: caller.workspaceId, p: payload },
+      now.getTime(),
+    );
+
+    return {
+      ok: true,
+      recordId: targetEnc.id,
+      data: {
+        saved: false,
+        patient: patientSummary(caller, patient),
+        encounter: {
+          encounter_id: targetEnc.id,
+          visit_date: resolvedVisitDateUs,
+          appointment_type: targetEnc.appointment_type,
+        },
+        macro_preview: {
+          will_apply: willApplyMacro,
+          already_applied: macroRes.alreadyApplied,
+          source: macroRes.source,
+          macro_id: macroRes.macroId,
+          button_name: macroRes.buttonName,
+          section: macroRes.section,
+          mri_date: mriDateUs,
+          regions: macroRes.regionsUsed,
+          rendered_text: macroRes.plainText,
+        },
+        charge_preview: chargeRes
+          ? {
+              will_add: willAddCharge,
+              already_present: chargeRes.alreadyPresent,
+              name: chargeRes.name,
+              procedure_code: chargeRes.procedureCode,
+              unit_price: chargeRes.unitPrice,
+              units: chargeRes.units,
+              service_date: chargeRes.serviceDateUs,
+              price_list_label: chargeRes.priceListLabel,
+            }
+          : null,
+        confirm_token,
+        expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60_000),
+        next_step:
+          "Show Mike the exact MRIs Reviewed text and MRI evaluation charge (code, date, price). Only after a clear yes, call goat_confirm_apply_mri_reviewed with this confirm_token unchanged.",
+        note: NOTHING_SENT,
+      },
+    };
+  },
+};
+
+export const confirmApplyMriReviewedTool: ToolDef = {
+  name: "goat_confirm_apply_mri_reviewed",
+  title: "Apply MRIs Reviewed Macro & MRI Evaluation Charge (Confirm & Save)",
+  logTitle: "Applied MRIs Reviewed macro & charge",
+  kind: "confirm",
+  area: "encounters",
+  gate: encounterWriteGate,
+  description:
+    "Step 2 of 2. Saves the exact MRIs Reviewed macro and/or MRI evaluation charge previewed by goat_apply_mri_reviewed. Call ONLY after the human explicitly confirms.",
+  input: z.object({ confirm_token: z.string().trim().min(10).max(16000) }),
+  async run(caller, rawArgs, now): Promise<ToolResult> {
+    const { confirm_token } = rawArgs as { confirm_token: string };
+    const opened = openConfirmToken<ApplyMriReviewedPayload>(
+      caller.confirmSecret,
+      confirm_token,
+      { k: "mri_reviewed", u: caller.userId, w: caller.workspaceId },
+      now.getTime(),
+    );
+    if (!opened.ok) return { ok: false, reason: opened.why === "expired" ? "expired" : "input", refusal: TOKEN_REFUSAL[opened.why] };
+    const p = opened.claims.p;
+
+    if (p.add_charge) {
+      const billingErr = mriBillingGateError(caller);
+      if (billingErr) return billingErr;
+    }
+
+    for (let attempt = 0; attempt < SAVE_TRIES; attempt++) {
+      const encRes = await caller.encounters.encounterById(caller.workspaceId, p.encounter_id);
+      if (!encRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+      const enc = encRes.data;
+      if (!enc) return { ok: false, reason: "other", refusal: "That encounter no longer exists. Nothing was saved." };
+      if (enc.signed) return { ok: false, reason: "conflict", refusal: "That encounter was closed (signed) since the preview. Nothing was saved." };
+
+      const currentSectionHtml = enc.soap[p.section] ?? "";
+      const macroAlreadyThere =
+        !p.apply_macro ||
+        htmlToPlainText(currentSectionHtml).toLowerCase().includes(p.macro_plain.toLowerCase()) ||
+        enc.macro_runs.some((r) => r.id === p.macro_run_id);
+
+      const chargeAlreadyThere =
+        !p.add_charge ||
+        !p.charge ||
+        enc.charges.some(
+          (c) =>
+            c.id === p.charge!.id ||
+            (p.charge!.treatmentMacroId && c.treatmentMacroId === p.charge!.treatmentMacroId) ||
+            (p.charge!.procedureCode &&
+              c.procedureCode.trim().toUpperCase() === p.charge!.procedureCode.trim().toUpperCase()),
+        );
+
+      if (macroAlreadyThere && chargeAlreadyThere) {
+        return {
+          ok: true,
+          repeat: true,
+          recordId: enc.id,
+          data: {
+            saved: true,
+            already_saved: true,
+            encounter_id: enc.id,
+            visit_date: p.visit_date,
+            mri_date: p.mri_date,
+            macro_applied: false,
+            charge_added: false,
+            note: NOTHING_SENT,
+          },
+        };
+      }
+
+      if (p.apply_macro && sha256(currentSectionHtml) !== p.expected_section_hash) {
+        return {
+          ok: false,
+          reason: "conflict",
+          refusal: `That encounter's ${p.section} section was edited in NoteGoat since the preview. Please preview again before saving.`,
+        };
+      }
+
+      const nowIso = now.toISOString();
+      const nextSoap = { ...enc.soap };
+      const nextMacroRuns: EncounterMacroRunRecord[] = [...enc.macro_runs];
+      const nextCharges: EncounterChargeEntry[] = [...enc.charges];
+
+      let appliedMacroNow = false;
+      if (p.apply_macro && !macroAlreadyThere) {
+        nextSoap[p.section] = currentSectionHtml.trim()
+          ? `${currentSectionHtml.trim()}\n${p.macro_html}`
+          : p.macro_html;
+        nextMacroRuns.push({
+          id: p.macro_run_id,
+          section: p.section,
+          macroId: p.macro_id,
+          macroName: p.macro_name,
+          body: p.macro_html,
+          answers: p.macro_answers,
+          generatedText: p.macro_html,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        appliedMacroNow = true;
+      }
+
+      let addedChargeNow = false;
+      if (p.add_charge && p.charge && !chargeAlreadyThere) {
+        nextCharges.push(p.charge);
+        addedChargeNow = true;
+      }
+
+      const upd = await caller.encounters.updateEncounter(
+        caller.workspaceId,
+        enc.id,
+        enc.updated_at,
+        {
+          soap: nextSoap,
+          macro_runs: nextMacroRuns,
+          charges: nextCharges,
+          updated_at_record: nowIso,
+        },
+      );
+      if (upd.ok) {
+        return {
+          ok: true,
+          recordId: enc.id,
+          data: {
+            saved: true,
+            encounter_id: enc.id,
+            visit_date: p.visit_date,
+            mri_date: p.mri_date,
+            section: p.section,
+            macro_applied: appliedMacroNow,
+            charge_added: addedChargeNow,
+            charge: addedChargeNow ? p.charge : null,
+            note: NOTHING_SENT,
+          },
+        };
+      }
+      if (!upd.conflict) {
+        return { ok: false, reason: "error", refusal: `Couldn't save the MRIs Reviewed update (${upd.error}). Nothing was saved.` };
+      }
+    }
+
+    return {
+      ok: false,
+      reason: "conflict",
+      refusal: "Someone else updated that encounter at the same time. Please preview again and confirm.",
+    };
+  },
+};
+
+export const REPORT_FAST_PATH_READ_TOOLS: ToolDef[] = [reportSessionPlanTool];
+
+export const REPORT_FAST_PATH_WRITE_TOOLS: ToolDef[] = [
+  copyForwardReexamTool,
+  confirmCopyForwardReexamTool,
+  updateReexamFindingsTool,
+  confirmUpdateReexamFindingsTool,
+  applyMriReviewedTool,
+  confirmApplyMriReviewedTool,
+];

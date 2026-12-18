@@ -103,6 +103,7 @@ import { patients, updatePatientRecordById, type UpdatePatientRecordPatch } from
 import { livePatientName } from "@/lib/live-patient-name";
 import { hasSoapContent, mergeNotesByNewest, pickSaltSource } from "@/lib/salt-source";
 import { dropNpHistory, isNewPatientExamType, normalizeCarriedObjective, shouldTrimExamObjective, trimNpObjective } from "@/lib/np-objective-trim";
+import { rewriteMacroRunIds } from "@/lib/encounter-copy-forward";
 import { carryForwardNoteText, decideOpenNoteUpdate } from "@/lib/plan-carry-forward";
 import { buildSoapPrintDocument } from "@/lib/print-soap";
 import { decideFillVisit, fillDateSpan, fillPromptText } from "@/lib/fill-plan-rules";
@@ -138,21 +139,7 @@ type EncounterWorkspaceProps = {
  * old ids to new ids. Used by SALT to copy macro snippets from one encounter
  * to another while keeping each macro run uniquely tied to its destination.
  */
-function rewriteMacroRunIds(html: string): { html: string; idMap: Map<string, string> } {
-  const idMap = new Map<string, string>();
-  const next = html.replace(
-    /data-macro-run-id=["']([^"']+)["']/g,
-    (_match, oldId: string) => {
-      let newId = idMap.get(oldId);
-      if (!newId) {
-        newId = createEncounterMacroRunId();
-        idMap.set(oldId, newId);
-      }
-      return `data-macro-run-id="${newId}"`;
-    },
-  );
-  return { html: next, idMap };
-}
+// rewriteMacroRunIds is imported from @/lib/encounter-copy-forward (shared with G.O.A.T.+ report fast-path tools).
 
 /**
  * Format the delta returned by reconcileLinkedCharges into a human-readable
