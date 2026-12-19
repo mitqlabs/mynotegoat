@@ -32,6 +32,7 @@ import {
   reportSessionPlanTool,
   updateReexamFindingsTool,
 } from "../../src/lib/mcp/tools/report-fast-path-tools";
+import { suggestRomProgression } from "../../src/lib/encounter-copy-forward";
 import { resetRateLimits } from "../../src/lib/mcp/activity";
 
 const NOW = new Date("2026-12-18T18:00:00Z"); // 10:00 AM America/Los_Angeles
@@ -868,6 +869,248 @@ test("goat_apply_specialist_sent_macro: falls back to built-in macro when worksp
   assert.equal(signedRes.reason, "conflict");
 });
 
+
+// ---- 13. Orthopedic tests: only the ones in the Initial Exam ----------------
+const ORTHO_INITIAL = [
+  "<p><strong>History:</strong> Patient was involved in an MVC on 10/01/2026.</p>",
+  "<p><strong>Cervical Spine</strong></p>",
+  "<p><strong>Range of Motion:</strong> Flexion: 30/50°, Extension: 35/60° with pain.</p>",
+  "<p><strong>Orthopedic Assessment:</strong></p>",
+  "<p>Cervical compression test was positive. Spurling's test was positive on the right.</p>",
+  "<p><strong>Lumbar Spine</strong></p>",
+  "<p><strong>Range of Motion:</strong> Flexion: 40/60° with pain, Extension: 15/25° with pain.</p>",
+  "<p><strong>Orthopedic Assessment:</strong> Kemp's test was positive on the left. Straight leg raise was positive on the right at 40 degrees.</p>",
+  "<p><strong>Neurological Assessment:</strong> Reflexes 2+ bilaterally.</p>",
+].join("\n");
+
+function seedOrtho(store: Store) {
+  store.encounters.find((e) => e.id === "enc-ie-1")!.soap.objective = ORTHO_INITIAL;
+  // Re-exam copy still has the initial tests, plus a test Mike never put in the Initial Exam.
+  store.encounters.find((e) => e.id === "enc-re-1")!.soap.objective =
+    ORTHO_INITIAL + "\n<p>Fabere/Patrick test was positive on the left.</p>";
+}
+
+test("orthopedic tests: session plan + copy-forward return only the Initial Exam's orthopedic tests", async () => {
+  const store = makeStore();
+  seedOrtho(store);
+  const caller = makeCaller(store);
+
+  const plan = await run(reportSessionPlanTool, caller, { patient_name: "John Smith" });
+  assert.equal(plan.ok, true);
+  const d = plan.data as Record<string, unknown>;
+  const initial = d.initial_orthopedic_tests as Array<Record<string, unknown>>;
+  assert.deepEqual(initial.map((x) => x.test), ["Cervical Compression", "Spurling's", "Kemp's", "Straight Leg Raise"]);
+  assert.equal(initial[1].side, "right");
+  assert.equal(initial[1].result, "positive");
+  const re = (d.re_exams as Array<Record<string, unknown>>)[0];
+  const prev = re.previous_orthopedic_tests as Array<Record<string, unknown>>;
+  assert.deepEqual(prev.map((x) => x.test), ["Cervical Compression", "Spurling's", "Kemp's", "Straight Leg Raise"]);
+  const cur = re.current_orthopedic_tests as Array<Record<string, unknown>>;
+  assert.ok(!cur.some((x) => x.test === "Fabere/Patrick"), "tests not in the Initial Exam are left out");
+
+  const cp = await run(copyForwardReexamTool, caller, { patient_name: "John Smith", visit_date: "11/05/2026" });
+  assert.equal(cp.ok, true);
+  const cd = cp.data as Record<string, unknown>;
+  assert.deepEqual((cd.initial_orthopedic_tests as Array<Record<string, unknown>>).map((x) => x.test), ["Cervical Compression", "Spurling's", "Kemp's", "Straight Leg Raise"]);
+  assert.deepEqual((cd.previous_orthopedic_tests as Array<Record<string, unknown>>).map((x) => x.test), ["Cervical Compression", "Spurling's", "Kemp's", "Straight Leg Raise"]);
+  assert.equal(store.updateCalls, 0);
+});
+
+test("goat_update_reexam_findings: orthopedic_updates keep / mark_negative / mark_off / modify / add, confirm, idempotent", async () => {
+  const store = makeStore();
+  seedOrtho(store);
+  const caller = makeCaller(store);
+
+  const prev = await run(updateReexamFindingsTool, caller, {
+    patient_name: "John Smith",
+    encounter_id: "enc-re-1",
+    orthopedic_updates: {
+      keep: ["Cervical Compression"],
+      mark_negative: [{ match: "Spurling's" }],
+      mark_off: [{ match: "Kemp's", reason: "Resolved" }],
+      modify: [{ match: "Straight Leg Raise", from: "positive", to: "negative" }],
+      add: [{ region: "Shoulder", text: "Neer's test was negative" }],
+    },
+  });
+  assert.equal(prev.ok, true);
+  assert.equal(store.updateCalls, 0);
+  const pd = prev.data as Record<string, unknown>;
+  const diff = pd.orthopedic_diff as Record<string, unknown>;
+  assert.equal((diff.previous as unknown[]).length, 5);
+  const off = diff.marked_off as Array<Record<string, unknown>>;
+  assert.equal(off.length, 2);
+  assert.equal(off.find((x) => x.test === "Spurling's")!.mode, "negative");
+  assert.equal(off.find((x) => x.test === "Kemp's")!.mode, "removed");
+  assert.equal((diff.modified as Array<Record<string, unknown>>)[0].test, "Straight Leg Raise");
+  assert.equal((diff.added as unknown[]).length, 1);
+  assert.ok((diff.kept as Array<Record<string, unknown>>).some((x) => x.test === "Cervical Compression"));
+  assert.deepEqual(diff.not_in_initial_exam, ["Neer's test was negative."]);
+  assert.deepEqual(diff.not_found, []);
+
+  const token = String(pd.confirm_token);
+  const conf = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: token });
+  assert.equal(conf.ok, true);
+  assert.equal((conf.data as Record<string, unknown>).orthopedic_changed, 4);
+  const saved = store.encounters.find((e) => e.id === "enc-re-1")!.soap.objective;
+  assert.match(saved, /Cervical compression test was positive\./);
+  assert.match(saved, /Spurling's test was negative\./);
+  assert.doesNotMatch(saved, /Kemp/);
+  assert.match(saved, /Straight leg raise was negative on the right at 40 degrees\./);
+  assert.match(saved, /Neer's test was negative\./);
+
+  const again = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: token });
+  assert.equal(again.ok, true);
+  assert.equal((again.data as Record<string, unknown>).already_saved, true);
+});
+
+test("orthopedic_updates: unmatched test is reported in not_found and changes nothing; signed encounter refused", async () => {
+  const store = makeStore();
+  seedOrtho(store);
+  const caller = makeCaller(store);
+  const prev = await run(updateReexamFindingsTool, caller, {
+    patient_id: "pt-john",
+    encounter_id: "enc-re-1",
+    orthopedic_updates: { mark_negative: [{ match: "Yeoman's" }] },
+  });
+  assert.equal(prev.ok, true);
+  assert.deepEqual(((prev.data as Record<string, unknown>).orthopedic_diff as Record<string, unknown>).not_found, ["Yeoman's"]);
+
+  const signed = await run(updateReexamFindingsTool, caller, {
+    patient_id: "pt-john",
+    encounter_id: "enc-ie-1",
+    orthopedic_updates: { mark_negative: [{ match: "Spurling's" }] },
+  });
+  assert.equal(signed.ok, false);
+  assert.equal(signed.reason, "conflict");
+});
+
+// ---- 14. ROM progression suggestions ---------------------------------------
+test("suggestRomProgression: clean 5° steps, exact endpoints, monotonic, never overshoots", () => {
+  assert.deepEqual(suggestRomProgression(40, 70, 1), [55]);
+  assert.deepEqual(suggestRomProgression(40, 70, 2), [50, 60]);
+  assert.deepEqual(suggestRomProgression(40, 70, 3), [50, 55, 65]);
+  assert.deepEqual(suggestRomProgression(70, 40, 2), [60, 50]);
+  assert.deepEqual(suggestRomProgression(50, 50, 3), [50, 50, 50]);
+  assert.deepEqual(suggestRomProgression(40, 70, 0), []);
+  for (const [a, b, n] of [[30, 32, 3], [42, 67, 4], [65, 20, 5], [33, 34, 2]] as const) {
+    const steps = suggestRomProgression(a, b, n);
+    assert.equal(steps.length, n);
+    let prev = a;
+    for (const v of steps) {
+      // Multiples of 5 unless clamping lands exactly on a non-5 endpoint.
+      assert.ok(v % 5 === 0 || v === a || v === b);
+      assert.ok(v >= Math.min(a, b) && v <= Math.max(a, b));
+      if (b > a) assert.ok(v >= prev);
+      if (b < a) assert.ok(v <= prev);
+      prev = v;
+    }
+  }
+});
+
+test("goat_report_session_plan rom_targets: editable suggestions mapped to re-exams; nothing saved", async () => {
+  const store = makeStore();
+  seedOrtho(store);
+  const caller = makeCaller(store);
+  // Fixture has 2 re-exams (11/05 encounter + 12/03 appointment).
+  const plan = await run(reportSessionPlanTool, caller, {
+    patient_name: "John Smith",
+    rom_targets: [
+      { region: "Lumbar", movement: "Flexion", final_degrees: 70 },
+      { region: "Thoracic", movement: "Flexion", final_degrees: 40 },
+    ],
+    final_exam_date: "12/17/2026",
+  });
+  assert.equal(plan.ok, true);
+  const prog = (plan.data as Record<string, unknown>).suggested_rom_progression as Record<string, unknown>;
+  assert.equal(prog.editable_suggestion, true);
+  assert.equal(prog.saved, false);
+  assert.equal(prog.final_exam_date, "12/17/2026");
+  assert.deepEqual(prog.re_exam_dates, ["11/05/2026", "12/03/2026"]);
+  const motions = prog.motions as Array<Record<string, unknown>>;
+  assert.equal(motions[0].initial, 40);
+  assert.equal(motions[0].final_target, 70);
+  assert.deepEqual((motions[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [50, 60]);
+  assert.equal(motions[1].initial, null);
+  assert.deepEqual(motions[1].re_exams, []);
+  assert.equal(store.updateCalls + store.insertCalls, 0);
+
+  // 1 re-exam and 3 re-exams
+  const one = makeStore();
+  seedOrtho(one);
+  one.appointments = one.appointments.filter((a) => a.id !== "appt-re2");
+  const p1 = await run(reportSessionPlanTool, makeCaller(one), { patient_id: "pt-john", rom_targets: [{ region: "Lumbar", movement: "Flexion", final_degrees: 70 }] });
+  const m1 = ((p1.data as Record<string, unknown>).suggested_rom_progression as Record<string, unknown>).motions as Array<Record<string, unknown>>;
+  assert.deepEqual((m1[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [55]);
+
+  const three = makeStore();
+  seedOrtho(three);
+  three.appointments.push({ ...three.appointments[2], id: "appt-re3", date: "2026-12-17" });
+  const p3 = await run(reportSessionPlanTool, makeCaller(three), { patient_id: "pt-john", rom_targets: [{ region: "Lumbar", movement: "Flexion", final_degrees: 70 }] });
+  const m3 = ((p3.data as Record<string, unknown>).suggested_rom_progression as Record<string, unknown>).motions as Array<Record<string, unknown>>;
+  assert.deepEqual((m3[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [50, 55, 65]);
+
+  // Without rom_targets, no suggestion block.
+  const none = await run(reportSessionPlanTool, caller, { patient_id: "pt-john" });
+  assert.equal((none.data as Record<string, unknown>).suggested_rom_progression, undefined);
+});
+
+// ---- 15. NoteGoat's own "Orthopedic tests: A (+) right, B (+) right." list style ----
+test("orthopedic tests: NoteGoat comma-list style ((+) / (-)) is split per test and updated one test at a time", async () => {
+  const store = makeStore();
+  store.encounters.find((e) => e.id === "enc-ie-1")!.soap.objective =
+    "<p>Cervical ROM: Flexion 35\u00b0 (N:50), Extension 40\u00b0 (N:60). Palpation reveals hypertonicity at C3-C6 paraspinals bilaterally, trigger points trapezius. Orthopedic tests: Cervical compression (+) right, Jackson's (+) right, Spurling's (+) right.</p>";
+  store.encounters.find((e) => e.id === "enc-re-1")!.soap.objective =
+    "<p>Cervical ROM: Flexion 45\u00b0 (N:50). Orthopedic tests: Cervical compression (+) right, Jackson's (+) right, Spurling's (+) right. Fabere/Patrick (-).</p>";
+  const caller = makeCaller(store);
+
+  const plan = await run(reportSessionPlanTool, caller, { patient_name: "John Smith" });
+  const d = plan.data as Record<string, unknown>;
+  const initial = d.initial_orthopedic_tests as Array<Record<string, unknown>>;
+  assert.deepEqual(initial.map((x) => x.test), ["Cervical Compression", "Jackson's", "Spurling's"]);
+  assert.deepEqual(initial.map((x) => x.result), ["positive", "positive", "positive"]);
+  assert.equal(initial[0].side, "right");
+  assert.equal(initial[0].region, "Cervical");
+  const re = (d.re_exams as Array<Record<string, unknown>>)[0];
+  assert.deepEqual((re.current_orthopedic_tests as Array<Record<string, unknown>>).map((x) => x.test), ["Cervical Compression", "Jackson's", "Spurling's"]);
+
+  const prev = await run(updateReexamFindingsTool, caller, {
+    patient_name: "John Smith",
+    encounter_id: "enc-re-1",
+    orthopedic_updates: { mark_negative: [{ match: "Jackson's" }], mark_off: [{ match: "Spurling's" }] },
+  });
+  assert.equal(prev.ok, true);
+  assert.equal(store.updateCalls, 0);
+  const conf = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: String((prev.data as Record<string, unknown>).confirm_token) });
+  assert.equal(conf.ok, true);
+  const saved = store.encounters.find((e) => e.id === "enc-re-1")!.soap.objective;
+  assert.match(saved, /Orthopedic tests: Cervical compression \(\+\) right, Jackson's \(-\) right\. Fabere/);
+  assert.doesNotMatch(saved, /Spurling/);
+
+  // Copy-forward confirm also reports only the Initial Exam's tests.
+  const cp = await run(copyForwardReexamTool, caller, { patient_name: "John Smith", visit_date: "11/05/2026" });
+  const cc = await run(confirmCopyForwardReexamTool, caller, { confirm_token: String((cp.data as Record<string, unknown>).confirm_token) });
+  assert.equal(cc.ok, true);
+  const names = ((cc.data as Record<string, unknown>).previous_orthopedic_tests as Array<Record<string, unknown>>).map((x) => x.test);
+  assert.ok(!names.includes("Fabere/Patrick"), "copy-forward confirm leaves out tests not in the Initial Exam");
+});
+
+test("orthopedic_updates: concurrent edit after preview is refused", async () => {
+  const store = makeStore();
+  seedOrtho(store);
+  const caller = makeCaller(store);
+  const prev = await run(updateReexamFindingsTool, caller, {
+    patient_id: "pt-john",
+    encounter_id: "enc-re-1",
+    orthopedic_updates: { mark_negative: [{ match: "Kemp's" }] },
+  });
+  assert.equal(prev.ok, true);
+  store.encounters.find((e) => e.id === "enc-re-1")!.soap.objective += "<p>Manual doctor edit</p>";
+  const conflict = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: String((prev.data as Record<string, unknown>).confirm_token) });
+  assert.equal(conflict.ok, false);
+  assert.equal(conflict.reason, "conflict");
+  assert.equal(store.updateCalls, 0);
+});
+
 // ---- Runner ----------------------------------------------------------------
 (async () => {
   let passed = 0;
@@ -877,4 +1120,5 @@ test("goat_apply_specialist_sent_macro: falls back to built-in macro when worksp
     passed += 1;
   }
   console.log(`\n${passed}/${tests.length} passed`);
+
 })();

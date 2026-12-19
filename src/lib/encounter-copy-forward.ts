@@ -1292,3 +1292,440 @@ function isSpecialistMacroAlreadyApplied(
     return sameSpec && sameDate;
   });
 }
+
+
+// ---------------------------------------------------------------------------
+// 8. Orthopedic tests (only the tests actually written in the note)
+// ---------------------------------------------------------------------------
+
+export type OrthopedicResult = "positive" | "negative" | "equivocal" | "unspecified";
+
+export interface OrthopedicTest {
+  id: string;
+  region: string;
+  /** Canonical test name, e.g. "Spurling's", "Straight Leg Raise". */
+  test: string;
+  side: "left" | "right" | "bilateral" | "";
+  result: OrthopedicResult;
+  /** Result exactly as written (e.g. "positive on the right"), or "" when none. */
+  result_text: string;
+  /** The whole sentence as written in the note. */
+  text: string;
+}
+
+export interface OrthopedicUpdatesInput {
+  keep?: string[];
+  mark_negative?: Array<{ region?: string; match: string; result_text?: string }>;
+  mark_off?: Array<{ region?: string; match: string; reason?: string }>;
+  remove?: Array<{ region?: string; match: string; reason?: string }>;
+  modify?: Array<{ region?: string; match?: string; from?: string; to: string }>;
+  add?: Array<{ region?: string; text: string }>;
+}
+
+export interface OrthopedicDiff {
+  previous: OrthopedicTest[];
+  kept: OrthopedicTest[];
+  marked_off: Array<{ region: string; test: string; text: string; reason?: string; changed_to?: string; mode: "negative" | "removed" }>;
+  modified: Array<{ region: string; test: string; before: string; after: string }>;
+  added: Array<{ region: string; text: string }>;
+  /** Requested changes that could not be matched to a test in the note (nothing was changed for these). */
+  not_found: string[];
+  /** Tests Mike asked to add that are not in the Initial Exam (still previewed, flagged for him). */
+  not_in_initial_exam: string[];
+}
+
+/** Known orthopedic / provocative tests, matched by the words Mike wrote. */
+const ORTHO_TEST_PATTERNS: Array<[string, RegExp]> = [
+  ["Foraminal Compression", /\bforaminal\s+compression(?:\s+test)?/i],
+  ["Cervical Compression", /\bcervical\s+compression(?:\s+test)?/i],
+  ["Jackson's", /\bjackson'?s?(?:\s+compression)?(?:\s+test)?/i],
+  ["Maximum Cervical Compression", /\bmaximum\s+cervical\s+compression(?:\s+test)?/i],
+  ["Shoulder Depression", /\bshoulder\s+depression(?:\s+test)?/i],
+  ["Cervical Distraction", /\b(?:cervical\s+)?distraction(?:\s+test)?/i],
+  ["Spurling's", /\bspurling'?s?(?:\s+test)?/i],
+  ["Soto-Hall", /\bsoto[\s-]?hall(?:\s+test)?/i],
+  ["Lhermitte's", /\blhermitte'?s?(?:\s+sign|\s+test)?/i],
+  ["Valsalva", /\bvalsalva(?:'?s)?(?:\s+(?:test|maneuver|manoeuvre))?/i],
+  ["Kemp's", /\bkemp'?s?(?:\s+test)?/i],
+  ["Straight Leg Raise", /\b(?:straight\s+leg\s+rais\w*|s\.?l\.?r\.?)(?:\s+test)?/i],
+  ["Braggard's", /\bbragg?ard'?s?(?:\s+test)?/i],
+  ["Well Leg Raise", /\b(?:well|crossed)\s+(?:straight\s+)?leg\s+rais\w*/i],
+  ["Lasegue's", /\blas[eè]gue'?s?(?:\s+test|\s+sign)?/i],
+  ["Bowstring", /\bbowstring(?:\s+test|\s+sign)?/i],
+  ["Slump", /\bslump\s+test/i],
+  ["Fabere/Patrick", /\b(?:fabere?|patrick'?s?)(?:\s+(?:test|sign))?\b/i],
+  ["Gaenslen's", /\bgaenslen'?s?(?:\s+test)?/i],
+  ["Yeoman's", /\byeoman'?s?(?:\s+test)?/i],
+  ["Nachlas", /\bnachlas(?:\s+test)?/i],
+  ["Ely's", /\bely'?s(?:\s+test)?/i],
+  ["Thomas", /\bthomas\s+test/i],
+  ["Milgram's", /\bmilgram'?s?(?:\s+test)?/i],
+  ["Adam's", /\badam'?s\s+(?:test|forward)/i],
+  ["Bechterew's", /\bbechterew'?s?(?:\s+test)?/i],
+  ["Minor's", /\bminor'?s\s+sign/i],
+  ["Neer's", /\bneer'?s?(?:\s+(?:test|sign|impingement))?/i],
+  ["Hawkins-Kennedy", /\bhawkins(?:[\s-]?kennedy)?(?:'?s)?(?:\s+(?:test|sign|impingement))?/i],
+  ["Empty Can", /\bempty\s+can(?:\s+test)?/i],
+  ["Drop Arm", /\bdrop[\s-]?arm(?:\s+test)?/i],
+  ["Speed's", /\bspeed'?s\s+(?:test|sign)/i],
+  ["Yergason's", /\byergason'?s?(?:\s+test)?/i],
+  ["Apprehension", /\bapprehension\s+test/i],
+  ["Apley's", /\bapley'?s?(?:\s+(?:test|scratch|compression|distraction))?/i],
+  ["McMurray's", /\bmcmurray'?s?(?:\s+test)?/i],
+  ["Lachman's", /\blachman'?s?(?:\s+test)?/i],
+  ["Anterior Drawer", /\banterior\s+drawer(?:\s+test)?/i],
+  ["Posterior Drawer", /\bposterior\s+drawer(?:\s+test)?/i],
+  ["Valgus Stress", /\bvalgus\s+stress(?:\s+test)?/i],
+  ["Varus Stress", /\bvarus\s+stress(?:\s+test)?/i],
+  ["Compression Test", /\bcompression\s+test/i],
+];
+
+const ORTHO_HEADING = /^(?:[a-z][a-z\s/-]*\s+)?orthop(?:a)?edic(?:\s+(?:assessment|tests?|exam(?:ination)?|findings))?\s*:?\s*/i;
+/** "Orthopedic tests:" / "Orthopedic Assessment:" wherever it starts on a line (NoteGoat's own sample writes it mid-paragraph). */
+const ORTHO_HEADING_ANY = /(?:^|(?<=[.\s]))(?:[a-z]+\s+)?orthop(?:a)?edic(?:\s+(?:assessment|tests?|exam(?:ination)?|findings))?\s*:/i;
+const OTHER_SECTION_PREFIX = /^(?:(?:[a-z][a-z\s/-]*\s+)?(?:musculature|range\s+of\s+motion|rom|neurological(?:\s+assessment)?|vitals|history|impression|diagnos[ie]s|palpation|plan))\b\s*:?\s*/i;
+const OTHER_SECTION_SENTENCE = /^(?:(?:[a-z][a-z\s/-]*\s+)?(?:musculature|range\s+of\s+motion|rom|neurological|vitals|history|impression|diagnos[ie]s|palpation|plan))\b/i;
+
+function orthoTestName(sentence: string): string | null {
+  let best: { name: string; at: number } | null = null;
+  for (const [name, re] of ORTHO_TEST_PATTERNS) {
+    const m = re.exec(sentence);
+    if (m && (!best || m.index < best.at)) best = { name, at: m.index };
+  }
+  return best?.name ?? null;
+}
+
+/** Result marker as written: words, "(+)" / "(-)" (NoteGoat's sample style), or a bare + / -. */
+const ORTHO_RESULT_RE = /\b(?:negative|positive|equivocal)\b|\(\s*[+-]\s*\)|(?<![\w(])[+-](?=\s|$|[.,;)])/i;
+
+export function orthopedicResultOf(text: string): { result: OrthopedicResult; result_text: string } {
+  const m = ORTHO_RESULT_RE.exec(text);
+  if (!m) return { result: "unspecified", result_text: "" };
+  const word = m[0].toLowerCase();
+  const result: OrthopedicResult = /neg/.test(word) || /-/.test(word) ? "negative" : /pos/.test(word) || /\+/.test(word) ? "positive" : "equivocal";
+  const tail = text.slice(m.index).replace(/[.\s]+$/, "");
+  return { result, result_text: tail };
+}
+
+function orthoSide(text: string): OrthopedicTest["side"] {
+  const lower = text.toLowerCase();
+  if (/\bbilateral(?:ly)?\b|\bb\/l\b|\bboth\b/.test(lower)) return "bilateral";
+  const left = /\bleft\b|\blt\.?\b/.test(lower);
+  const right = /\bright\b|\brt\.?\b/.test(lower);
+  if (left && right) return "bilateral";
+  if (left) return "left";
+  if (right) return "right";
+  return "";
+}
+
+/**
+ * Split one orthopedic sentence into one piece per test when several tests are
+ * listed together, e.g. "Cervical compression (+) right, Jackson's (+) right."
+ * Pieces that name no test ("with pain") stay attached to the test before them.
+ */
+function splitOrthoList(sentence: string): string[] {
+  const parts = sentence.split(/\s*[,;]\s*|\s+and\s+(?=[A-Z])/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return [sentence];
+  const groups: string[] = [];
+  for (const part of parts) {
+    if (!groups.length || orthoTestName(part)) groups.push(part);
+    else groups[groups.length - 1] = groups[groups.length - 1] + ", " + part;
+  }
+  return groups.filter((g) => orthoTestName(g)).length >= 2 ? groups : [sentence];
+}
+
+/**
+ * Extract the orthopedic tests actually written in an encounter's Objective.
+ * Sentences under an "Orthopedic Assessment" / "Orthopedic tests:" style heading
+ * count, as do sentences anywhere that name a known orthopedic test. Comma lists
+ * of tests become one entry per test. Nothing is invented.
+ */
+export function extractObjectiveOrthopedic(objectiveHtml: string): OrthopedicTest[] {
+  const plain = htmlToPlainText(objectiveHtml);
+  if (!plain) return [];
+  const rawLines = plain.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  // Pull a mid-line "Orthopedic tests:" heading onto its own piece so the text before it is not read as tests.
+  const lines: string[] = [];
+  for (const line of rawLines) {
+    const h = ORTHO_HEADING_ANY.exec(line);
+    if (h && h.index > 0) {
+      lines.push(line.slice(0, h.index).trim());
+      lines.push(line.slice(h.index).trim());
+    } else lines.push(line);
+  }
+  let currentRegion = "General";
+  let inOrtho = false;
+  const out: OrthopedicTest[] = [];
+  let seq = 0;
+  for (const line of lines) {
+    if (!line) continue;
+    const regionMatch = REGION_WORDS.exec(line);
+    const heading = line.length < 70 && !/[.!?]$/.test(line);
+    if (regionMatch && (heading || /orthop|assessment|exam|rom\b|range of motion/i.test(line))) currentRegion = toTitleRegion(regionMatch[1]);
+    let body = line;
+    // Any other section heading ("Neurological Assessment: ...", "Musculature: ...") ends the orthopedic block.
+    const otherSection = OTHER_SECTION_PREFIX.exec(line);
+    const orthoHeading = ORTHO_HEADING.exec(line);
+    if (orthoHeading && (heading || orthoHeading[0].includes(":"))) {
+      inOrtho = true;
+      body = line.slice(orthoHeading[0].length).trim();
+      if (!body) continue;
+    } else if (otherSection) {
+      inOrtho = false;
+      body = line.slice(otherSection[0].length).trim();
+      if (!body) continue;
+    } else if (heading && !orthoTestName(line)) {
+      // A bare heading such as "Lumbar Spine" is never a test.
+      continue;
+    }
+    const sentences = body.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter((s) => s.length > 2);
+    for (const sentence of sentences) {
+      if (inOrtho && OTHER_SECTION_SENTENCE.test(sentence)) {
+        inOrtho = false;
+        continue;
+      }
+      const sentenceName = orthoTestName(sentence);
+      if (!sentenceName && !inOrtho) continue;
+      if (!sentenceName && /\b(flex|exten|rotation|bending|degrees|°)/i.test(sentence)) continue;
+      if (!sentenceName && MUSC_KEYWORDS.test(sentence) && !/\btest/i.test(sentence)) continue;
+      for (const piece of splitOrthoList(sentence)) {
+        const name = orthoTestName(piece) ?? sentenceName;
+        seq += 1;
+        const r = orthopedicResultOf(piece);
+        out.push({
+          id: "ortho-" + seq,
+          region: currentRegion,
+          test: name ?? piece.replace(/\s+(?:is|was|were|are)\b.*$/i, "").replace(/[.]+$/, "").slice(0, 60),
+          side: orthoSide(piece),
+          result: r.result,
+          result_text: r.result_text,
+          text: piece,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Keep only tests that are in the Initial Exam (same test, same side when the
+ * initial one names a side). Used for per-re-exam previous/current baselines.
+ */
+export function filterOrthopedicToInitial(tests: readonly OrthopedicTest[], initial: readonly OrthopedicTest[]): OrthopedicTest[] {
+  return tests.filter((t) =>
+    initial.some((i) => normKey(i.test) === normKey(t.test) && (!i.side || i.side === "bilateral" || !t.side || t.side === i.side || t.side === "bilateral")),
+  );
+}
+
+function findOrthoMatch(tests: readonly OrthopedicTest[], needle: string, region?: string): OrthopedicTest | undefined {
+  const n = needle.trim().toLowerCase();
+  if (!n) return undefined;
+  const rKey = region ? normKey(region) : "";
+  const inRegion = rKey ? tests.filter((t) => normKey(t.region) === rKey) : tests;
+  const pool = inRegion.length ? inRegion : tests;
+  const byName = orthoTestName(needle);
+  return (
+    pool.find((t) => t.id.toLowerCase() === n) ??
+    pool.find((t) => t.text.toLowerCase() === n) ??
+    pool.find((t) => t.test.toLowerCase() === n) ??
+    pool.find((t) => t.text.toLowerCase().includes(n)) ??
+    (byName ? pool.find((t) => t.test === byName) : undefined)
+  );
+}
+
+/** Rewrite one test's result to negative, keeping the test's own wording style. */
+function negativeText(sentence: string, resultText?: string): string {
+  const end = /[.!?]$/.test(sentence) ? sentence.slice(-1) : "";
+  const core = end ? sentence.slice(0, -1) : sentence;
+  const given = (resultText ?? "").trim();
+  const m = ORTHO_RESULT_RE.exec(core);
+  if (m) {
+    const marker = m[0];
+    if (/\(\s*\+\s*\)/.test(marker)) {
+      // "(+)" style: flip to "(-)" and keep the side wording after it.
+      return core.slice(0, m.index) + (given || "(-)") + core.slice(m.index + marker.length) + end;
+    }
+    if (marker === "+") return core.slice(0, m.index) + (given || "-") + core.slice(m.index + 1) + end;
+    if (/^negative$/i.test(marker) || /\(\s*-\s*\)/.test(marker) || marker === "-") {
+      return given ? core.slice(0, m.index) + given + core.slice(m.index + marker.length) + end : sentence;
+    }
+    // Word style ("positive on the right") -> "negative".
+    return core.slice(0, m.index) + (given || "negative") + end;
+  }
+  return core.replace(/\s+$/, "") + " " + (given || "negative") + (end || ".");
+}
+
+/** Replace one extracted test piece inside the Objective HTML (never a neighbouring test). */
+function replaceOrthoPiece(html: string, piece: string, replacement: string): string {
+  const re = new RegExp(escapeRegExp(piece.trim()), "i");
+  if (!re.test(html)) return html;
+  return html.replace(re, () => escapeHtml(replacement.trim()));
+}
+
+/**
+ * Remove one extracted test piece, together with its list separator, so
+ * "Orthopedic tests: Kemp's (+), SLR (+) right." -> "Orthopedic tests: SLR (+) right."
+ * and "... right, Jackson's (+) right." -> "... right."
+ */
+function removeOrthoPiece(html: string, piece: string): string {
+  const trimmed = piece.trim();
+  if (!trimmed) return html;
+  const esc = escapeRegExp(trimmed);
+  const hadEnd = /[.!?]$/.test(trimmed);
+  // Followed by a comma/semicolon separator: drop the piece and that separator.
+  let re = new RegExp(esc + "\\s*[,;]\\s*", "i");
+  if (!hadEnd && re.test(html)) return html.replace(re, "").replace(/<p>\s*<\/p>/gi, "").trim();
+  // Preceded by a comma/semicolon separator: drop that separator and the piece (keep its final period).
+  re = new RegExp("\\s*[,;]\\s*" + esc, "i");
+  if (re.test(html)) {
+    // The last item carries the sentence's final period; keep it so the next sentence stays separate.
+    const keepEnd = hadEnd ? trimmed.slice(-1) : "";
+    return html.replace(re, keepEnd).replace(/<p>\s*<\/p>/gi, "").trim();
+  }
+  return removeTextFromHtml(html, trimmed);
+}
+
+/**
+ * Apply orthopedic test updates (keep, mark_negative, mark_off/remove, modify,
+ * add) to an encounter's Objective HTML and return a structured diff.
+ */
+export function applyObjectiveOrthopedicUpdates(
+  objectiveHtml: string,
+  updates: OrthopedicUpdatesInput,
+  initialTests?: readonly OrthopedicTest[],
+): { html: string; diff: OrthopedicDiff; changedCount: number } {
+  const previous = extractObjectiveOrthopedic(objectiveHtml);
+  let html = objectiveHtml ?? "";
+  let changedCount = 0;
+  const markedOff: OrthopedicDiff["marked_off"] = [];
+  const modified: OrthopedicDiff["modified"] = [];
+  const added: OrthopedicDiff["added"] = [];
+  const notFound: string[] = [];
+  const notInInitial: string[] = [];
+  const touched = new Set<string>();
+
+  for (const item of updates.mark_negative ?? []) {
+    const matched = findOrthoMatch(previous, item.match, item.region);
+    if (!matched) {
+      notFound.push(item.match);
+      continue;
+    }
+    touched.add(matched.id);
+    const after = negativeText(matched.text, item.result_text);
+    if (matched.result !== "negative") {
+      const next = replaceOrthoPiece(html, matched.text, after);
+      if (next !== html) {
+        html = next;
+        changedCount += 1;
+      }
+    }
+    markedOff.push({ region: matched.region, test: matched.test, text: matched.text, changed_to: after, mode: "negative" });
+  }
+
+  const removals = [...(updates.mark_off ?? []), ...(updates.remove ?? [])];
+  for (const item of removals) {
+    const matched = findOrthoMatch(previous, item.match, item.region);
+    if (!matched) {
+      notFound.push(item.match);
+      continue;
+    }
+    touched.add(matched.id);
+    const next = removeOrthoPiece(html, matched.text);
+    if (next !== html) {
+      html = next;
+      changedCount += 1;
+    }
+    markedOff.push({ region: matched.region, test: matched.test, text: matched.text, mode: "removed", ...(item.reason ? { reason: item.reason.trim() } : {}) });
+  }
+
+  for (const item of updates.modify ?? []) {
+    const needle = (item.match ?? item.from ?? "").trim();
+    const toText = item.to.trim();
+    if (!needle || !toText) continue;
+    const matched = findOrthoMatch(previous, needle, item.region);
+    if (!matched) {
+      notFound.push(needle);
+      continue;
+    }
+    touched.add(matched.id);
+    const fromPart = item.from?.trim() ?? "";
+    const partial = Boolean(fromPart) && fromPart.toLowerCase() !== matched.text.toLowerCase() && matched.text.toLowerCase().includes(fromPart.toLowerCase());
+    const fromText = partial ? fromPart : matched.text;
+    // Replace only inside the matched test sentence, so a short "from" (e.g. "positive") never hits another test.
+    const afterSentence = partial
+      ? matched.text.replace(new RegExp(escapeRegExp(fromPart), "i"), escapeHtml(toText))
+      : /[.!?]$/.test(matched.text) && !/[.!?]$/.test(toText)
+        ? `${toText}${matched.text.slice(-1)}`
+        : toText;
+    const next = replaceOrthoPiece(html, matched.text, afterSentence);
+    if (next !== html) {
+      html = next;
+      changedCount += 1;
+    }
+    modified.push({ region: matched.region, test: matched.test, before: fromText, after: partial ? toText : afterSentence });
+  }
+
+  for (const item of updates.add ?? []) {
+    const text = item.text.trim();
+    if (!text) continue;
+    const region = (item.region ?? "").trim();
+    const sentence = /[.!?]$/.test(text) ? text : `${text}.`;
+    const label = region ? `${region} Orthopedic Assessment:` : "Orthopedic Assessment:";
+    const block = `<p><strong>${escapeHtml(label)}</strong> ${escapeHtml(sentence)}</p>`;
+    html = html.trim() ? `${html.trim()}\n${block}` : block;
+    changedCount += 1;
+    added.push({ region: region || "General", text: sentence });
+    if (initialTests) {
+      const name = orthoTestName(sentence);
+      const side = orthoSide(sentence);
+      const inInitial = initialTests.some((i) => (name ? i.test === name : normKey(i.text) === normKey(sentence)) && (!i.side || i.side === "bilateral" || !side || side === i.side));
+      if (!inInitial) notInInitial.push(sentence);
+    }
+  }
+
+  const keepNeedles = (updates.keep ?? []).map((k) => k.trim().toLowerCase()).filter(Boolean);
+  void keepNeedles;
+  const kept = previous.filter((t) => !touched.has(t.id));
+  return {
+    html,
+    diff: { previous, kept, marked_off: markedOff, modified, added, not_found: notFound, not_in_initial_exam: notInInitial },
+    changedCount,
+  };
+}
+
+export function emptyOrthopedicDiff(objectiveHtml: string): OrthopedicDiff {
+  const previous = extractObjectiveOrthopedic(objectiveHtml);
+  return { previous, kept: previous, marked_off: [], modified: [], added: [], not_found: [], not_in_initial_exam: [] };
+}
+
+// ---------------------------------------------------------------------------
+// 9. Optional ROM progression suggestions (Initial -> Re-Exams -> Final)
+// ---------------------------------------------------------------------------
+
+/**
+ * Suggest evenly stepped ROM values for the re-exams between an Initial Exam
+ * value and a Final Exam target. Intermediate values are rounded to the
+ * nearest 5°, kept monotonic toward the target, and never overshoot it.
+ * Returns ONLY the re-exam suggestions (length = reExamCount).
+ * Examples: 40 -> [55] -> 70; 40 -> [50, 60] -> 70; 40 -> [50, 55, 65] -> 70.
+ */
+export function suggestRomProgression(initialDegrees: number, finalDegrees: number, reExamCount: number): number[] {
+  const n = Math.max(0, Math.floor(reExamCount));
+  if (n === 0) return [];
+  const dir = Math.sign(finalDegrees - initialDegrees);
+  const lo = Math.min(initialDegrees, finalDegrees);
+  const hi = Math.max(initialDegrees, finalDegrees);
+  const out: number[] = [];
+  let prev = initialDegrees;
+  for (let k = 1; k <= n; k++) {
+    let v = initialDegrees + ((finalDegrees - initialDegrees) * k) / (n + 1);
+    v = Math.round(v / 5) * 5;
+    v = Math.min(hi, Math.max(lo, v));
+    if (dir > 0) v = Math.max(prev, v);
+    else if (dir < 0) v = Math.min(prev, v);
+    else v = initialDegrees;
+    out.push(v);
+    prev = v;
+  }
+  return out;
+}

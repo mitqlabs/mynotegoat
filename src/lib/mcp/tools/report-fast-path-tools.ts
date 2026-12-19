@@ -39,7 +39,14 @@ import {
   contentFingerprint,
   copyForwardSoap,
   extractObjectiveMusculature,
+  extractObjectiveOrthopedic,
   extractObjectiveRom,
+  applyObjectiveOrthopedicUpdates,
+  emptyOrthopedicDiff,
+  filterOrthopedicToInitial,
+  suggestRomProgression,
+  type OrthopedicTest,
+  type OrthopedicUpdatesInput,
   findMriEvaluationTreatment,
   findMriReviewedMacro,
   findSpecialistSentMacro,
@@ -99,6 +106,14 @@ function reportPatientArgOf(args: Record<string, unknown>): string {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+function normMotionKey(value: string): string {
+  return value.toLowerCase().replace(/\bspine\b/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function findInitialExam(encounters: readonly EncounterFullRow[]): EncounterFullRow | null {
+  return encounters.find((e) => classifyVisitKind(e.appointment_type) === "initial_exam") ?? null;
+}
 
 function sha256(value: string): string {
   return contentFingerprint(value);
@@ -357,8 +372,22 @@ export const reportSessionPlanTool: ToolDef = {
   kind: "read",
   area: "encounters",
   description:
-    "Read-only. Call this first when the user says they are working on a patient's report ('today we're working on John Smith's report, you do your end'). Returns the patient's chronological encounters & appointments (marking Initial Exam, Re-Exams, Regular Visits, signed vs draft, and re-exam appointments without encounters yet), the office's exact exam carry-forward setting, per-re-exam previous ROM and Musculature baselines, MRI referrals/dates, the resolved 'MRIs reviewed' macro, and the office's MRI evaluation charge + effective-date price.",
-  input: z.object(reportPatientLookupShape),
+    "Read-only. Call this first when the user says they are working on a patient's report ('today we're working on John Smith's report, you do your end'). Returns the patient's chronological encounters & appointments (marking Initial Exam, Re-Exams, Regular Visits, signed vs draft, and re-exam appointments without encounters yet), the office's exact exam carry-forward setting, per-re-exam previous ROM, Musculature and Orthopedic test baselines (only the orthopedic tests written in the Initial Exam), MRI referrals/dates, the resolved 'MRIs reviewed' macro, and the office's MRI evaluation charge + effective-date price.",
+  input: z.object({
+    ...reportPatientLookupShape,
+    rom_targets: z
+      .array(
+        z.object({
+          region: z.string().trim().min(1).max(60),
+          movement: z.string().trim().min(1).max(80),
+          final_degrees: z.number().min(0).max(360),
+        }),
+      )
+      .max(40)
+      .optional()
+      .describe("Optional Final Exam ROM targets Mike gives. When provided, returns suggested_rom_progression (read-only, editable suggestions) for each re-exam."),
+    final_exam_date: z.string().trim().min(1).max(40).optional().describe("Optional Final Exam date (MM/DD/YYYY or YYYY-MM-DD). Defaults to the latest Final / Discharge exam encounter or appointment, else the last re-exam."),
+  }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     if (!caller.access.canView("patients")) {
       return { ok: false, reason: "role", refusal: "Your NoteGoat role can't view Patients." };
@@ -431,6 +460,11 @@ export const reportSessionPlanTool: ToolDef = {
     }
     timeline.sort((a, b) => (dateKey(String(a.date)) ?? 0) - (dateKey(String(b.date)) ?? 0));
 
+    const initialExam = encounters.find((e) => classifyVisitKind(e.appointment_type) === "initial_exam") ?? null;
+    const initialOrthopedic: OrthopedicTest[] = initialExam ? extractObjectiveOrthopedic(initialExam.soap.objective) : [];
+    const baselineOrthopedic = (html: string) =>
+      initialExam ? filterOrthopedicToInitial(extractObjectiveOrthopedic(html), initialOrthopedic) : extractObjectiveOrthopedic(html);
+
     // Per-re-exam planning with prior ROM & Musculature baselines.
     const reExams: Array<Record<string, unknown>> = [];
     for (const e of encounters) {
@@ -456,8 +490,10 @@ export const reportSessionPlanTool: ToolDef = {
           : null,
         previous_rom: extractObjectiveRom(baselineObj),
         previous_musculature: extractObjectiveMusculature(baselineObj),
+        previous_orthopedic_tests: baselineOrthopedic(baselineObj),
         current_rom: extractObjectiveRom(e.soap.objective),
         current_musculature: extractObjectiveMusculature(e.soap.objective),
+        current_orthopedic_tests: baselineOrthopedic(e.soap.objective),
       });
     }
 
@@ -485,6 +521,7 @@ export const reportSessionPlanTool: ToolDef = {
           : null,
         previous_rom: extractObjectiveRom(baselineObj),
         previous_musculature: extractObjectiveMusculature(baselineObj),
+        previous_orthopedic_tests: baselineOrthopedic(baselineObj),
       });
     }
     reExams.sort((a, b) => (dateKey(String(a.date)) ?? 0) - (dateKey(String(b.date)) ?? 0));
@@ -531,11 +568,76 @@ export const reportSessionPlanTool: ToolDef = {
       ? (priceFor(mriTreatment.id, todayUs, cfg.billingLibrary, cfg.priceSchedules, now) ?? mriTreatment.unitPrice)
       : null;
 
+    const romTargets = (Array.isArray((rawArgs as Record<string, unknown>).rom_targets)
+      ? ((rawArgs as Record<string, unknown>).rom_targets as Array<{ region: string; movement: string; final_degrees: number }>)
+      : []);
+    let suggestedProgression: Record<string, unknown> | null = null;
+    if (romTargets.length) {
+      const initialObj = initialExam?.soap.objective ?? "";
+      const initialRom = extractObjectiveRom(initialObj);
+      const reExamSteps = reExams.map((r) => ({ date: String(r.date), encounter_id: (r.encounter_id as string | null) ?? null }));
+
+      // Final exam: explicit date, else a Final Exam / Discharge encounter or appointment, else the last re-exam.
+      const explicitFinal = normalizeDateToUs(str((rawArgs as Record<string, unknown>).final_exam_date), isoDateInZone(now, caller.timezone));
+      const finalLike = /final|discharge/i;
+      const finalEnc = [...encounters].reverse().find((e) => finalLike.test(e.appointment_type)) ?? null;
+      const finalAppt = [...appointments].reverse().find((a) => finalLike.test(a.appointment_type)) ?? null;
+      const finalDate =
+        explicitFinal ??
+        (finalEnc ? toUsDateString(finalEnc.encounter_date) : null) ??
+        (finalAppt ? toUsDateString(finalAppt.date) : null) ??
+        (reExamSteps.length ? reExamSteps[reExamSteps.length - 1].date : null);
+
+      const motions = romTargets.map((t) => {
+        const rk = normMotionKey(t.region);
+        const mk = normMotionKey(t.movement);
+        const region = initialRom.find((r) => normMotionKey(r.region) === rk || (r.body && normMotionKey(r.body) === rk));
+        const measure = region?.measures.find((m) => {
+          const a = normMotionKey(m.movement);
+          return a === mk || a.includes(mk) || mk.includes(a);
+        });
+        const initialDegrees = typeof measure?.degrees === "number" ? measure.degrees : null;
+        if (initialDegrees === null) {
+          return {
+            region: t.region,
+            movement: t.movement,
+            initial: null,
+            final_target: t.final_degrees,
+            re_exams: [],
+            note: `No numeric ${t.movement} value was found for ${t.region} in the Initial Exam, so no suggestion was made. Ask Mike for the starting value.`,
+          };
+        }
+        const steps = suggestRomProgression(initialDegrees, t.final_degrees, reExamSteps.length);
+        return {
+          region: t.region,
+          movement: t.movement,
+          initial: initialDegrees,
+          re_exams: reExamSteps.map((r, i) => ({ date: r.date, encounter_id: r.encounter_id, suggested_degrees: steps[i] })),
+          final_target: t.final_degrees,
+          final_exam_date: finalDate,
+        };
+      });
+      suggestedProgression = {
+        editable_suggestion: true,
+        saved: false,
+        label: "Editable suggestions only — nothing is saved. Mike can accept them or change any number before each re-exam is confirmed.",
+        initial_exam_date: initialExam ? toUsDateString(initialExam.encounter_date) || initialExam.encounter_date : null,
+        final_exam_date: finalDate,
+        re_exam_dates: reExamSteps.map((r) => r.date),
+        motions,
+      };
+    }
+
     return {
       ok: true,
       recordId: patient.id,
       data: {
         patient: patientSummary(caller, patient),
+        initial_exam: initialExam
+          ? { encounter_id: initialExam.id, date: toUsDateString(initialExam.encounter_date) || initialExam.encounter_date, appointment_type: initialExam.appointment_type }
+          : null,
+        initial_orthopedic_tests: initialOrthopedic,
+        ...(suggestedProgression ? { suggested_rom_progression: suggestedProgression } : {}),
         carry_forward_settings: {
           np_objective_trim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
           drop_blank_findings: cfg.macroLibrary.saltDefaults.dropBlankFindings === true,
@@ -745,6 +847,8 @@ export const copyForwardReexamTool: ToolDef = {
       now.getTime(),
     );
 
+    const copyInitialExam = findInitialExam(encounters);
+    const copyInitialOrthopedic: OrthopedicTest[] = copyInitialExam ? extractObjectiveOrthopedic(copyInitialExam.soap.objective) : [];
     const sourceDateUs = toUsDateString(sourceEnc.encounter_date) || sourceEnc.encounter_date;
     const previousRom = extractObjectiveRom(sourceEnc.soap.objective);
     const previousMusculature = extractObjectiveMusculature(sourceEnc.soap.objective);
@@ -775,6 +879,10 @@ export const copyForwardReexamTool: ToolDef = {
         },
         previous_rom: previousRom,
         previous_musculature: previousMusculature,
+        initial_orthopedic_tests: copyInitialOrthopedic,
+        previous_orthopedic_tests: copyInitialExam
+          ? filterOrthopedicToInitial(extractObjectiveOrthopedic(sourceEnc.soap.objective), copyInitialOrthopedic)
+          : extractObjectiveOrthopedic(sourceEnc.soap.objective),
         confirm_token,
         expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60_000),
         next_step:
@@ -816,6 +924,14 @@ export const confirmCopyForwardReexamTool: ToolDef = {
       if (!sourceRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
       const sourceEnc = sourceRes.data;
       if (!sourceEnc) return { ok: false, reason: "other", refusal: "The source encounter no longer exists. Nothing was saved." };
+      // Only the orthopedic tests written in the patient's Initial Exam (same rule as the preview).
+      const patientEncRes = await caller.encounters.encountersForPatient(caller.workspaceId, patient.id);
+      const confirmInitial = patientEncRes.ok ? findInitialExam(patientEncRes.data) : null;
+      const confirmInitialOrthopedic = confirmInitial ? extractObjectiveOrthopedic(confirmInitial.soap.objective) : [];
+      const confirmPreviousOrthopedic = (html: string) =>
+        confirmInitial
+          ? filterOrthopedicToInitial(extractObjectiveOrthopedic(html), confirmInitialOrthopedic)
+          : extractObjectiveOrthopedic(html);
 
       if (p.create_new) {
         const existingRes = await caller.encounters.encounterById(caller.workspaceId, p.new_encounter_id);
@@ -832,6 +948,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
               visit_date: p.visit_date,
               previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
               previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+              previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
               note: NOTHING_SENT,
             },
           };
@@ -884,6 +1001,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
               rules_applied: copied.rulesApplied,
               previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
               previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+              previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
               note: NOTHING_SENT,
             },
           };
@@ -931,6 +1049,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
             visit_date: p.visit_date,
             previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
             previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+              previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
             note: NOTHING_SENT,
           },
         };
@@ -969,6 +1088,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
             rules_applied: copied.rulesApplied,
             previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
             previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
+              previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
             note: NOTHING_SENT,
           },
         };
@@ -1033,6 +1153,34 @@ const musculatureUpdatesSchema = z.object({
     .optional(),
 });
 
+const orthoRefSchema = z.object({
+  region: z.string().trim().max(60).optional(),
+  match: z.string().trim().min(1).max(300),
+  reason: z.string().trim().max(160).optional(),
+});
+
+const orthopedicUpdatesSchema = z.object({
+  keep: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+  mark_negative: z
+    .array(z.object({ region: z.string().trim().max(60).optional(), match: z.string().trim().min(1).max(300), result_text: z.string().trim().max(120).optional() }))
+    .max(50)
+    .optional(),
+  mark_off: z.array(orthoRefSchema).max(50).optional(),
+  remove: z.array(orthoRefSchema).max(50).optional(),
+  modify: z
+    .array(
+      z.object({
+        region: z.string().trim().max(60).optional(),
+        match: z.string().trim().min(1).max(300).optional().describe("Which test to change (test name like \"Spurling's\", its id, or its sentence)."),
+        from: z.string().trim().min(1).max(300).optional().describe("Old text (or part of it) to replace. Defaults to the whole matched test sentence."),
+        to: z.string().trim().min(1).max(400),
+      }),
+    )
+    .max(50)
+    .optional(),
+  add: z.array(z.object({ region: z.string().trim().max(60).optional(), text: z.string().trim().min(1).max(400) })).max(50).optional(),
+});
+
 interface UpdateFindingsPayload {
   patient_id: string;
   encounter_id: string;
@@ -1042,23 +1190,25 @@ interface UpdateFindingsPayload {
   next_objective_hash: string;
   rom_changed: number;
   musculature_changed: number;
+  orthopedic_changed: number;
 }
 
 export const updateReexamFindingsTool: ToolDef = {
   name: "goat_update_reexam_findings",
-  title: "Update Re-Exam ROM & Musculature (Preview)",
+  title: "Update Re-Exam ROM, Musculature & Orthopedic Tests (Preview)",
   logTitle: "Previewed re-exam ROM & musculature updates",
   kind: "prepare",
   area: "encounters",
   gate: encounterWriteGate,
   description:
-    "Step 1 of 2 (saves NOTHING). Previews updating Range of Motion (ROM) and/or Musculature findings on an unsigned re-exam encounter. Returns a side-by-side ROM comparison (previous vs new for every motion) and a full Musculature diff (what it was, kept, marked off, modified, added), plus a confirm_token for goat_confirm_update_reexam_findings.",
+    "Step 1 of 2 (saves NOTHING). Previews updating Range of Motion (ROM), Musculature findings and/or Orthopedic tests on an unsigned re-exam encounter. Returns a side-by-side ROM comparison (previous vs new for every motion), a full Musculature diff (what it was, kept, marked off, modified, added), an Orthopedic test diff (previous, kept, marked off/negative, modified, added) plus the Initial Exam's orthopedic tests, and a confirm_token for goat_confirm_update_reexam_findings.",
   input: z.object({
     ...reportPatientLookupShape,
     encounter_id: z.string().trim().min(1).max(120).optional(),
     visit_date: z.string().trim().min(1).max(40).optional(),
     rom_updates: z.array(romUpdateSchema).max(60).optional(),
     musculature_updates: musculatureUpdatesSchema.optional(),
+    orthopedic_updates: orthopedicUpdatesSchema.optional().describe("Orthopedic test changes: keep, mark_negative, mark_off / remove, modify (old -> new), add."),
   }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const args = rawArgs as Record<string, unknown>;
@@ -1072,8 +1222,16 @@ export const updateReexamFindingsTool: ToolDef = {
       Boolean(muscUpdates?.modify?.length) ||
       Boolean(muscUpdates?.add?.length) ||
       Boolean(muscUpdates?.keep?.length);
-    if (!romUpdates.length && !hasMusc) {
-      return { ok: false, reason: "input", refusal: "Please provide rom_updates and/or musculature_updates to preview." };
+    const orthoUpdates = args.orthopedic_updates as OrthopedicUpdatesInput | undefined;
+    const hasOrtho =
+      Boolean(orthoUpdates?.mark_negative?.length) ||
+      Boolean(orthoUpdates?.mark_off?.length) ||
+      Boolean(orthoUpdates?.remove?.length) ||
+      Boolean(orthoUpdates?.modify?.length) ||
+      Boolean(orthoUpdates?.add?.length) ||
+      Boolean(orthoUpdates?.keep?.length);
+    if (!romUpdates.length && !hasMusc && !hasOrtho) {
+      return { ok: false, reason: "input", refusal: "Please provide rom_updates, musculature_updates and/or orthopedic_updates to preview." };
     }
 
     const patients = await loadPatients(caller);
@@ -1124,6 +1282,13 @@ export const updateReexamFindingsTool: ToolDef = {
         };
     nextHtml = muscRes.html;
 
+    const findingsInitial = findInitialExam(encRes.data);
+    const initialOrthopedic: OrthopedicTest[] = findingsInitial ? extractObjectiveOrthopedic(findingsInitial.soap.objective) : [];
+    const orthoRes = orthoUpdates && hasOrtho
+      ? applyObjectiveOrthopedicUpdates(nextHtml, orthoUpdates, findingsInitial ? initialOrthopedic : undefined)
+      : { html: nextHtml, diff: emptyOrthopedicDiff(nextHtml), changedCount: 0 };
+    nextHtml = orthoRes.html;
+
     const targetDateUs = toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date;
     const expectedHash = sha256(targetEnc.soap.objective ?? "");
     const nextHash = sha256(nextHtml);
@@ -1137,6 +1302,7 @@ export const updateReexamFindingsTool: ToolDef = {
       next_objective_hash: nextHash,
       rom_changed: romRes.changedCount,
       musculature_changed: muscRes.changedCount,
+      orthopedic_changed: orthoRes.changedCount,
     };
 
     const confirm_token = mintConfirmToken(
@@ -1158,11 +1324,14 @@ export const updateReexamFindingsTool: ToolDef = {
         },
         rom_comparison: romRes.comparison,
         musculature_diff: muscRes.diff,
+        orthopedic_diff: orthoRes.diff,
+        initial_orthopedic_tests: initialOrthopedic,
+        current_orthopedic_tests: extractObjectiveOrthopedic(targetEnc.soap.objective),
         objective_preview: htmlToPlainText(nextHtml).slice(0, 2000),
         confirm_token,
         expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60_000),
         next_step:
-          "Show Mike the side-by-side ROM comparison and Musculature diff. Only after a clear yes, call goat_confirm_update_reexam_findings with this confirm_token unchanged.",
+          "Show Mike the side-by-side ROM comparison, Musculature diff, and Orthopedic test diff (only tests from the Initial Exam unless Mike adds one). Only after a clear yes, call goat_confirm_update_reexam_findings with this confirm_token unchanged.",
         note: NOTHING_SENT,
       },
     };
@@ -1171,7 +1340,7 @@ export const updateReexamFindingsTool: ToolDef = {
 
 export const confirmUpdateReexamFindingsTool: ToolDef = {
   name: "goat_confirm_update_reexam_findings",
-  title: "Update Re-Exam ROM & Musculature (Confirm & Save)",
+  title: "Update Re-Exam ROM, Musculature & Orthopedic Tests (Confirm & Save)",
   logTitle: "Updated re-exam ROM & musculature",
   kind: "confirm",
   area: "encounters",
@@ -1210,6 +1379,7 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
             visit_date: p.visit_date,
             rom_changed: p.rom_changed,
             musculature_changed: p.musculature_changed,
+            orthopedic_changed: p.orthopedic_changed ?? 0,
             note: NOTHING_SENT,
           },
         };
@@ -1242,6 +1412,7 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
             visit_date: p.visit_date,
             rom_changed: p.rom_changed,
             musculature_changed: p.musculature_changed,
+            orthopedic_changed: p.orthopedic_changed ?? 0,
             note: NOTHING_SENT,
           },
         };
