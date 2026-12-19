@@ -20,6 +20,7 @@ import { GENERAL_NOTE_WRITE_TOOLS } from "@/lib/mcp/tools/general-note-tools";
 import { REFERRAL_STATUS_DATE_TOOLS } from "@/lib/mcp/tools/referral-status-date-tools";
 import { FILES_AND_FINDINGS_WRITE_TOOLS } from "@/lib/mcp/tools/files-and-findings-tools";
 import { SPECIALIST_SUGGESTION_WRITE_TOOLS } from "@/lib/mcp/tools/specialist-suggestion-tools";
+import { REPORT_PDF_WRITE_TOOLS, reportPdfOptionsTool } from "@/lib/mcp/tools/report-pdf-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -59,10 +60,18 @@ export function mcpInstructions(writesEnabled: boolean, referralWrites = false):
   const text = writesEnabled ? base : base.replace("G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat,", "Apart from referrals (below), G.O.A.T.+ cannot create, change, delete, or send anything in NoteGoat,");
   const filesAndFindings =
     "G.O.A.T.+ can also upload a file into Patient Files (goat_upload_patient_file → goat_confirm_upload_patient_file), update Referral Findings (MRI / CT or X-Ray) or Specialist Recommendations (goat_update_referral_findings → goat_confirm_update_referral_findings), and apply NoteGoat's built-in G.O.A.T. Suggestion from an uploaded specialist report PDF directly to Specialist Recommendations (goat_apply_specialist_suggestion → goat_confirm_apply_specialist_suggestion), each in two steps after a clear yes.";
-  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + filesAndFindings;
+  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_REPORT_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + filesAndFindings;
 }
 
 /** Adding a General Note to a case's Notes (preview + confirm). */
+/** Generating a narrative report PDF, saving to Patient Files, and preparing an Outlook attorney R&B DRAFT (never sent). */
+export const MCP_REPORT_PDF_INSTRUCTIONS =
+  "For generating a patient's narrative report PDF (e.g. Personal Injury Discharge / R&B), always follow this exact flow: " +
+  "(1) Call goat_report_pdf_options first to get the office's active narrative report templates, every Narrative Inputs pop-up question (especially 'Recommend Decompression?' and its conditional follow-ups such as Future Care Amount, plus treatments and spine region), available billing charges/encounters, and the attorney's email on file. " +
+  "(2) Ask Mike about 'Recommend Decompression?' (and if Yes, which sub-options/amounts/regions to include), any other pop-up questions on the template, and whether to attach the Billing Statement or encounters. Never guess answers. " +
+  "(3) Call goat_generate_report_pdf (Step 1 preview, saves nothing) to generate the real NoteGoat PDF and prepare the attorney email draft payload. If Mike's Outlook R&B (Report and Bills) signature/template has underline blanks (_____), pass its text in email_template_body so G.O.A.T.+ fills the patient's full name cleanly. " +
+  "(4) Show Mike the preview summary and email draft; ONLY after a clear yes, call goat_confirm_save_report_pdf with the confirm_token unchanged to save the PDF into Patient Files, and create an Outlook DRAFT ONLY (create_draft) to the attorney with the Report PDF attached. NEVER call send_draft, send_mail, reply, or forward — Mike reviews the draft in Outlook and presses Send himself.";
+
 export const MCP_GENERAL_NOTE_INSTRUCTIONS =
   "G.O.A.T.+ can also add a General Note to a patient's case Notes, in two steps: first call goat_add_general_note (preview, saves nothing; note_date may be a past date such as an email's date, omitted = today), show the preview to the person in plain words, ask if they want it saved, and only after a clear yes call goat_confirm_add_general_note with the confirm_token unchanged. It never edits or deletes existing notes.";
 
@@ -73,10 +82,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, reportPdfOptionsTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
