@@ -119,6 +119,7 @@ import {
 import { createEncounterMacroRunId, encounterSections } from "@/lib/encounter-notes";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { NarrativeInputsModal } from "@/components/narrative-inputs-modal";
+import { buildBillingStatementHtmlForNarrative } from "@/lib/narrative-document";
 import { applyNarrativeAnswers, omitInactivePromptSentences, visibleNarrativePrompts } from "@/lib/narrative-inputs";
 import { buildNarrativeReportContext, renderNarrativeReportBody } from "@/lib/report-generator";
 import {
@@ -815,110 +816,6 @@ function buildSoapPrintHtmlForNarrative(config: {
   }>;
 }) {
   return buildSoapPrintFragment(config);
-}
-
-/**
- * Build a billing statement HTML fragment for attaching to the narrative PDF.
- * Uses the same compact professional layout as the billing page print.
- */
-function buildBillingStatementHtmlForNarrative(config: {
-  officeName: string;
-  officeAddress: string;
-  officePhone: string;
-  officeFax: string;
-  officeEmail: string;
-  logoDataUrl: string;
-  patientName: string;
-  patientDob: string;
-  patientDoi: string;
-  caseNumber: string;
-  attorneyName: string;
-  attorneyPhone: string;
-  providerName: string;
-  diagnoses: Array<{ code: string; description: string }>;
-  charges: Array<{
-    encounterDate: string;
-    procedureCode: string;
-    description: string;
-    units: number;
-    lineTotal: number;
-  }>;
-  total: number;
-}): string {
-  if (!config.charges.length) return "";
-
-  const fmtMoney = (v: number) =>
-    new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v);
-
-  const logoMarkup = config.logoDataUrl.trim()
-    ? `<img alt="Office Logo" src="${escapeHtml(config.logoDataUrl)}" class="bill-logo" />`
-    : "";
-
-  const diagnosisRows = config.diagnoses
-    .map(
-      (d, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(d.code)}</td><td>${escapeHtml(d.description)}</td></tr>`,
-    )
-    .join("");
-
-  const diagnosisSection = config.diagnoses.length
-    ? `<section class="bill-section">
-        <h3>Diagnoses</h3>
-        <table><thead><tr><th>#</th><th>Code</th><th>Description</th></tr></thead>
-        <tbody>${diagnosisRows}</tbody></table>
-      </section>`
-    : "";
-
-  const chargeRows = config.charges
-    .map(
-      (c, i) => `<tr>
-        <td>${i + 1}</td>
-        <td>${escapeHtml(c.encounterDate)}</td>
-        <td>${escapeHtml(`${c.procedureCode} - ${c.description}`)}</td>
-        <td>11</td>
-        <td>${c.units}</td>
-        <td>${escapeHtml(fmtMoney(c.lineTotal))}</td>
-        <td>${escapeHtml(fmtMoney(0))}</td>
-      </tr>`,
-    )
-    .join("");
-
-  return `<div class="billing-pages" style="page-break-before: always;">
-    <header class="bill-letterhead">
-      ${logoMarkup}
-      <div class="bill-office-info">
-        <p class="bill-office-name">${escapeHtml(config.officeName)}</p>
-        <p class="bill-office-detail">
-          ${escapeHtml(config.officeAddress)}<br />
-          T: ${escapeHtml(config.officePhone)}${config.officeFax.trim() ? ` | F: ${escapeHtml(config.officeFax)}` : ""}<br />
-          ${escapeHtml(config.officeEmail)}
-        </p>
-      </div>
-    </header>
-    <div class="bill-title">Statement for Reimbursement</div>
-    <div class="bill-meta-row">
-      <div>
-        <strong>Patient:</strong> ${escapeHtml(config.patientName)}${config.caseNumber ? ` (${escapeHtml(config.caseNumber)})` : ""}<br />
-        <strong>DOB:</strong> ${escapeHtml(config.patientDob || "-")}<br />
-        <strong>Date of Injury:</strong> ${escapeHtml(config.patientDoi || "-")}
-      </div>
-      <div style="text-align:right">
-        <strong>Attorney:</strong> ${escapeHtml(config.attorneyName || "-")}<br />
-        <strong>Attorney Phone:</strong> ${escapeHtml(config.attorneyPhone || "-")}<br />
-        <strong>Provider:</strong> ${escapeHtml(config.providerName || "-")}
-      </div>
-    </div>
-    ${diagnosisSection}
-    <section class="bill-section">
-      <h3>Procedures</h3>
-      <table>
-        <thead><tr><th>ID</th><th>Date</th><th>Service</th><th>POS</th><th>Un</th><th>Charge</th><th>Tax</th></tr></thead>
-        <tbody>${chargeRows}</tbody>
-      </table>
-    </section>
-    <div class="bill-totals">
-      <div class="bill-total-box">Total: ${escapeHtml(fmtMoney(config.total))}</div>
-    </div>
-  </div>`;
 }
 
 function printHtmlWithIframeFallback(printableHtml: string) {
