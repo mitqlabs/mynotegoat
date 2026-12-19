@@ -17,6 +17,7 @@ import type { McpAuditSink, McpBackend, McpReader } from "@/lib/mcp/reader";
 import type { McpWriter } from "@/lib/mcp/writer";
 import { NO_REFERRAL_WRITER, type McpReferralWriter } from "@/lib/mcp/referral-writer";
 import { NO_FILE_WRITER, type McpFileWriter } from "@/lib/mcp/file-writer";
+import { NO_ENCOUNTER_WRITER, type McpEncounterWriter } from "@/lib/mcp/encounter-writer";
 
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
@@ -55,6 +56,8 @@ export interface McpCaller {
   referrals: McpReferralWriter;
   /** Referral PDF: upload one new PDF, list it in Patient Files, the saved Referral signature (compare-and-swap). */
   files: McpFileWriter;
+  /** Report-writing fast path: read/save unsigned encounter_notes rows (compare-and-swap on updated_at). */
+  encounters: McpEncounterWriter;
   /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
   clientId: string;
 }
@@ -194,6 +197,7 @@ export async function resolveSession(
       officeWrites: sw.allowWrites,
       referrals: backend.referralsFor?.(token) ?? NO_REFERRAL_WRITER,
       files: backend.filesFor?.(token) ?? NO_FILE_WRITER,
+      encounters: backend.encountersFor?.(token) ?? NO_ENCOUNTER_WRITER,
       clientId: tokenClientId(token),
     },
   };
