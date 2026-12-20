@@ -17,6 +17,7 @@ import {
   type WeekdayRegion,
   type DecompressionProgression,
   isDecompressionSinglePickLabel,
+  countScheduledVisitsInRange,
 } from "@/lib/treatment-plans";
 import {
   isLateralityQuestionLabel,
@@ -241,6 +242,14 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                     return s !== null && s >= startStamp && s <= endStamp;
                   }).length
                 : null;
+            // Scheduled visits = this patient's appointments dated within the
+            // plan's range, not counting Canceled or No Show. Shown on the row
+            // so a plan whose notes aren't written yet doesn't read "0 visits".
+            const scheduledVisits = countScheduledVisitsInRange(
+              appointments,
+              plan.startDate,
+              plan.endDate,
+            );
             // Which weekdays actually have appointments booked inside this
             // plan's date range — so we can warn when a weekday is configured
             // but has no visits (e.g. Wednesday treatments with no Wed appts).
@@ -270,12 +279,20 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                     <span className="font-semibold">{plan.startDate || "—"}</span>
                     <span className="text-[var(--text-muted)]">to</span>
                     <span className="font-semibold">{plan.endDate || "—"}</span>
-                    {completedVisits !== null && (
+                    {scheduledVisits !== null && (
                       <span
                         className="rounded-full bg-[#eaf3ef] px-2 py-0.5 text-xs font-semibold text-[#3f6d5c]"
-                        title="Encounters recorded within this plan's date range"
+                        title="Scheduled visits within this plan's date range (excluding canceled and no-shows)"
                       >
-                        {completedVisits} visit{completedVisits === 1 ? "" : "s"}
+                        {scheduledVisits} Scheduled
+                      </span>
+                    )}
+                    {completedVisits !== null && completedVisits > 0 && (
+                      <span
+                        className="rounded-full border border-[var(--line-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--text-muted)]"
+                        title="Notes recorded within this plan's date range"
+                      >
+                        {completedVisits} {completedVisits === 1 ? "Note" : "Notes"}
                       </span>
                     )}
                   </div>
