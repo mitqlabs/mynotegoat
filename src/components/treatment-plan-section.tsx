@@ -62,11 +62,9 @@ type PlanRegion = {
 type Props = {
   patientId: string;
   appointments: ScheduleAppointmentRecord[];
-  /** This patient's encounters — used to count completed visits in range. */
-  encounters: { encounterDate: string }[];
 };
 
-export function TreatmentPlanSection({ patientId, appointments, encounters }: Props) {
+export function TreatmentPlanSection({ patientId, appointments }: Props) {
   const { getPlansForPatient, addPlan, updatePlan, removePlan, copyDayRegions, setDayRegions } =
     useTreatmentPlans();
   const { settings } = useTreatmentPlanSettings();
@@ -231,25 +229,17 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
             const dayRegions: WeekdayRegion[] = plan.days[activeDay] ?? [];
             const setDay = (next: WeekdayRegion[]) =>
               setDayRegions(patientId, plan.id, activeDay, next);
-            // Completed visits = this patient's encounters dated within the
-            // plan's range (each encounter is one treatment session).
-            const startStamp = usDateToStamp(plan.startDate);
-            const endStamp = usDateToStamp(plan.endDate);
-            const completedVisits =
-              startStamp !== null && endStamp !== null
-                ? encounters.filter((e) => {
-                    const s = usDateToStamp(e.encounterDate);
-                    return s !== null && s >= startStamp && s <= endStamp;
-                  }).length
-                : null;
-            // Scheduled visits = this patient's appointments dated within the
-            // plan's range, not counting Canceled or No Show. Shown on the row
-            // so a plan whose notes aren't written yet doesn't read "0 visits".
+            // Appointments = this patient's appointments dated within the
+            // plan's range, not counting Canceled or No Show (Scheduled,
+            // Checked In, Checked Out and Reschedule all count). Mike 12/20:
+            // the row shows just this one count, e.g. "11 Appts".
             const scheduledVisits = countScheduledVisitsInRange(
               appointments,
               plan.startDate,
               plan.endDate,
             );
+            const startStamp = usDateToStamp(plan.startDate);
+            const endStamp = usDateToStamp(plan.endDate);
             // Which weekdays actually have appointments booked inside this
             // plan's date range — so we can warn when a weekday is configured
             // but has no visits (e.g. Wednesday treatments with no Wed appts).
@@ -281,18 +271,11 @@ export function TreatmentPlanSection({ patientId, appointments, encounters }: Pr
                     <span className="font-semibold">{plan.endDate || "—"}</span>
                     {scheduledVisits !== null && (
                       <span
-                        className="rounded-full bg-[#eaf3ef] px-2 py-0.5 text-xs font-semibold text-[#3f6d5c]"
-                        title="Scheduled visits within this plan's date range (excluding canceled and no-shows)"
-                      >
-                        {scheduledVisits} Scheduled
-                      </span>
-                    )}
-                    {completedVisits !== null && completedVisits > 0 && (
-                      <span
                         className="rounded-full border border-[var(--line-soft)] px-2 py-0.5 text-xs font-semibold text-[var(--text-muted)]"
-                        title="Notes recorded within this plan's date range"
+                        title="Appointments within this plan's date range (excluding canceled and no-shows)"
+                        data-testid={"treatment-plan-appt-count-" + plan.id}
                       >
-                        {completedVisits} {completedVisits === 1 ? "Note" : "Notes"}
+                        {scheduledVisits} {scheduledVisits === 1 ? "Appt" : "Appts"}
                       </span>
                     )}
                   </div>
