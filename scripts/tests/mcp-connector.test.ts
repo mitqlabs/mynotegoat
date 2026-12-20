@@ -1290,7 +1290,9 @@ test("no write calls and no service-role key in connector code", () => {
     } else if (f.endsWith(join("lib", "mcp", "referral-writer.ts"))) {
       // Referral saves: ONE guarded update of a case's referral list (compare-and-swap on updated_at),
       // plus the office's Auto-Note appended to the Notes log (workspace_kv, NOTES_KEY only): one guarded update, or one insert when the office has no Notes yet.
-      assert.deepEqual(inserts, [".update(", ".insert(", ".update("], `only the referral-list update and the Notes log writes are allowed in ${f}`);
+      // Plus ONE guarded update of a case's case_status + matrix (Case Status / R&B Sent tool), same compare-and-swap.
+      assert.deepEqual(inserts, [".update(", ".update(", ".insert(", ".update("], `only the referral-list update, the case status update and the Notes log writes are allowed in ${f}`);
+      assert.match(src, /\.update\(\{ \.\.\.\(patch\.case_status !== undefined \? \{ case_status: patch\.case_status \} : \{\}\), matrix: patch\.matrix, last_update: patch\.last_update \}\)/);
       assert.equal((src.match(/from\("workspace_kv"\)/g) ?? []).length, 3);
       assert.equal((src.match(/\.eq\("key", NOTES_KEY\)/g) ?? []).length, 2);
       assert.match(src, /\.insert\(\{ workspace_id: workspaceId, key: NOTES_KEY, value \}\)/);
