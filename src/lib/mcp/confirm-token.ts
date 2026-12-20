@@ -15,7 +15,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const CONFIRM_TTL_MS = 15 * 60 * 1000;
 
-export type ConfirmKind = "patient" | "booking" | "add_referral" | "referral_sent_date" | "referral_pdf" | "referral_signature" | "general_note" | "referral_status_dates" | "patient_file_upload" | "referral_findings" | "specialist_suggestion" | "copy_forward_reexam" | "reexam_findings" | "mri_reviewed" | "specialist_sent_macro" | "report_pdf" | "treatment_plan" | "patient_diagnoses" | "case_status";
+export type ConfirmKind = "patient" | "booking" | "add_referral" | "referral_sent_date" | "referral_pdf" | "referral_signature" | "general_note" | "referral_status_dates" | "patient_file_upload" | "referral_findings" | "specialist_suggestion" | "copy_forward_reexam" | "reexam_findings" | "mri_reviewed" | "specialist_sent_macro" | "report_pdf" | "treatment_plan" | "patient_diagnoses" | "case_status" | "bulk_check_in";
 
 export interface ConfirmClaims<P> {
   /** Which tool pair made it. */

@@ -1312,6 +1312,11 @@ test("no write calls and no service-role key in connector code", () => {
       assert.match(src, /\.eq\("signed", false\)/);
       assert.match(src, /\.eq\("key", TREATMENT_PLANS_KEY\)/);
       assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
+    } else if (f.endsWith(join("lib", "mcp", "appointment-status-writer.ts"))) {
+      // Bulk check-in: ONE guarded update of schedule_appointments.status, only while it is still "Scheduled". No insert, upsert, delete or rpc.
+      assert.deepEqual(inserts, [".update("], `only the guarded status update is allowed in ${f}`);
+      assert.match(src, /from\("schedule_appointments"\)\s*\.update\(\{ status: "Check In" \}\)/);
+      assert.match(src, /\.eq\("status", "Scheduled"\)/);
     } else {
       assert.deepEqual(inserts, [], `write call in ${f}`);
     }

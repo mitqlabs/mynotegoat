@@ -13,6 +13,7 @@ import { supabaseWriter, type McpWriter } from "@/lib/mcp/writer";
 import { supabaseReferralWriter, type McpReferralWriter } from "@/lib/mcp/referral-writer";
 import { supabaseFileWriter, type McpFileWriter } from "@/lib/mcp/file-writer";
 import { supabaseEncounterWriter, type McpEncounterWriter } from "@/lib/mcp/encounter-writer";
+import { supabaseAppointmentStatusWriter, type McpAppointmentStatusWriter } from "@/lib/mcp/appointment-status-writer";
 
 export interface McpUser {
   id: string;
@@ -181,6 +182,8 @@ export interface McpBackend {
   filesFor?(token: string): McpFileWriter;
   /** Report-writing fast path: read/save unsigned encounter_notes rows (compare-and-swap on updated_at). */
   encountersFor?(token: string): McpEncounterWriter;
+  /** Bulk check-in: set ONE still-Scheduled appointment to "Check In", with the person's own token. */
+  appointmentStatusFor?(token: string): McpAppointmentStatusWriter;
 }
 
 const PAGE = 1000;
@@ -325,6 +328,9 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
     },
     encountersFor(token) {
       return supabaseEncounterWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    appointmentStatusFor(token) {
+      return supabaseAppointmentStatusWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
   };
 }
