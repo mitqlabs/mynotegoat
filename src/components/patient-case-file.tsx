@@ -44,6 +44,7 @@ import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { normalizeReviewStatus, reviewSelectOptionsFor, reviewStatusTone } from "@/lib/review-status";
 import { downloadVCard } from "@/lib/vcard";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
+import { compareDiagnosisCodesSThenM, sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
 import { crossesPriceCutover, loadPriceSchedules, priceForCharge, priceListLabelFor } from "@/lib/price-schedules";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
 import {
@@ -1706,12 +1707,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       name: folder.name,
       macros: activeDiagnosisMacros
         .filter((m) => m.folderId === folder.id)
-        .sort((a, b) => a.code.localeCompare(b.code)),
+        .sort((a, b) => compareDiagnosisCodesSThenM(a.code, b.code)),
     }));
     const knownFolderIds = new Set(billingMacros.diagnosisFolders.map((f) => f.id));
     const orphans = activeDiagnosisMacros
       .filter((m) => !knownFolderIds.has(m.folderId))
-      .sort((a, b) => a.code.localeCompare(b.code));
+      .sort((a, b) => compareDiagnosisCodesSThenM(a.code, b.code));
     if (orphans.length) {
       groups.push({ id: "__uncategorized__", name: "Uncategorized", macros: orphans });
     }
@@ -1741,7 +1742,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         const haystack = `${entry.code.toLowerCase()} ${entry.description.toLowerCase()}`;
         return qWords.every((word) => haystack.includes(word));
       })
-      .sort((left, right) => left.code.localeCompare(right.code));
+      .sort((left, right) => compareDiagnosisCodesSThenM(left.code, right.code));
   }, [activeDiagnosisMacros, diagnosisFolderFilter, diagnosisSearchDraft]);
   const relatedCaseSuggestions = useMemo(() => {
     const usedPatientIds = new Set(relatedCases.map((entry) => entry.patientId));
@@ -4836,7 +4837,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       return;
     }
 
-    const items = bundle.diagnosisIds
+    // Bundle codes go onto the patient S codes first, then M codes, then others.
+    const items = sortBundleDiagnosisIdsSThenM(bundle.diagnosisIds, billingMacros.diagnoses)
       .map((diagnosisId) => diagnosisById.get(diagnosisId))
       .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
       .map((entry) => ({

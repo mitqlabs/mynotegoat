@@ -17,6 +17,7 @@ import {
   type TreatmentPackage,
   type TreatmentMacro,
 } from "@/lib/billing-macros";
+import { sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
 
 function createId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -377,7 +378,10 @@ export function useBillingMacros() {
           return current;
         }
         const allowed = new Set(current.diagnoses.map((entry) => entry.id));
-        const uniqueIds = Array.from(new Set(diagnosisIds.filter((entry) => allowed.has(entry))));
+        const uniqueIds = sortBundleDiagnosisIdsSThenM(
+          Array.from(new Set(diagnosisIds.filter((entry) => allowed.has(entry)))),
+          current.diagnoses,
+        );
         if (!uniqueIds.length) {
           return current;
         }
@@ -413,7 +417,10 @@ export function useBillingMacros() {
             const nextDiagnosisIds =
               patch.diagnosisIds === undefined
                 ? bundle.diagnosisIds
-                : Array.from(new Set(patch.diagnosisIds.filter((entry) => allowed.has(entry))));
+                : sortBundleDiagnosisIdsSThenM(
+                    Array.from(new Set(patch.diagnosisIds.filter((entry) => allowed.has(entry)))),
+                    current.diagnoses,
+                  );
             return {
               ...bundle,
               name: patch.name === undefined ? bundle.name : patch.name.trim(),
