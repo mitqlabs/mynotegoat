@@ -12,6 +12,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabaseWriter, type McpWriter } from "@/lib/mcp/writer";
 import { supabaseReferralWriter, type McpReferralWriter } from "@/lib/mcp/referral-writer";
 import { supabaseFileWriter, type McpFileWriter } from "@/lib/mcp/file-writer";
+import { supabaseEncounterWriter, type McpEncounterWriter } from "@/lib/mcp/encounter-writer";
 
 export interface McpUser {
   id: string;
@@ -100,6 +101,7 @@ export interface EncounterNoteTextRow {
   start_time?: string;
   diagnoses?: unknown[] | null;
   charges?: unknown[] | null;
+  macro_runs?: unknown[] | null;
 }
 
 export interface AppointmentRowLite {
@@ -123,7 +125,7 @@ export const ENCOUNTER_COLUMNS =
   "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at";
 /** Note text columns, read only by the chief complaints lookup and goat_read_encounter. */
 export const NOTE_TEXT_COLUMNS =
-  "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at, soap";
+  "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at, soap, macro_runs";
 export const FILE_COLUMNS = "id, folder_id, name, mime_type, size_bytes, deleted, created_at_record";
 export const APPOINTMENT_COLUMNS =
   "id, patient_id, patient_name, provider, location, appointment_type, room, date, start_time, duration_min, status";
@@ -177,6 +179,8 @@ export interface McpBackend {
   referralsFor?(token: string): McpReferralWriter;
   /** Referral PDF only: one new file upload + the files list / saved signature, with the person's own token. */
   filesFor?(token: string): McpFileWriter;
+  /** Report-writing fast path: read/save unsigned encounter_notes rows (compare-and-swap on updated_at). */
+  encountersFor?(token: string): McpEncounterWriter;
 }
 
 const PAGE = 1000;
@@ -318,6 +322,9 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
     },
     filesFor(token) {
       return supabaseFileWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    encountersFor(token) {
+      return supabaseEncounterWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
   };
 }
