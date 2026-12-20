@@ -280,7 +280,7 @@ test("race: changed between the re-read and the write is caught by the guarded u
 test("bad / foreign tokens refused; nothing Scheduled -> no_change", async () => {
   reset();
   const c = await caller();
-  let s = await confirmTok(c, "not-a-real-token-value");
+  const s = await confirmTok(c, "not-a-real-token-value");
   assert.equal(s.ok, false);
   assert.equal(writes, 0);
   const p = await preview(c, { patient_id: "p1", start_date: "2026-12-03", end_date: "2026-12-03" });
