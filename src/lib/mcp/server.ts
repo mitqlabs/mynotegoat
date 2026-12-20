@@ -23,6 +23,7 @@ import { SPECIALIST_SUGGESTION_WRITE_TOOLS } from "@/lib/mcp/tools/specialist-su
 import { REPORT_PDF_WRITE_TOOLS, reportPdfOptionsTool } from "@/lib/mcp/tools/report-pdf-tools";
 import { REPORT_FAST_PATH_READ_TOOLS, REPORT_FAST_PATH_WRITE_TOOLS } from "@/lib/mcp/tools/report-fast-path-tools";
 import { TREATMENT_PLAN_WRITE_TOOLS } from "@/lib/mcp/tools/treatment-plan-tools";
+import { DIAGNOSIS_READ_TOOLS, DIAGNOSIS_WRITE_TOOLS } from "@/lib/mcp/tools/diagnosis-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -86,10 +87,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...REPORT_FAST_PATH_READ_TOOLS, reportPdfOptionsTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS, ...REPORT_FAST_PATH_WRITE_TOOLS, ...TREATMENT_PLAN_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...REPORT_FAST_PATH_READ_TOOLS, reportPdfOptionsTool as unknown as ToolDef, ...DIAGNOSIS_READ_TOOLS, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS, ...REPORT_FAST_PATH_WRITE_TOOLS, ...TREATMENT_PLAN_WRITE_TOOLS, ...DIAGNOSIS_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t) || REPORT_FAST_PATH_WRITE_TOOLS.includes(t) || TREATMENT_PLAN_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t) || REPORT_FAST_PATH_WRITE_TOOLS.includes(t) || TREATMENT_PLAN_WRITE_TOOLS.includes(t) || DIAGNOSIS_WRITE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
