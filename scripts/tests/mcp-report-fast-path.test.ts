@@ -639,7 +639,10 @@ test("goat_update_reexam_findings: side-by-side ROM + full Musculature diff + co
   const conf = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: token });
   assert.equal(conf.ok, true);
   const savedObj = store.encounters.find((e) => e.id === "enc-re-1")!.soap.objective;
-  assert.match(savedObj, /45\/50/);
+  // Plain-text ROM numbers are re-wrapped into their real macro prompt chip.
+  assert.match(savedObj, /data-prompt-id="cervical_flexion_60_norm">45<\/span>\/50/);
+  assert.match(savedObj, /data-prompt-id="lumbar_flexion_90_norm">50<\/span>\/60/);
+  assert.match(savedObj, /Extension: 35\/60/);
   assert.match(savedObj, /mild tenderness of the right upper trapezius/i);
   assert.doesNotMatch(savedObj, /right levator scapulae/i);
   assert.match(savedObj, /mid-thoracic paraspinals/i);
@@ -667,6 +670,8 @@ test("goat_update_reexam_findings: side-by-side ROM + full Musculature diff + co
 // ---- 7. MRIs Reviewed macro + MRI evaluation charge + duplicate protection -
 test("goat_apply_mri_reviewed: expands workspace macro with date/region prefill, prices by effective date, prevents duplicates", async () => {
   const store = makeStore({ includeCustomMriMacro: true });
+  // MRI review on a regular Office Visit (exam visits now skip the MRI Evaluation charge).
+  store.encounters.find((e) => e.id === "enc-re-1")!.appointment_type = "Personal Injury Office Visit";
   const caller = makeCaller(store);
 
   // Target 11/05/2026 -> should use 11/01/2026 price schedule ($175) and auto-prefill regions from mri_referrals!
@@ -715,6 +720,7 @@ test("goat_apply_mri_reviewed: falls back to built-in macro when workspace has n
   const store = makeStore({ includeCustomMriMacro: false });
   // Move re-exam date to 10/25/2026 (before 11/01/2026 schedule cutover -> base price $125!)
   store.encounters.find((e) => e.id === "enc-re-1")!.encounter_date = "10/25/2026";
+  store.encounters.find((e) => e.id === "enc-re-1")!.appointment_type = "Personal Injury Office Visit";
   const caller = makeCaller(store);
 
   const prev = await run(applyMriReviewedTool, caller, {
@@ -751,6 +757,7 @@ test("gates: G.O.A.T.+ Write off, Demo-only, Encounters view-only, and Billing e
   assert.equal(rView.reason, "role");
 
   // Encounters edit, NO Billing edit: add_charge=true refused, add_charge=false allowed!
+  store.encounters.find((e) => e.id === "enc-re-1")!.appointment_type = "Personal Injury Office Visit";
   const noBillCaller = makeCaller(store, { role: "staff_no_billing" });
   const rNoBill = await run(applyMriReviewedTool, noBillCaller, {
     patient_id: "pt-john",

@@ -443,7 +443,11 @@ export function matchRomMeasure(
  * Edit one ROM measurement in place. Returns applied=false when the
  * measurement is not written in the note.
  */
-export function editRomMeasureInHtml(html: string, update: RomHtmlUpdate): RomHtmlEditResult {
+export function editRomMeasureInHtml(
+  html: string,
+  update: RomHtmlUpdate,
+  chipLookup?: RomChipLookup | null,
+): RomHtmlEditResult {
   const { idx, measures } = findRomMeasuresInHtml(html);
   const { match, ambiguous, regionPresent } = matchRomMeasure(measures, update);
   if (!match) return { html, applied: false, regionPresent, ...(ambiguous ? { ambiguous } : {}) };
@@ -451,7 +455,17 @@ export function editRomMeasureInHtml(html: string, update: RomHtmlUpdate): RomHt
   const edits: Array<{ from: number; to: number; text: string }> = [];
   if (typeof update.degrees === "number") {
     const v = htmlRangeFor(idx, match.valueFrom, match.valueTo);
-    edits.push({ from: v.start, to: v.end, text: String(update.degrees) });
+    let text = String(update.degrees);
+    // Plain-text number (chips stripped on an older copy): re-wrap it into the
+    // real NoteGoat macro prompt chip for this measurement.
+    if (chipLookup && !isInsideMacroPromptChip(html, v.start, v.end)) {
+      const promptId = chipLookup.promptId(match.region || update.region, match.movement || update.movement);
+      if (promptId) {
+        const runId = chipLookup.runId ?? nearestMacroRunId(html, v.start);
+        text = romChipHtml(runId, promptId, text);
+      }
+    }
+    edits.push({ from: v.start, to: v.end, text });
   }
   if (typeof update.normal === "number") {
     if (match.normalFrom !== undefined && match.normalTo !== undefined) {
@@ -536,4 +550,126 @@ export function romBlockInsertPoint(
     return { offset: lineEnd, blockTag: "br" };
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Re-wrapping plain-text ROM numbers into real macro prompt chips
+// ---------------------------------------------------------------------------
+
+export interface RomChipLookup {
+  /** Macro prompt id for this measurement's number, or null when unknown. */
+  promptId: (region: string, movement: string) => string | null;
+  /** Macro run id to attach to a re-created chip (from the note / its macro runs). */
+  runId?: string | null;
+}
+
+const BUILT_IN_ROM_PROMPT_IDS: Record<string, Record<string, string>> = {
+  cervical: {
+    flexion: "cervical_flexion_60_norm",
+    extension: "cervical_extension_50_norm",
+    "right lateral flexion": "cervical_rt_lat_flexion_45_norm",
+    "left lateral flexion": "cervical_lt_lat_flexion_45_norm",
+    "right rotation": "cervical_rt_rotation_80_norm",
+    "left rotation": "cervical_lt_rotation_80_norm",
+  },
+  lumbar: {
+    flexion: "lumbar_flexion_90_norm",
+    extension: "lumbar_extension_30_norm",
+    "right lateral flexion": "lumbar_rt_lat_flexion_30_norm",
+    "left lateral flexion": "lumbar_lt_lat_flexion_30_norm",
+    "right rotation": "lumbar_rt_rotation_35_norm",
+    "left rotation": "lumbar_lt_rotation_35_norm",
+  },
+  shoulder: {
+    flexion: "shoulder_flexion_180_norm",
+    extension: "shoulder_extension_60_norm",
+    abduction: "shoulder_abduction_180_norm",
+    adduction: "shoulder_adduction_50_norm",
+  },
+  elbow: { flexion: "elbow_flexion_140_norm", extension: "elbow_extension_0_norm" },
+  wrist: { flexion: "wrist_hand_flexion_90_norm", extension: "wrist_hand_extension_70_norm", adduction: "wrist_hand_adduction_65_norm" },
+  knee: { flexion: "knee_flexion_135_norm", extension: "knee_extension_0_norm" },
+  ankle: { flexion: "ankle_dorsiflexion_20_norm", dorsiflexion: "ankle_dorsiflexion_20_norm", extension: "ankle_plantar_flexion_50_norm", plantarflexion: "ankle_plantar_flexion_50_norm" },
+};
+
+function promptMovementKey(promptId: string, regionKey: string): string | null {
+  let id = promptId.toLowerCase().replace(/_norm$/, "");
+  const prefixes = regionKey === "wrist" ? ["wrist_hand_", "wrist_", "hand_"] : [regionKey + "_"];
+  const pre = prefixes.find((x) => id.startsWith(x));
+  if (!pre) return null;
+  id = id.slice(pre.length).replace(/_\d+$/, "");
+  return normalizeSideOrder(
+    id
+      .replace(/\brt_/g, "right_")
+      .replace(/\blt_/g, "left_")
+      .replace(/lat_flexion/g, "lateral flexion")
+      .replace(/_/g, " ")
+      .replace(/dorsi flexion/g, "dorsiflexion")
+      .replace(/plantar flexion/g, "plantarflexion"),
+  );
+}
+
+/**
+ * Build a ROM prompt-id lookup from macro definitions (office library first,
+ * then NoteGoat's built-in ROM prompt ids).
+ */
+export function buildRomChipLookup(
+  templates: ReadonlyArray<{ section?: string; body?: string; questions?: ReadonlyArray<{ id: string }> }> | null | undefined,
+  runId?: string | null,
+): RomChipLookup {
+  const ids = new Set<string>();
+  for (const t of templates ?? []) {
+    for (const q of t.questions ?? []) if (/_norm$/i.test(q.id)) ids.add(q.id);
+    for (const m of (t.body ?? "").matchAll(/\[\[\s*([a-zA-Z0-9_-]+_norm)\s*\]\]/g)) ids.add(m[1]);
+  }
+  return {
+    runId: runId ?? null,
+    promptId(region, movement) {
+      const rKey = romRegionKey(region);
+      let want = normalizeSideOrder(romMovementKey(movement));
+      const side = sideOf(region);
+      if (side && /^(lateral flexion|rotation)$/.test(want)) want = `${side} ${want}`;
+      for (const id of ids) {
+        const key = promptMovementKey(id, rKey);
+        if (!key) continue;
+        if (key === want) return id;
+        if (rKey === "ankle" && ankleAlias(want) && key === ankleAlias(want)) return id;
+      }
+      const built = BUILT_IN_ROM_PROMPT_IDS[rKey];
+      if (!built) return null;
+      return built[want] ?? (rKey === "ankle" && ankleAlias(want) ? built[ankleAlias(want)!] ?? null : null) ?? null;
+    },
+  };
+}
+
+/** True when the HTML range [start, end) sits inside a macro-prompt span. */
+export function isInsideMacroPromptChip(html: string, start: number, end: number): boolean {
+  const open = html.lastIndexOf("<span", start);
+  if (open < 0) return false;
+  const tagEnd = html.indexOf(">", open);
+  if (tagEnd < 0 || tagEnd >= start) return false;
+  if (!/macro-prompt/i.test(html.slice(open, tagEnd + 1))) return false;
+  const close = html.indexOf("</span>", tagEnd);
+  return close >= end;
+}
+
+function escapeAttr(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+export function romChipHtml(runId: string | null | undefined, promptId: string, value: string): string {
+  const run = runId ? ` data-macro-run-id="${escapeAttr(runId)}"` : "";
+  return `<span class="macro-prompt" contenteditable="false"${run} data-prompt-id="${escapeAttr(promptId)}">${value}</span>`;
+}
+
+/** Closest macro run id used by a chip in the note (prefer one before the offset). */
+export function nearestMacroRunId(html: string, offset: number): string | null {
+  const re = /data-macro-run-id="([^"]+)"/gi;
+  let best: { id: string; dist: number } | null = null;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) {
+    const dist = m.index <= offset ? offset - m.index : (m.index - offset) * 4;
+    if (!best || dist < best.dist) best = { id: m[1], dist };
+  }
+  return best?.id ?? null;
 }
