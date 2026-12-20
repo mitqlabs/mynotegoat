@@ -120,7 +120,12 @@ import {
 import { createEncounterMacroRunId, encounterSections } from "@/lib/encounter-notes";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { NarrativeInputsModal } from "@/components/narrative-inputs-modal";
-import { buildBillingStatementHtmlForNarrative } from "@/lib/narrative-document";
+import {
+  buildBillingStatementHtmlForNarrative,
+  buildNarrativeLetterheadHtml,
+  joinNarrativeLetterheadAndBody,
+  narrativeReportShowsLogo,
+} from "@/lib/narrative-document";
 import { applyNarrativeAnswers, omitInactivePromptSentences, visibleNarrativePrompts } from "@/lib/narrative-inputs";
 import { buildNarrativeReportContext, renderNarrativeReportBody } from "@/lib/report-generator";
 import {
@@ -3489,10 +3494,18 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       context,
       rawHtmlTokens,
     );
+    // Logo left + office details right, built by the same helper G.O.A.T.+ PDFs
+    // use, so the preview, the printed PDF and G.O.A.T.+ all match.
+    const letterheadHtml = buildNarrativeLetterheadHtml({
+      headerHtml: renderedHeader,
+      logoDataUrl: officeSettings.logoDataUrl,
+      includeLogo: narrativeReportShowsLogo(documentTemplates.header),
+      headerFontFamily: documentTemplates.header.fontFamily,
+    });
     return {
       title: template.name,
       fontFamily: template.fontFamily,
-      headerHtml: renderedHeader,
+      headerHtml: letterheadHtml,
       bodyHtml: renderedBody,
       templateId: template.id,
       promptValues,
@@ -3670,9 +3683,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       bodyHtml: liveHtml,
       headerFontFamily: documentTemplates.header.fontFamily,
       fontFamily: narrativePreview.fontFamily,
-      includeLogo: documentTemplates.header.active
-        ? documentTemplates.header.showOfficeLogo
-        : true,
+      // The logo is already inside the letterhead at the top of the preview.
+      includeLogo: false,
       logoDataUrl: officeSettings.logoDataUrl,
       encounterPagesHtml,
       billingPagesHtml,
@@ -8131,12 +8143,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     );
                   }}
                   dangerouslySetInnerHTML={{
-                    __html: [
-                      narrativePreview.headerHtml.trim() ? narrativePreview.headerHtml : "",
-                      narrativePreview.bodyHtml,
-                    ]
-                      .filter(Boolean)
-                      .join("<br/>"),
+                    __html: joinNarrativeLetterheadAndBody(narrativePreview.headerHtml, narrativePreview.bodyHtml),
                   }}
                 />
               </article>

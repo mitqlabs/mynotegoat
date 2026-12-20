@@ -5,7 +5,13 @@
  * Run: npx tsx scripts/tests/mcp-report-pdf.test.ts
  */
 import assert from "node:assert/strict";
-import { fillPatientNameBlanks, estimatePdfPageCount } from "../../src/lib/narrative-document";
+import {
+  fillPatientNameBlanks,
+  estimatePdfPageCount,
+  buildNarrativeLetterheadHtml,
+  joinNarrativeLetterheadAndBody,
+  narrativeReportShowsLogo,
+} from "../../src/lib/narrative-document";
 import { prepareSoapPrintHtml } from "../../src/lib/print-soap";
 import {
   FUTURE_CARE_AMOUNT_TOKEN,
@@ -1084,6 +1090,118 @@ test("goat_generate_report_pdf: Future Care -> Future Non-Surgical Spinal Decomp
   assert.doesNotMatch(between, /<b><u><\/u><\/b>|<div><\/div>/, "no leftover empty tags from the dropped conditional");
   // The intentional single blank line before Research Articles is kept.
   assert.match(html, /inclusive of two examinations\.\n\n<\/div><div><span[^>]*><b[^>]*>Research Articles/);
+});
+
+// ── Side-by-side report letterhead: logo left, office details right ──
+const TEST_LOGO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+test("letterhead: logo + office details render side by side (logo left, details right-aligned)", () => {
+  const html = buildNarrativeLetterheadHtml({
+    headerHtml: "Prime Spine &amp; Wellness\n815 E. Colorado St.",
+    logoDataUrl: TEST_LOGO,
+    includeLogo: true,
+    headerFontFamily: "Georgia, serif",
+  });
+  assert.match(html, /^<table class="narrative-letterhead narrative-letterhead-split"/);
+  const logoCell = html.indexOf("narrative-letterhead-logo-cell");
+  const logo = html.indexOf("<img");
+  const infoCell = html.indexOf("narrative-letterhead-info\"");
+  const info = html.indexOf("Prime Spine");
+  assert.ok(logoCell >= 0 && logo > logoCell && infoCell > logo && info > infoCell, "logo cell comes before the office details cell");
+  assert.match(html, /narrative-letterhead-info" style="[^"]*text-align:right/);
+  assert.match(html, /narrative-letterhead-info" style="[^"]*vertical-align:middle/);
+  assert.match(html, /font-family:Georgia, serif/);
+  assert.doesNotMatch(html, />\s+</, "no source whitespace between tags that pre-wrap would show");
+});
+
+test("letterhead fallback: no logo leaves the office details alone, left-aligned", () => {
+  for (const opts of [
+    { logoDataUrl: "", includeLogo: true },
+    { logoDataUrl: TEST_LOGO, includeLogo: false },
+  ]) {
+    const html = buildNarrativeLetterheadHtml({ headerHtml: "<p>Prime Spine</p>", ...opts });
+    assert.match(html, /^<div class="narrative-letterhead narrative-letterhead-info-only" style="text-align:left;">/);
+    assert.doesNotMatch(html, /<img|<table/);
+    assert.match(html, /<p>Prime Spine<\/p>/);
+  }
+});
+
+test("letterhead fallback: no office details leaves the logo alone on the left", () => {
+  const html = buildNarrativeLetterheadHtml({ headerHtml: "   ", logoDataUrl: TEST_LOGO, includeLogo: true });
+  assert.match(html, /^<div class="narrative-letterhead narrative-letterhead-logo-only" style="text-align:left;"><img /);
+  assert.doesNotMatch(html, /<table/);
+});
+
+test("letterhead fallback: neither logo nor office details renders nothing", () => {
+  assert.equal(buildNarrativeLetterheadHtml({ headerHtml: "", logoDataUrl: "", includeLogo: true }), "");
+  assert.equal(joinNarrativeLetterheadAndBody("", "<p>Body</p>"), "<p>Body</p>");
+  assert.equal(joinNarrativeLetterheadAndBody("<table></table>", "<p>Body</p>"), "<table></table><br/><p>Body</p>");
+});
+
+test("letterhead: logo shows unless the active document header turns it off", () => {
+  assert.equal(narrativeReportShowsLogo({ active: true, showOfficeLogo: true }), true);
+  assert.equal(narrativeReportShowsLogo({ active: true, showOfficeLogo: false }), false);
+  assert.equal(narrativeReportShowsLogo({ active: false, showOfficeLogo: false }), true);
+});
+
+async function renderLetterheadPdfHtml(header: Record<string, unknown>, logoDataUrl: string) {
+  const { caller } = makeFixture({
+    kvExtra: {
+      [OFFICE_SETTINGS_KEY]: {
+        officeName: "Prime Spine & Wellness - Glendale",
+        address: "123 Brand Blvd, Glendale, CA",
+        phone: "(818) 555-0100",
+        fax: "(818) 555-0101",
+        email: "glendale@primespine.example",
+        doctorName: "Dr. Mike",
+        logoDataUrl,
+      },
+      [DOCUMENT_TEMPLATES_KEY]: { header, templates: [] },
+    },
+  });
+  const res = await runTool(
+    generateReportPdfTool,
+    caller,
+    { patient: "Elena Rivera", recommend_decompression: false, how_many_treatments: "ten to twelve", spine_region: "cervical" },
+    NOW,
+  );
+  assert.equal(res.ok, true);
+  return lastRenderedHtml;
+}
+
+test("goat_generate_report_pdf: letterhead puts the logo left and office details right, with no second logo on top", async () => {
+  const html = await renderLetterheadPdfHtml(
+    { active: true, body: "LETTERHEAD {{OFFICE_NAME}}", fontFamily: "Georgia, serif", showOfficeLogo: true },
+    TEST_LOGO,
+  );
+  const content = html.slice(html.indexOf('<div class="content">'));
+  assert.match(content, /<table class="narrative-letterhead narrative-letterhead-split"/);
+  assert.ok(content.indexOf("<img") < content.indexOf("LETTERHEAD"), "logo is left of the office details");
+  assert.ok(content.indexOf("LETTERHEAD") < content.indexOf("Patient:"), "letterhead comes before the report body");
+  assert.equal((html.match(/<img alt="Office Logo"/g) ?? []).length, 1, "logo appears once");
+  assert.doesNotMatch(html, /class="office-logo"/, "no separate logo above the letterhead");
+  assert.doesNotMatch(html, /<div class="header-top">/);
+  // Survives the print layout pass (label/value hanging indent) unchanged.
+  assert.match(content, /narrative-letterhead-info" style="[^"]*text-align:right[^>]*>LETTERHEAD/);
+});
+
+test("goat_generate_report_pdf: letterhead without a logo keeps the office details alone", async () => {
+  const html = await renderLetterheadPdfHtml(
+    { active: true, body: "LETTERHEAD {{OFFICE_NAME}}", fontFamily: "Georgia, serif", showOfficeLogo: true },
+    "",
+  );
+  assert.match(html, /narrative-letterhead-info-only/);
+  assert.doesNotMatch(html, /narrative-letterhead-split|<img alt="Office Logo"/);
+});
+
+test("goat_generate_report_pdf: logo only (document header off) stays on the left", async () => {
+  const html = await renderLetterheadPdfHtml(
+    { active: false, body: "LETTERHEAD {{OFFICE_NAME}}", fontFamily: "Georgia, serif", showOfficeLogo: true },
+    TEST_LOGO,
+  );
+  assert.match(html, /narrative-letterhead-logo-only/);
+  assert.doesNotMatch(html, /LETTERHEAD|class="office-logo"/);
+  assert.equal((html.match(/<img alt="Office Logo"/g) ?? []).length, 1);
 });
 
 async function main() {
