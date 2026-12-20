@@ -78,7 +78,14 @@ export interface McpEncounterWriter {
     expectedUpdatedAt: string,
     patch: EncounterUpdatePatch,
   ): Promise<SaveResult>;
-  /** Read casemate.treatment-plans.v1 from workspace_kv along with updated_at for CAS. */
+  /** Close (sign) an unsigned encounter with CAS on updated_at (1:1 with Close + Check Out). */
+  closeEncounter?(
+    workspaceId: string,
+    encounterId: string,
+    expectedUpdatedAt: string,
+    signedAtIso: string,
+  ): Promise<SaveResult>;
+    /** Read casemate.treatment-plans.v1 from workspace_kv along with updated_at for CAS. */
   treatmentPlansSnapshot?(workspaceId: string): Promise<Lookup<KvSnapshot>>;
   /** Save casemate.treatment-plans.v1 to workspace_kv with CAS on updated_at (insert if null). */
   treatmentPlansReplace?(
@@ -189,7 +196,31 @@ export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter 
         return failed(e);
       }
     },
-    async treatmentPlansSnapshot(workspaceId) {
+    async closeEncounter(workspaceId, encounterId, expectedUpdatedAt, signedAtIso) {
+      if (!expectedUpdatedAt) return { ok: false, error: "no updated_at to compare" };
+      try {
+        const { data, error } = await db
+          .from("encounter_notes")
+          .update({
+            signed: true,
+            signed_at: signedAtIso,
+            updated_at_record: signedAtIso,
+          })
+          .eq("workspace_id", workspaceId)
+          .eq("id", encounterId)
+          .eq("signed", false)
+          .eq("updated_at", expectedUpdatedAt)
+          .select("id");
+        if (error) return { ok: false, error: error.message };
+        if (!Array.isArray(data) || data.length !== 1) {
+          return { ok: false, error: "changed or already signed since it was read", conflict: true };
+        }
+        return { ok: true };
+      } catch (e) {
+        return failed(e);
+      }
+    },
+        async treatmentPlansSnapshot(workspaceId) {
       try {
         const { data, error } = await db
           .from("workspace_kv")
@@ -249,7 +280,10 @@ export const NO_ENCOUNTER_WRITER: McpEncounterWriter = {
   async updateEncounter() {
     return { ok: false, error: "saving is off" };
   },
-  async treatmentPlansSnapshot() {
+  async closeEncounter() {
+    return { ok: false, error: "saving is off" };
+  },
+    async treatmentPlansSnapshot() {
     return { ok: false, error: "saving is off" };
   },
   async treatmentPlansReplace() {

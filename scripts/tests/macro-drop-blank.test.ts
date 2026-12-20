@@ -138,6 +138,7 @@ for (const region of regions) {
     if (!kept.length) {
       assert.equal(musculature(on), "", `${label}: whole line dropped`);
       assert.ok(/Musculature/.test(plain(on)), `${label}: heading stays`);
+      assert.ok(/Musculature[\s\S]*Resolved\./.test(plain(on)), `${label}: writes Resolved. under heading`);
       assert.ok(on.includes('data-drop-blank-caret="1"'), `${label}: caret marker after the heading`);
       assert.ok(!/\[\[/.test(on), `${label}: no token left`);
       assert.ok(plain(on).includes("Abrasions"), `${label}: the rest of the macro stays`);
@@ -161,18 +162,18 @@ for (const region of regions) {
   // Cervical all blank: the sentences go, the heading (own block) and the empty
   // line under it stay, with the caret marker on that line.
   const html = build("Cervical", {}, true);
-  assert.ok(html.includes('<span style="font-weight: bolder;"><u>Musculature</u></span></blockquote><blockquote><span data-drop-blank-caret="1"></span><br></blockquote>'), html.slice(-300));
+  assert.ok(html.includes('<span style="font-weight: bolder;"><u>Musculature</u></span></blockquote><blockquote>Resolved.<span data-drop-blank-caret="1"></span></blockquote>'), html.slice(-300));
   assert.ok(!html.includes("Palpation of the cervical musculature"));
   // Shoulder all blank: heading shares the block with the sentences. The heading
   // stays bold + underlined; its <br> moves after the formatting so the next
   // line (where the caret goes) is plain.
   const sh = build("Shoulder", { which_shoulder: "left" }, true);
-  assert.ok(sh.includes('<strong><u>Musculature</u></strong><br><span data-drop-blank-caret="1"></span><br></blockquote>'), sh.slice(-300));
+  assert.ok(sh.includes('<strong><u>Musculature</u></strong><br>Resolved.<span data-drop-blank-caret="1"></span></blockquote>'), sh.slice(-300));
   assert.ok(!sh.includes("shoulder musculature revealed"));
   assert.ok(sh.includes("<blockquote>&nbsp;</blockquote><blockquote><strong><u>Musculature"), "spacer before the heading stays");
   // Lower Extremity all blank: heading and its <br> stay, the exam line stays.
   const le = build("Lower Extremity", { which_lower_extremity: "left" }, true);
-  assert.ok(le.includes(`<strong><u>Musculature</u></strong><br><span data-drop-blank-caret="1"></span><br>`), le);
+  assert.ok(le.includes(`<strong><u>Musculature</u></strong><br>Resolved.<span data-drop-blank-caret="1"></span>`), le);
   assert.ok(le.includes("Bruising: Unremarkable"), le);
   // Underlined chip keeps its underline when it moves up.
   const lu = build("Lower Extremity", { which_lower_extremity: "left", lower_extremity_spasms: ["hamstrings"] }, true);
@@ -333,7 +334,7 @@ for (const name of Object.keys(macros)) {
   assert.ok(plain(one).includes("revealed spasms in the supraspinatus muscles."));
   // Everything blank: the sentences go; the Musculature heading (and the spacer above it) stays.
   const none = rebuild("Shoulder", copied, { which_shoulder: "right" });
-  assert.equal(none, `<p>Other text</p><blockquote><strong><u>Shoulder Range of Motion</u></strong></blockquote><blockquote>&nbsp;</blockquote><blockquote><strong><u>Musculature</u></strong><br><span data-drop-blank-caret="1"></span><br></blockquote><blockquote><strong><u>Knee Exam-</u></strong></blockquote>`);
+  assert.equal(none, `<p>Other text</p><blockquote><strong><u>Shoulder Range of Motion</u></strong></blockquote><blockquote>&nbsp;</blockquote><blockquote><strong><u>Musculature</u></strong><br>Resolved.<span data-drop-blank-caret="1"></span></blockquote><blockquote><strong><u>Knee Exam-</u></strong></blockquote>`);
   // Side chip changes through the same path.
   const left = rebuild("Shoulder", copied, { which_shoulder: "left", shoulder_tenderness: ["deltoid"], shoulder_trigger_points: ["supraspinatus"], shoulder_spasms: ["supraspinatus"] });
   assert.ok(plain(left).includes("Palpation of the left shoulder musculature revealed tenderness of the deltoid"));
@@ -351,7 +352,7 @@ for (const name of Object.keys(macros)) {
   const c = `<p>X</p>${cervLine("suboccipital", "cervical paraspinal", "levator scapulae")}<p>Y</p>`;
   const c2 = rebuild("Cervical", c, { [cerv.p]: ["cervical paraspinal"], [cerv.s]: ["levator scapulae"] });
   assert.ok(plain(c2).includes("Palpation of the cervical musculature revealed trigger points in the cervical paraspinal muscles. Spasms were felt in the levator scapulae muscles."));
-  assert.equal(rebuild("Cervical", c, {}), `<p>X</p><blockquote><br></blockquote><blockquote><span style="font-weight: bolder;"><u>Musculature</u></span></blockquote><blockquote><span data-drop-blank-caret="1"></span><br></blockquote><p>Y</p>`);
+  assert.equal(rebuild("Cervical", c, {}), `<p>X</p><blockquote><br></blockquote><blockquote><span style="font-weight: bolder;"><u>Musculature</u></span></blockquote><blockquote>Resolved.<span data-drop-blank-caret="1"></span></blockquote><p>Y</p>`);
   for (const [name, ids, word] of [
     ["Thoracic", ["thoracic_muscle_tenderness", "thoracic_muscle_trigger_points", "thoracic_muscle_spasms"], "thoracic"],
     ["Lumbar", ["lumbar_muscle_tenderness", "lumbar_muscle_trigger_points", "lumbar_muscle_spasms"], "lumbar"],

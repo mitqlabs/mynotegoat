@@ -550,6 +550,7 @@ export interface MusculatureDiff {
   marked_off: Array<{ region: string; text: string; reason?: string }>;
   modified: Array<{ region: string; before: string; after: string }>;
   added: Array<{ region: string; text: string }>;
+  resolved_regions?: string[];
 }
 
 function classifyMusculatureCategory(text: string): MusculatureCategory {
@@ -599,8 +600,11 @@ export function extractObjectiveMusculature(objectiveHtml: string): MusculatureF
     }
 
     if (!inMusculatureBlock && !MUSC_KEYWORDS.test(line)) continue;
+    if (!inMusculatureBlock && /\bspine:\s*palpation of the .* spine elicited pain/i.test(line)) continue;
     // Skip bare headings like "Musculature:" with no finding body.
-    const body = line.replace(/^(?:[A-Za-z\s]+)?(?:Musculature|Palpation)\s*:?\s*/i, "").trim();
+    const body = /^(?:[A-Za-z\s]+)?(?:Musculature|Palpation)\s*$/i.test(line)
+      ? ""
+      : line.replace(/^(?:[A-Za-z\s]+)?(?:Musculature|Palpation)\s*:\s*/i, "").trim();
     if (!body) continue;
 
     // Split into individual sentences so each finding can be kept, modified, or marked off.
@@ -635,6 +639,105 @@ function toTitleRegion(raw: string): string {
  * Apply musculature updates (keep, mark_off/remove, modify, add) to an
  * encounter's Objective HTML and return a complete structured diff.
  */
+const INLINE_TAG_GAP = String.raw`(?:<\/?(?:span|u|b|i|strong|em|font)\b[^>]*>)*`;
+
+/**
+ * Build a regex that matches a plain-text finding inside NoteGoat HTML even
+ * when inline formatting or <span class="macro-prompt"> chips wrap words
+ * inside the sentence.
+ */
+function buildHtmlTextRegex(plainNeedle: string, leadingSpace = false): RegExp | null {
+  const words = plainNeedle.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const parts = words.map((w) => {
+    // Allow inline tags right before/after punctuation attached to a word (e.g. "muscles." or "paraspinal</span> muscles.")
+    const sub = w.match(/[A-Za-z0-9]+|[^A-Za-z0-9]+/g) ?? [w];
+    return sub.map((tok) => escapeRegExp(tok)).join(INLINE_TAG_GAP);
+  });
+  const body = parts.join(`(?:${INLINE_TAG_GAP}(?:\\s|&nbsp;|&#160;|\u00a0)+${INLINE_TAG_GAP})`);
+  return new RegExp(`${leadingSpace ? "(?:\\s|&nbsp;|&#160;|\\u00a0)*" : ""}${INLINE_TAG_GAP}${body}${INLINE_TAG_GAP}`, "i");
+}
+
+const MUSC_LEAD_IN_RE = /^(Palpation of the [a-z\s]+? musculature revealed)(?:\s|&nbsp;)+/i;
+const MUSC_SHORTEN_NEXT: Array<{ re: RegExp; shortLead: string }> = [
+  { re: /^(\s|&nbsp;)*Trigger points were identified in the\b/i, shortLead: " trigger points in the" },
+  { re: /^(\s|&nbsp;)*Spasms were felt in the\b/i, shortLead: " spasms in the" },
+  { re: /^(\s|&nbsp;)*Tenderness was noted in the\b/i, shortLead: " tenderness in the" },
+];
+
+const RESOLVED_PLACEHOLDER = "___NG_MUSC_RESOLVED___";
+
+/**
+ * Remove a musculature finding sentence from HTML, supporting both plain HTML
+ * and NoteGoat macro-chip HTML (<span class="macro-prompt">...</span>).
+ * When the removed sentence carried the lead-in ("Palpation of the cervical
+ * musculature revealed tenderness...") and another musculature sentence still
+ * follows in the same block, keeps the lead-in and shortens the next sentence
+ * to match macro-drop-blank.ts 1:1.
+ * When `markResolvedIfEmpty` is true and removing the sentence empties its
+ * containing block (or inline Musculature: line), leaves a placeholder token
+ * so the caller can write "Resolved." in the exact right spot.
+ */
+function removeMuscSentenceFromHtml(
+  html: string,
+  needle: string,
+  opts?: { markResolvedIfEmpty?: boolean },
+): string {
+  const trimmed = needle.trim();
+  if (!trimmed) return html;
+  const re = buildHtmlTextRegex(trimmed, true);
+  if (!re) return html;
+  const match = re.exec(html);
+  if (!match) return html;
+
+  const start = match.index;
+  const end = start + match[0].length;
+  const before = html.slice(0, start);
+  const after = html.slice(end);
+
+  // If the removed sentence had the "Palpation of the <region> musculature revealed"
+  // lead-in and another finding sentence immediately follows in the same block,
+  // preserve the lead-in and shorten the following sentence (matching UI drop-blank).
+  const leadMatch = !opts?.markResolvedIfEmpty ? MUSC_LEAD_IN_RE.exec(trimmed) : null;
+  if (leadMatch) {
+    for (const rule of MUSC_SHORTEN_NEXT) {
+      if (rule.re.test(after)) {
+        const shortenedAfter = after.replace(rule.re, rule.shortLead);
+        return (before + leadMatch[1] + shortenedAfter).trim();
+      }
+    }
+  }
+
+  let next = before + after;
+
+  if (opts?.markResolvedIfEmpty) {
+    // Case A: Block is now empty (e.g. <blockquote></blockquote> under Musculature heading).
+    const emptyBlockRe = /<(blockquote|p|div)(\s[^>]*)?>(?:\s|&nbsp;|&#160;|<br\s*\/?>)*<\/\1>/gi;
+    // Check if the block surrounding `start` became empty.
+    const openMatch = /<(blockquote|p|div)(\s[^>]*)?>(?:\s|&nbsp;|&#160;|<br\s*\/?>)*$/i.exec(before);
+    const closeMatch = /^(?:\s|&nbsp;|&#160;|<br\s*\/?>)*<\/(blockquote|p|div)>/i.exec(after);
+    if (openMatch && closeMatch && openMatch[1].toLowerCase() === closeMatch[1].toLowerCase()) {
+      const tag = openMatch[1];
+      const attrs = openMatch[2] ?? "";
+      return (
+        before.slice(0, openMatch.index) +
+        `<${tag}${attrs}>${RESOLVED_PLACEHOLDER}</${tag}>` +
+        after.slice(closeMatch[0].length)
+      ).trim();
+    }
+    // Case B: Inline Musculature heading in the same block (Shoulder / "<p><strong>Cervical Musculature:</strong> ...")
+    const sameBlockHeading = /(Musculature\s*:?\s*(?:<\/(?:u|b|strong|span)>\s*)*(?:<br\s*\/?>|\s|&nbsp;)*)$/i.exec(before);
+    if (sameBlockHeading && closeMatch) {
+      const sep = /<br\s*\/?>\s*$/i.test(before) || /\s$/.test(before) ? "" : " ";
+      return (before + sep + RESOLVED_PLACEHOLDER + after).trim();
+    }
+    void emptyBlockRe;
+  }
+
+  next = next.replace(/<p>\s*<\/p>/gi, "").replace(/<blockquote>\s*<\/blockquote>/gi, "").trim();
+  return next;
+}
+
 export function applyObjectiveMusculatureUpdates(
   objectiveHtml: string,
   updates: MusculatureUpdatesInput,
@@ -647,6 +750,43 @@ export function applyObjectiveMusculatureUpdates(
   const modified: MusculatureDiff["modified"] = [];
   const added: MusculatureDiff["added"] = [];
   const touchedIds = new Set<string>();
+  const modifiedRegions = new Set<string>();
+  const addedRegions = new Set<string>();
+  const markedOffRegions = new Map<string, string>(); // normKey -> display region
+
+  // Pre-compute which regions will have ALL of their previous findings marked off
+  // (and no modify/add for that region), so removing the final finding writes "Resolved."
+  const markedIdsPreview = new Set<string>();
+  for (const item of updates.mark_off ?? []) {
+    const needle = item.match.trim();
+    if (!needle) continue;
+    const matched = findMatchingMuscFinding(previous, needle, item.region);
+    if (matched) markedIdsPreview.add(matched.id);
+  }
+  const modRegionsPreview = new Set<string>();
+  for (const item of updates.modify ?? []) {
+    if (item.region?.trim()) modRegionsPreview.add(normKey(item.region));
+    const matched = findMatchingMuscFinding(previous, item.from.trim(), item.region);
+    if (matched) modRegionsPreview.add(normKey(matched.region));
+  }
+  for (const item of updates.add ?? []) {
+    if (item.region?.trim()) modRegionsPreview.add(normKey(item.region));
+  }
+  const regionsBecomingResolved = new Set<string>();
+  const prevByRegion = new Map<string, MusculatureFinding[]>();
+  for (const f of previous) {
+    const rk = normKey(f.region);
+    const list = prevByRegion.get(rk) ?? [];
+    list.push(f);
+    prevByRegion.set(rk, list);
+  }
+  for (const [rk, list] of prevByRegion) {
+    const core = list.filter((f) => f.category !== "other");
+    const targetList = core.length > 0 ? core : list;
+    if (targetList.length > 0 && targetList.every((f) => markedIdsPreview.has(f.id)) && !modRegionsPreview.has(rk)) {
+      regionsBecomingResolved.add(rk);
+    }
+  }
 
   // 1. Mark off (remove / resolve)
   for (const item of updates.mark_off ?? []) {
@@ -655,20 +795,25 @@ export function applyObjectiveMusculatureUpdates(
     const matched = findMatchingMuscFinding(previous, needle, item.region);
     if (matched) touchedIds.add(matched.id);
 
+    const regionDisplay = item.region?.trim() || matched?.region || "General";
+    const rk = normKey(regionDisplay);
+    markedOffRegions.set(rk, regionDisplay);
+
     const targetText = matched?.text ?? needle;
-    const removedHtml = removeTextFromHtml(html, targetText);
+    const markResolvedIfEmpty = regionsBecomingResolved.has(rk);
+    const removedHtml = removeMuscSentenceFromHtml(html, targetText, { markResolvedIfEmpty });
     if (removedHtml !== html) {
       html = removedHtml;
       changedCount += 1;
     } else if (needle !== targetText) {
-      const fallback = removeTextFromHtml(html, needle);
+      const fallback = removeMuscSentenceFromHtml(html, needle, { markResolvedIfEmpty });
       if (fallback !== html) {
         html = fallback;
         changedCount += 1;
       }
     }
     markedOff.push({
-      region: item.region?.trim() || matched?.region || "General",
+      region: regionDisplay,
       text: targetText,
       ...(item.reason ? { reason: item.reason.trim() } : {}),
     });
@@ -682,6 +827,9 @@ export function applyObjectiveMusculatureUpdates(
     const matched = findMatchingMuscFinding(previous, fromText, item.region);
     if (matched) touchedIds.add(matched.id);
 
+    const regionDisplay = item.region?.trim() || matched?.region || "General";
+    modifiedRegions.add(normKey(regionDisplay));
+
     const replacedHtml = replaceTextInHtml(html, fromText, toText);
     if (replacedHtml !== html) {
       html = replacedHtml;
@@ -694,7 +842,7 @@ export function applyObjectiveMusculatureUpdates(
       }
     }
     modified.push({
-      region: item.region?.trim() || matched?.region || "General",
+      region: regionDisplay,
       before: fromText,
       after: toText,
     });
@@ -705,6 +853,7 @@ export function applyObjectiveMusculatureUpdates(
     const region = item.region.trim() || "General";
     const text = item.text.trim();
     if (!text) continue;
+    addedRegions.add(normKey(region));
     const sentence = /[.!?]$/.test(text) ? text : `${text}.`;
     const block = `<p><strong>${escapeHtml(region)} Musculature:</strong> ${escapeHtml(sentence)}</p>`;
     html = html.trim() ? `${html.trim()}\n${block}` : block;
@@ -715,9 +864,41 @@ export function applyObjectiveMusculatureUpdates(
   // 4. Kept = all previous findings that were not marked off or modified
   const kept = previous.filter((f) => !touchedIds.has(f.id));
 
+  // 5. Musculature "Resolved." rule: when ALL musculature findings (tenderness,
+  // trigger points, spasms) for a region were marked off with none kept,
+  // modified, or added, replace the placeholder (or append a Resolved line)
+  // so NoteGoat matches the UI drop-blank Resolved. rule 1:1.
+  const resolvedRegions: string[] = [];
+  for (const [rk, regionDisplay] of markedOffRegions) {
+    const prevList = prevByRegion.get(rk) ?? [];
+    const core = prevList.filter((f) => f.category !== "other");
+    const checkList = core.length > 0 ? core : prevList;
+    const stillHasKept = kept.some((f) => normKey(f.region) === rk && (core.length === 0 || f.category !== "other"));
+    if (checkList.length > 0 && !stillHasKept && !modifiedRegions.has(rk) && !addedRegions.has(rk)) {
+      resolvedRegions.push(regionDisplay);
+    }
+  }
+  if (html.includes(RESOLVED_PLACEHOLDER)) {
+    html = html.replaceAll(RESOLVED_PLACEHOLDER, "Resolved.");
+  } else if (resolvedRegions.length > 0) {
+    // Fallback if the removed text wasn't inside an emptied block/heading:
+    // append a clean "<Region> Musculature: Resolved." line if not already present.
+    for (const regionDisplay of resolvedRegions) {
+      const resolvedBlock = `<p><strong>${escapeHtml(regionDisplay)} Musculature:</strong> Resolved.</p>`;
+      html = html.trim() ? `${html.trim()}\n${resolvedBlock}` : resolvedBlock;
+    }
+  }
+
   return {
     html,
-    diff: { previous, kept, marked_off: markedOff, modified, added },
+    diff: {
+      previous,
+      kept,
+      marked_off: markedOff,
+      modified,
+      added,
+      ...(resolvedRegions.length ? { resolved_regions: resolvedRegions } : {}),
+    },
     changedCount,
   };
 }
@@ -741,17 +922,12 @@ function findMatchingMuscFinding(
 }
 
 function removeTextFromHtml(html: string, needle: string): string {
-  const trimmed = needle.trim();
-  if (!trimmed) return html;
-  // Exact match (case-insensitive), allowing optional whitespace/inline tags around punctuation.
-  const re = new RegExp(`\\s*${escapeRegExp(trimmed)}`, "i");
-  const next = html.replace(re, "").replace(/<p>\s*<\/p>/gi, "").trim();
-  return next;
+  return removeMuscSentenceFromHtml(html, needle);
 }
 
 function replaceTextInHtml(html: string, fromText: string, toText: string): string {
-  const re = new RegExp(escapeRegExp(fromText.trim()), "i");
-  if (!re.test(html)) return html;
+  const re = buildHtmlTextRegex(fromText.trim(), false);
+  if (!re || !re.test(html)) return html;
   return html.replace(re, escapeHtml(toText.trim()));
 }
 

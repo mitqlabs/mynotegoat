@@ -221,40 +221,33 @@ const CARET_MARK = `<span ${DROP_BLANK_CARET_ATTR}="1"></span>`;
  */
 function cutLine(template: string, start: number, end: number): string {
   let head = template.slice(0, start);
-  let tail = template.slice(end);
+  const tail = template.slice(end);
 
   // The sentences are the whole contents of their own block (Cervical style:
-  // heading in the block before). Drop that empty block, keep the heading.
+  // heading in the block before). Replace with "Resolved." under the heading.
   const open = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>\\s*$`, "i").exec(head);
   const close = new RegExp(`^(?:\\s|&nbsp;|<br\\s*\\/?>)*<\\/(${BLOCK_TAG})>`, "i").exec(tail);
   if (open && close && open[1].toLowerCase() === close[1].toLowerCase()) {
-    // The block stays, empty but for a <br>, so the line under the heading is
-    // still there for the user to type on.
     const before = head.slice(0, open.index);
     head = head.slice(0, open.index + open[0].length);
-    tail = "<br>" + tail.slice(close.index);
+    const closingTail = tail.slice(close.index);
     const own = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>\\s*${HEADING}\\s*<\\/\\1>\\s*$`, "i").exec(before);
-    if (!own) return before + tail.slice("<br>".length + close[0].length);
-    return head + CARET_MARK + tail;
+    if (!own) return before + tail.slice(close.index + close[0].length);
+    return head + "Resolved." + CARET_MARK + closingTail;
   }
 
-  // The heading shares the block with the sentences (Shoulder style).
+  // The heading shares the block with the sentences (Shoulder / Lower Extremity style).
   const sameBlock = new RegExp(`<(${BLOCK_TAG})(?:\\s[^>]*)?>\\s*${HEADING}$`, "i").exec(head);
   const tailClose = new RegExp(`^(?:\\s|&nbsp;|<br\\s*\\/?>)*<\\/(${BLOCK_TAG})>`, "i").exec(tail);
   if (sameBlock && tailClose && sameBlock[1].toLowerCase() === tailClose[1].toLowerCase()) {
-    // Keep the heading and its <br> (the next line). A second <br> after the
-    // marker gives the caret a spot on that next line: with the caret right
-    // after a single trailing <br>, Chrome types back on the heading line,
-    // inside the bold underline. Typing replaces the extra <br>.
-    return keepHeading(head, sameBlock[0]) + CARET_MARK + "<br>" + tail;
+    return keepHeading(head, sameBlock[0]) + "Resolved." + CARET_MARK + tail;
   }
   const lineHeading = new RegExp(`${HEADING}$`, "i").exec(head);
   if (lineHeading && tailClose) {
-    return keepHeading(head, lineHeading[0]) + CARET_MARK + "<br>" + tail;
+    return keepHeading(head, lineHeading[0]) + "Resolved." + CARET_MARK + tail;
   }
   return head.replace(/[ \t]+$/, "") + tail.replace(/^[ \t]+(?=<)/, "");
 }
-
 /**
  * Keep the heading as it renders today: a <br> that sits inside the bold /
  * underline tags is moved after them, so text typed on the next line is not
