@@ -49,12 +49,15 @@ import {
   type WeekdayRegion,
   type DecompressionProgression,
 } from "@/lib/treatment-plans";
+import { maybePluralizeForLaterality } from "@/lib/plan-region-lines";
 import {
-  maybePluralizeForLaterality,
-  planRegionFillGroups,
-  pluralizeRegionInHtml,
-  removeEmptyPromptSpan,
-} from "@/lib/plan-region-lines";
+  FILL_OPTIONAL_TYPE,
+  buildPlanSnippetsFromCoverage,
+  findActivePlanForDate as findActivePlanInList,
+  planRegionsForWeekday,
+  resolvePlanCoverageForDate,
+  snippetsProduceCharges,
+} from "@/lib/treatment-plan-fill";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { RecallFromLastCaseButton, RecallFromLastCasePanel } from "@/components/recall-from-last-case";
 import {
@@ -152,18 +155,6 @@ type EncounterWorkspaceProps = {
  *   formatChargeDelta(["Laser"], ["Massage"]) === " Charges added: Laser. Charges removed: Massage."
  *   formatChargeDelta([], []) === ""
  */
-
-/**
- * The regions a plan prescribes for one weekday: that weekday's regions plus
- * the plan-wide Spinal Decompression region (applies to every visit).
- */
-function planRegionsForWeekday(plan: TreatmentPlan, weekday: number): WeekdayRegion[] {
-  const decompRegion = plan.decompression?.region?.macroId ? plan.decompression.region : null;
-  const weekdayRegions = (plan.days[weekday] ?? []).filter(
-    (region) => region.macroId && region.macroId !== decompRegion?.macroId,
-  );
-  return decompRegion ? [...weekdayRegions, decompRegion] : weekdayRegions;
-}
 
 function formatChargeDelta(added: string[], removed: string[]): string {
   const parts: string[] = [];
@@ -299,10 +290,6 @@ type FillRow = {
   /** Why a skipped visit was skipped (for the confirm summary). */
   skipKind?: "done" | "past" | "inactive" | "notCheckedIn" | "other";
 };
-
-// Visit types that need their own exam, never a copy of a treatment note.
-// Offered in the preview but unticked, so they are filled only on purpose.
-const FILL_OPTIONAL_TYPE = /re-?\s?exam|discharge|new patient|evaluation/i;
 
 const sectionLabels: Record<EncounterSection, string> = {
   subjective: "Subjective",
@@ -1300,48 +1287,18 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
   // covers this encounter's date AND that weekday has configured regions,
   // the plan is the source of truth for the Plan SOAP section (text +
   // charges). Null when no plan applies — everything then behaves as normal.
-  const resolvePlanCoverage = useCallback((patientId: string, encounterDateUs: string) => {
-    const encDate = parseUsDate(encounterDateUs);
-    if (!encDate) return null;
-    const plans = getPlansForPatient(patientId).filter(
-      (plan) => plan.active,
-    );
-    if (!plans.length) return null;
-    const encTime = encDate.getTime();
-    const weekday = encDate.getDay();
-    for (const plan of plans) {
-      const start = parseUsDate(plan.startDate);
-      const end = parseUsDate(plan.endDate);
-      if (!start || !end) continue;
-      // Inclusive range; all three dates are local-midnight so a direct
-      // getTime() compare is exact.
-      if (encTime < start.getTime() || encTime > end.getTime()) continue;
-      // Spinal Decompression is configured once per plan and applies to EVERY
-      // encounter in the date range (not weekday-bound). Everything else comes
-      // from the weekday config (planRegionsForWeekday).
-      const regions = planRegionsForWeekday(plan, weekday);
-      if (!regions.length) continue;
-      return { plan, weekday, regions };
-    }
-    return null;
-  }, [getPlansForPatient]);
+  const resolvePlanCoverage = useCallback(
+    (patientId: string, encounterDate: string) =>
+      resolvePlanCoverageForDate(getPlansForPatient(patientId), encounterDate),
+    [getPlansForPatient],
+  );
 
   // The active plan whose date range contains this date, whether or not that
   // weekday has regions configured. The fill feature needs the plan itself
   // (for its end date) even when the source note falls on an unconfigured day.
   const findActivePlanForDate = useCallback(
-    (patientId: string, dateUs: string): TreatmentPlan | null => {
-      const t = parseUsDate(dateUs)?.getTime();
-      if (t == null) return null;
-      for (const plan of getPlansForPatient(patientId)) {
-        if (!plan.active) continue;
-        const start = parseUsDate(plan.startDate)?.getTime();
-        const end = parseUsDate(plan.endDate)?.getTime();
-        if (start == null || end == null) continue;
-        if (t >= start && t <= end) return plan;
-      }
-      return null;
-    },
+    (patientId: string, dateUs: string): TreatmentPlan | null =>
+      findActivePlanInList(getPlansForPatient(patientId), dateUs),
     [getPlansForPatient],
   );
 
@@ -1985,105 +1942,14 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     patientId: string,
     decompVisitIndex: number,
     encounterDate?: string,
-  ): Array<{ snippetId: string; macro: MacroTemplate; answers: MacroAnswerMap; html: string }> => {
-    const context = buildMacroContext(patientId, encounterDate);
-    const stripBlankWrappers = (html: string) =>
-      html
-        .replace(
-          /^(?:<p>\s*(?:&nbsp;|<br\s*\/?\s*>)?\s*<\/p>\s*|<div>\s*(?:&nbsp;|<br\s*\/?\s*>)?\s*<\/div>\s*)+/gi,
-          "",
-        )
-        .replace(
-          /(?:<p>\s*(?:&nbsp;|<br\s*\/?\s*>)?\s*<\/p>\s*|<div>\s*(?:&nbsp;|<br\s*\/?\s*>)?\s*<\/div>\s*)+$/gi,
-          "",
-        );
-    const prepared: Array<{
-      snippetId: string;
-      macro: MacroTemplate;
-      answers: MacroAnswerMap;
-      html: string;
-    }> = [];
-    // Fill in the order the Plan macros are listed (Head, Cervical, …,
-    // Exercises, Spinal Decompression) — the same order shown in the Treatment
-    // Plan Settings box — regardless of the order regions were checked. Uses the
-    // folder-grouped macro order so it matches what the user sees. Anything not
-    // found sorts to the end.
-    const planMacroOrder = new Map(
-      groupMacrosByFolder(macroLibrary.templates.filter((t) => t.section === "plan"))
-        .flatMap((group) => group.macros)
-        .map((macro, index) => [macro.id, index]),
-    );
-    const orderedRegions = [...coverage.regions].sort((a, b) => {
-      const ai = planMacroOrder.has(a.macroId)
-        ? (planMacroOrder.get(a.macroId) as number)
-        : Number.MAX_SAFE_INTEGER;
-      const bi = planMacroOrder.has(b.macroId)
-        ? (planMacroOrder.get(b.macroId) as number)
-        : Number.MAX_SAFE_INTEGER;
-      return ai - bi;
+  ): Array<{ snippetId: string; macro: MacroTemplate; answers: MacroAnswerMap; html: string }> =>
+    buildPlanSnippetsFromCoverage({
+      coverage,
+      macroLibrary,
+      macroLibraryById,
+      context: buildMacroContext(patientId, encounterDate),
+      decompVisitIndex,
     });
-    // Spinal Decompression weight progression: compute this encounter's stepped
-    // weight from how many prior covered decompression visits the patient has,
-    // so it pre-fills the note (editable there). One config per plan.
-    const decompConfig = coverage.plan.decompression;
-    const decompRegion = orderedRegions.find((r) => {
-      const m = macroLibraryById.get(r.macroId);
-      return m ? isDecompressionMacroName(m.buttonName) : false;
-    });
-    let decompWeight: number | null = null;
-    if (decompConfig && decompRegion) {
-      // Decompression applies to every encounter in range, so this visit's
-      // 0-based progression index is how many of the patient's prior encounters
-      // fall inside the plan range before this one.
-      decompWeight = computeDecompressionWeight(decompConfig, decompVisitIndex);
-    }
-    for (const region of orderedRegions) {
-      const macro = macroLibraryById.get(region.macroId);
-      if (!macro || !macro.active) continue;
-      // Same treatments on both sides → one Bilateral (plural) line.
-      // Different left/right lists → two singular lines. A leftover
-      // Left/Right pick from single-list mode is never written onto a
-      // both-sides or plural line.
-      const fillGroups = planRegionFillGroups(region, macro.questions);
-      for (const group of fillGroups) {
-      const answers: MacroAnswerMap = { ...group.answers };
-      // Fill the decompression macro's OWN Weight / Cycles input fields (the
-      // pills in its body) rather than appending a separate line: set the
-      // computed stepped weight and the configured cycles as answers so they
-      // render into the [[weight]] / [[cycles]] prompt spans, still editable.
-      if (decompRegion && region.macroId === decompRegion.macroId) {
-        const weightQ = macro.questions.find((q) => /weight/i.test(q.label));
-        const cyclesQ = macro.questions.find((q) => /cycle/i.test(q.label));
-        if (weightQ && decompWeight != null) {
-          answers[weightQ.id] = [String(Math.round(decompWeight * 100) / 100)];
-        }
-        if (cyclesQ && decompConfig?.cycles?.trim()) {
-          answers[cyclesQ.id] = [decompConfig.cycles.trim()];
-        }
-      }
-      const snippetId = createEncounterMacroRunId();
-      const rendered = renderMacroTemplateWithPromptSpans(
-        macro.body,
-        answers,
-        context,
-        snippetId,
-      );
-      const html = stripBlankWrappers(
-        group.isBilateral
-          ? group.writeBilateralWord
-            ? pluralizeRegionInHtml(rendered, macro.buttonName)
-            : removeEmptyPromptSpan(
-                pluralizeRegionInHtml(rendered, macro.buttonName),
-                group.lateralityQuestionId ?? "",
-              )
-          : rendered,
-      );
-      if (!html) continue;
-      prepared.push({ snippetId, macro, answers, html });
-      }
-    }
-    return prepared;
-  };
 
   const applyTreatmentPlan = (options?: { silent?: boolean }) => {
     if (!selectedEncounter) return 0;
@@ -2246,24 +2112,6 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         return { ...base, action: "fill", reason: past ? "Past visit — asked separately" : "Will fill", selected: !past, past };
       });
   };
-
-  // Mirrors the charge reconciler: a snippet yields a charge when a picked
-  // answer on a charge-linked question maps to a procedure code. Checked
-  // up front because reconcileLinkedCharges applies on the next render.
-  const snippetsProduceCharges = (
-    snippets: Array<{ macro: MacroTemplate; answers: MacroAnswerMap }>,
-  ): boolean =>
-    snippets.some(({ macro, answers }) =>
-      macro.questions.some((q) => {
-        if (!q.linksCharges || !q.optionCharges) return false;
-        const answer = answers[q.id];
-        const picks = Array.isArray(answer) ? answer : answer ? [answer] : [];
-        return picks.some((pick) => {
-          const link = q.optionCharges?.[pick];
-          return Boolean(link?.procedureCode && link?.name);
-        });
-      }),
-    );
 
   // After filling, ask the cloud whether every new note landed — and for the
   // ones closed, that the note is closed and its appointment is Checked Out.

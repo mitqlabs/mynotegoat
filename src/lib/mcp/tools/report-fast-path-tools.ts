@@ -69,6 +69,16 @@ import type { MacroDateContext } from "@/lib/macro-date-sources";
 import { normalizeMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "@/lib/macro-templates";
 import { dateKey, normalizePriceSchedules, priceFor, priceListLabelFor, toUsDateString, type PriceScheduleConfig } from "@/lib/price-schedules";
 import type { TreatmentPlan } from "@/lib/treatment-plans";
+import {
+  normalizeTreatmentPlanSettings,
+  STORAGE_KEY_TREATMENT_PLAN_SETTINGS,
+  type TreatmentPlanSettings,
+} from "@/lib/treatment-plan-settings";
+import {
+  buildTreatmentPlanCatalog,
+  detectTreatmentPlanBlocks,
+  formatTreatmentPlanSummary,
+} from "@/lib/treatment-plan-fill";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
 import { loadKv, loadPatients } from "@/lib/mcp/data";
@@ -161,6 +171,7 @@ interface OfficeReportConfig {
   billingLibrary: BillingMacroLibraryConfig;
   priceSchedules: PriceScheduleConfig;
   treatmentPlansByPatient: Record<string, TreatmentPlan[]>;
+  treatmentPlanSettings: TreatmentPlanSettings;
 }
 
 async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportConfig | null> {
@@ -169,12 +180,14 @@ async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportCo
     BILLING_MACROS_KEY,
     PRICE_SCHEDULES_KEY,
     TREATMENT_PLANS_KEY,
+    STORAGE_KEY_TREATMENT_PLAN_SETTINGS,
   ]);
   if (!kv) return null;
 
   const macroLibrary = normalizeMacroLibrary(kv.get(MACRO_LIBRARY_KEY));
   const billingLibrary = normalizeBillingMacroLibrary(kv.get(BILLING_MACROS_KEY));
   const priceSchedules = normalizePriceSchedules(kv.get(PRICE_SCHEDULES_KEY));
+  const treatmentPlanSettings = normalizeTreatmentPlanSettings(kv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS));
 
   const rawPlans = kv.get(TREATMENT_PLANS_KEY);
   const treatmentPlansByPatient: Record<string, TreatmentPlan[]> = {};
@@ -184,7 +197,7 @@ async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportCo
     }
   }
 
-  return { macroLibrary, billingLibrary, priceSchedules, treatmentPlansByPatient };
+  return { macroLibrary, billingLibrary, priceSchedules, treatmentPlansByPatient, treatmentPlanSettings };
 }
 
 function hasAnySoapText(enc: Pick<EncounterFullRow, "soap">): boolean {
@@ -643,6 +656,18 @@ export const reportSessionPlanTool: ToolDef = {
           drop_blank_findings: cfg.macroLibrary.saltDefaults.dropBlankFindings === true,
           active_treatment_plans: patientPlans.filter((p) => p.active).length,
         },
+        treatment_plan_blocks: detectTreatmentPlanBlocks({
+          encounters,
+          appointments: apptRes.data,
+          plans: patientPlans,
+        }),
+        existing_treatment_plans: patientPlans.map((plan) =>
+          formatTreatmentPlanSummary(plan, cfg.macroLibrary),
+        ),
+        treatment_plan_catalog: buildTreatmentPlanCatalog(
+          cfg.macroLibrary,
+          cfg.treatmentPlanSettings,
+        ),
         timeline,
         re_exams: reExams,
         mri_summary: {

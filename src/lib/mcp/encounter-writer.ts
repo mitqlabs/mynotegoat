@@ -17,7 +17,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EncounterChargeEntry, EncounterDiagnosisEntry, EncounterMacroRunRecord, EncounterSection } from "@/lib/encounter-notes";
 import type { Lookup } from "@/lib/mcp/reader";
-import type { SaveResult } from "@/lib/mcp/referral-writer";
+import type { KvSnapshot, SaveResult } from "@/lib/mcp/referral-writer";
+import { STORAGE_KEY_TREATMENT_PLANS } from "@/lib/treatment-plans";
+
+const TREATMENT_PLANS_KEY = STORAGE_KEY_TREATMENT_PLANS;
 
 export interface EncounterFullRow {
   id: string;
@@ -74,6 +77,14 @@ export interface McpEncounterWriter {
     encounterId: string,
     expectedUpdatedAt: string,
     patch: EncounterUpdatePatch,
+  ): Promise<SaveResult>;
+  /** Read casemate.treatment-plans.v1 from workspace_kv along with updated_at for CAS. */
+  treatmentPlansSnapshot?(workspaceId: string): Promise<Lookup<KvSnapshot>>;
+  /** Save casemate.treatment-plans.v1 to workspace_kv with CAS on updated_at (insert if null). */
+  treatmentPlansReplace?(
+    workspaceId: string,
+    expectedUpdatedAt: string | null,
+    value: unknown,
   ): Promise<SaveResult>;
 }
 
@@ -178,6 +189,49 @@ export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter 
         return failed(e);
       }
     },
+    async treatmentPlansSnapshot(workspaceId) {
+      try {
+        const { data, error } = await db
+          .from("workspace_kv")
+          .select("value, updated_at")
+          .eq("workspace_id", workspaceId)
+          .eq("key", TREATMENT_PLANS_KEY)
+          .limit(1)
+          .maybeSingle();
+        if (error) return { ok: false, error: error.message };
+        if (!data) return { ok: true, data: { value: null, updatedAt: null } };
+        const row = data as { value: unknown; updated_at: string | null };
+        return { ok: true, data: { value: row.value, updatedAt: row.updated_at ?? "" } };
+      } catch (e) {
+        return { ok: false, error: e instanceof Error ? e.message : "read failed" };
+      }
+    },
+    async treatmentPlansReplace(workspaceId, expectedUpdatedAt, value) {
+      try {
+        if (expectedUpdatedAt === null) {
+          const { error } = await db
+            .from("workspace_kv")
+            .insert({ workspace_id: workspaceId, key: TREATMENT_PLANS_KEY, value });
+          if (error) return { ok: false, error: error.message, conflict: error.code === "23505" };
+          return { ok: true };
+        }
+        if (!expectedUpdatedAt) return { ok: false, error: "no updated_at to compare" };
+        const { data, error } = await db
+          .from("workspace_kv")
+          .update({ value })
+          .eq("workspace_id", workspaceId)
+          .eq("key", TREATMENT_PLANS_KEY)
+          .eq("updated_at", expectedUpdatedAt)
+          .select("key");
+        if (error) return { ok: false, error: error.message };
+        if (!Array.isArray(data) || data.length !== 1) {
+          return { ok: false, error: "changed since it was read", conflict: true };
+        }
+        return { ok: true };
+      } catch (e) {
+        return failed(e);
+      }
+    },
   };
 }
 
@@ -193,6 +247,12 @@ export const NO_ENCOUNTER_WRITER: McpEncounterWriter = {
     return { ok: false, error: "saving is off" };
   },
   async updateEncounter() {
+    return { ok: false, error: "saving is off" };
+  },
+  async treatmentPlansSnapshot() {
+    return { ok: false, error: "saving is off" };
+  },
+  async treatmentPlansReplace() {
     return { ok: false, error: "saving is off" };
   },
 };
