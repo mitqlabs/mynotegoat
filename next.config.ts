@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   // Chromium on the server. Both packages stay plain node_modules, and the
   // Chromium files in @sparticuz/chromium/bin are shipped with the /api/mcp
   // function. #365 failed in production because that bin/ folder was missing.
-  serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core", "pdfjs-dist"],
+  serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core", "pdfjs-dist", "jsdom"],
   outputFileTracingIncludes: {
     "/api/mcp": ["./node_modules/@sparticuz/chromium/bin/**"],
     "/api/mcp/route": ["./node_modules/@sparticuz/chromium/bin/**"],
