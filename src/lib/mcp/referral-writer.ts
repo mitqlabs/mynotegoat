@@ -41,6 +41,13 @@ export interface McpReferralWriter {
   ): Promise<SaveResult>;
   notesSnapshot(workspaceId: string): Promise<Lookup<KvSnapshot>>;
   notesReplace(workspaceId: string, value: unknown, expectedUpdatedAt: string | null): Promise<SaveResult>;
+  /** Case Status / R&B Sent: update ONE case's case_status (when given) + matrix + last_update, compare-and-swap on updated_at. */
+  updateCaseStatus?(
+    workspaceId: string,
+    patientId: string,
+    expectedUpdatedAt: string,
+    patch: { case_status?: string; matrix: Record<string, unknown>; last_update: string },
+  ): Promise<SaveResult>;
 }
 
 function failed(e: unknown): SaveResult {
@@ -69,6 +76,23 @@ export function supabaseReferralWriter(db: SupabaseClient): McpReferralWriter {
         const { data, error } = await db
           .from("patients")
           .update({ [patch.column]: patch.referrals, matrix: patch.matrix, last_update: patch.last_update })
+          .eq("workspace_id", workspaceId)
+          .eq("id", patientId)
+          .eq("updated_at", expectedUpdatedAt)
+          .select("id");
+        if (error) return { ok: false, error: error.message };
+        if (!Array.isArray(data) || data.length !== 1) return { ok: false, error: "changed since it was read", conflict: true };
+        return { ok: true };
+      } catch (e) {
+        return failed(e);
+      }
+    },
+    async updateCaseStatus(workspaceId, patientId, expectedUpdatedAt, patch) {
+      if (!expectedUpdatedAt) return { ok: false, error: "no updated_at to compare" };
+      try {
+        const { data, error } = await db
+          .from("patients")
+          .update({ ...(patch.case_status !== undefined ? { case_status: patch.case_status } : {}), matrix: patch.matrix, last_update: patch.last_update })
           .eq("workspace_id", workspaceId)
           .eq("id", patientId)
           .eq("updated_at", expectedUpdatedAt)
