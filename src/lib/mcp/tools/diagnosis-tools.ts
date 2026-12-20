@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import { normalizeBillingMacroLibrary, type BillingMacroLibraryConfig } from "@/lib/billing-macros";
+import { sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
 import { isImagingFileName } from "@/lib/goat-docs";
 import { diagnosisCodeKey, PATIENT_DIAGNOSES_STORAGE_KEY, type PatientDiagnosisEntry } from "@/lib/patient-diagnoses";
 import { roleLabel } from "@/lib/mcp/access";
@@ -381,7 +382,7 @@ export const listDiagnosisBundlesTool: ToolDef<typeof listBundlesInput> = {
     const dxById = new Map(library.diagnoses.map((d) => [d.id, d]));
 
     const bundles = library.bundles.map((b) => {
-      const codes = b.diagnosisIds
+      const codes = sortBundleDiagnosisIdsSThenM(b.diagnosisIds, library.diagnoses)
         .map((id) => dxById.get(id))
         .filter((d): d is NonNullable<typeof d> => Boolean(d))
         .map((d) => ({ code: d.code, description: d.description }));

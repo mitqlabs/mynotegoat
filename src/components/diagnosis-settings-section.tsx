@@ -4,6 +4,11 @@ import { useMemo, useState } from "react";
 import { Icd10Search } from "@/components/icd10-search";
 import type { useBillingMacros } from "@/hooks/use-billing-macros";
 import { GENERAL_DIAGNOSIS_FOLDER_ID } from "@/lib/billing-macros";
+import {
+  compareDiagnosisCodesSThenM,
+  sortBundleDiagnosisIdsSThenM,
+  sortDiagnosisEntriesSThenM,
+} from "@/lib/diagnosis-code-sort";
 import { dottedCode, sameCode, type Icd10Code } from "@/lib/icd10";
 import { appConfirm } from "@/components/app-dialog";
 
@@ -75,7 +80,6 @@ export function DiagnosisSettingsSection({ macros }: { macros: Macros }) {
   const [bundleDraft, setBundleDraft] = useState<string[]>([]);
   const [bundleDraftFilter, setBundleDraftFilter] = useState("");
   const [bundleFilterFolderId, setBundleFilterFolderId] = useState<Record<string, string>>({});
-  const [dragChip, setDragChip] = useState<{ bundleId: string; index: number } | null>(null);
 
   const diagnosisById = useMemo(
     () => new Map(billingMacros.diagnoses.map((entry) => [entry.id, entry] as const)),
@@ -89,7 +93,7 @@ export function DiagnosisSettingsSection({ macros }: { macros: Macros }) {
       const target = grouped.has(entry.folderId) ? entry.folderId : firstFolderId;
       grouped.get(target)?.push(entry);
     });
-    grouped.forEach((list) => list.sort((a, b) => a.code.localeCompare(b.code)));
+    grouped.forEach((list) => list.sort((a, b) => compareDiagnosisCodesSThenM(a.code, b.code)));
     return grouped;
   }, [billingMacros.diagnoses, folders, firstFolderId]);
 
@@ -522,10 +526,13 @@ export function DiagnosisSettingsSection({ macros }: { macros: Macros }) {
           {billingMacros.bundles.map((bundle, bundleIndex) => {
             const open = openBundles.has(bundle.id);
             const folderFilter = bundleFilterFolderId[bundle.id] ?? "";
-            const visible = folderFilter
-              ? billingMacros.diagnoses.filter((d) => d.folderId === folderFilter)
-              : billingMacros.diagnoses;
-            const bundleCodes = bundle.diagnosisIds.map((id) => diagnosisById.get(id)?.code).filter(Boolean) as string[];
+            const visible = sortDiagnosisEntriesSThenM(
+              folderFilter
+                ? billingMacros.diagnoses.filter((d) => d.folderId === folderFilter)
+                : billingMacros.diagnoses,
+            );
+            const bundleIds = sortBundleDiagnosisIdsSThenM(bundle.diagnosisIds, billingMacros.diagnoses);
+            const bundleCodes = bundleIds.map((id) => diagnosisById.get(id)?.code).filter(Boolean) as string[];
             return (
               <div className={bundleIndex > 0 ? "border-t border-[var(--line-soft)]" : ""} key={bundle.id}>
                 <div className={`flex items-center gap-2 px-3 py-2 ${open ? "bg-[var(--bg-soft)]" : ""}`}>
@@ -576,38 +583,19 @@ export function DiagnosisSettingsSection({ macros }: { macros: Macros }) {
                 {open && (
                   <div className="grid gap-3 border-t border-[var(--line-soft)] px-3 py-3 lg:grid-cols-2">
                     <div className="space-y-2">
-                      <p className={sectionLabel}>Codes in this bundle (drag to reorder)</p>
+                      <p className={sectionLabel}>Codes in this bundle (S codes, then M codes)</p>
                       <div className="flex flex-wrap gap-1.5">
                         {bundle.diagnosisIds.length === 0 && (
                           <p className="text-xs text-[var(--text-muted)]">No diagnosis codes selected.</p>
                         )}
-                        {bundle.diagnosisIds.map((diagnosisId, chipIndex) => {
+                        {bundleIds.map((diagnosisId) => {
                           const diagnosis = diagnosisById.get(diagnosisId);
                           if (!diagnosis) return null;
-                          const dragging = dragChip?.bundleId === bundle.id && dragChip?.index === chipIndex;
                           return (
                             <span
-                              className={`inline-flex cursor-grab items-center gap-1 rounded-full border border-[var(--line-soft)] bg-[var(--bg-soft)] py-0.5 pl-2 pr-1 text-xs font-semibold ${
-                                dragging ? "opacity-50" : ""
-                              }`}
-                              draggable
+                              className="inline-flex items-center gap-1 rounded-full border border-[var(--line-soft)] bg-[var(--bg-soft)] py-0.5 pl-2 pr-1 text-xs font-semibold"
                               key={`${bundle.id}-${diagnosisId}`}
-                              onDragEnd={() => setDragChip(null)}
-                              onDragOver={(e) => {
-                                if (!dragChip || dragChip.bundleId !== bundle.id || dragChip.index === chipIndex) return;
-                                e.preventDefault();
-                              }}
-                              onDragStart={() => setDragChip({ bundleId: bundle.id, index: chipIndex })}
-                              onDrop={(e) => {
-                                e.preventDefault();
-                                if (!dragChip || dragChip.bundleId !== bundle.id || dragChip.index === chipIndex) return;
-                                const next = [...bundle.diagnosisIds];
-                                const [moved] = next.splice(dragChip.index, 1);
-                                next.splice(chipIndex, 0, moved);
-                                updateBundle(bundle.id, { diagnosisIds: next });
-                                setDragChip(null);
-                              }}
-                              title={`${diagnosis.description} — drag to reorder`}
+                              title={diagnosis.description}
                             >
                               <span className="font-mono">{diagnosis.code}</span>
                               <button
@@ -700,7 +688,7 @@ export function DiagnosisSettingsSection({ macros }: { macros: Macros }) {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {bundleDraft.length === 0 && <p className="text-xs text-[var(--text-muted)]">No codes picked yet.</p>}
-                {bundleDraft.map((id) => {
+                {sortBundleDiagnosisIdsSThenM(bundleDraft, billingMacros.diagnoses).map((id) => {
                   const d = diagnosisById.get(id);
                   if (!d) return null;
                   return (
@@ -746,9 +734,8 @@ export function DiagnosisSettingsSection({ macros }: { macros: Macros }) {
                 {billingMacros.diagnoses.length === 0 && (
                   <p className="text-sm text-[var(--text-muted)]">Add diagnosis macros first.</p>
                 )}
-                {billingMacros.diagnoses
-                  .filter((d) => matches(d, bundleDraftFilter.trim()))
-                  .map((entry) => (
+                {sortDiagnosisEntriesSThenM(billingMacros.diagnoses.filter((d) => matches(d, bundleDraftFilter.trim()))).map(
+                  (entry) => (
                     <label className="flex items-start gap-2 text-xs" key={`bundle-draft-${entry.id}`}>
                       <input
                         checked={bundleDraft.includes(entry.id)}

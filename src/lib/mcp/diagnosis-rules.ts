@@ -26,6 +26,7 @@
 import type { BillingMacroLibraryConfig, DiagnosisBundle, DiagnosisMacro } from "@/lib/billing-macros";
 import { plainText } from "@/lib/goat";
 import { diagnosisCodeKey, type PatientDiagnosisEntry } from "@/lib/patient-diagnoses";
+import { sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
 
 export type MvaRole = "driver" | "passenger";
 
@@ -880,7 +881,8 @@ export function buildDiagnosisProposal(input: DiagnosisProposalInput): Diagnosis
     const bundle = matchSavedBundleForRegion(billingLibrary.bundles, reg.region, reg.laterality);
     if (bundle) {
       const bundleSource = `Bundle: ${bundle.name}`;
-      for (const dxId of bundle.diagnosisIds) {
+      // Each bundle's own codes go in S codes first, then M codes, then others.
+      for (const dxId of sortBundleDiagnosisIdsSThenM(bundle.diagnosisIds, billingLibrary.diagnoses)) {
         const dx = dxById.get(dxId);
         if (!dx) continue;
         registerSlot({
