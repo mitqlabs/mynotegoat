@@ -18,6 +18,7 @@ import type { McpWriter } from "@/lib/mcp/writer";
 import { NO_REFERRAL_WRITER, type McpReferralWriter } from "@/lib/mcp/referral-writer";
 import { NO_FILE_WRITER, type McpFileWriter } from "@/lib/mcp/file-writer";
 import { NO_ENCOUNTER_WRITER, type McpEncounterWriter } from "@/lib/mcp/encounter-writer";
+import { NO_APPOINTMENT_STATUS_WRITER, type McpAppointmentStatusWriter } from "@/lib/mcp/appointment-status-writer";
 
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
@@ -58,6 +59,8 @@ export interface McpCaller {
   files: McpFileWriter;
   /** Report-writing fast path: read/save unsigned encounter_notes rows (compare-and-swap on updated_at). */
   encounters: McpEncounterWriter;
+  /** Bulk check-in: ONE still-Scheduled appointment -> "Check In" (compare-and-swap on status). */
+  appointmentStatus: McpAppointmentStatusWriter;
   /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
   clientId: string;
 }
@@ -198,6 +201,7 @@ export async function resolveSession(
       referrals: backend.referralsFor?.(token) ?? NO_REFERRAL_WRITER,
       files: backend.filesFor?.(token) ?? NO_FILE_WRITER,
       encounters: backend.encountersFor?.(token) ?? NO_ENCOUNTER_WRITER,
+      appointmentStatus: backend.appointmentStatusFor?.(token) ?? NO_APPOINTMENT_STATUS_WRITER,
       clientId: tokenClientId(token),
     },
   };
