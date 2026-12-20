@@ -684,24 +684,30 @@ function AskCalculator({ billed }: { billed: number }) {
   const offerResult = calcOffer(billed, offer);
   const askResult = calcAsk(billed, mode, value);
   const input =
-    "h-11 w-full min-w-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-lg border border-[var(--line-soft)] bg-white py-1.5 text-lg tabular-nums";
-  // Label on top, value underneath, so each column stays readable even in a narrow card.
+    "h-8 w-full min-w-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none rounded-lg border border-[var(--line-soft)] bg-white py-1 text-sm tabular-nums";
+  // Label on the left, value on the right, so each metric is one compact row.
   const result = (label: string, shown: string) => (
-    <div className="min-w-0">
-      <div className="text-sm font-medium text-[var(--text-muted)] @min-[26rem]:text-base">{label}</div>
-      <div className="text-lg font-semibold tabular-nums text-[var(--text-main)] @min-[26rem]:text-xl">{shown}</div>
+    <div className="flex min-w-0 items-baseline justify-between gap-2 text-sm">
+      <div className="min-w-0 truncate font-medium text-[var(--text-muted)]">{label}</div>
+      <div className="shrink-0 font-semibold tabular-nums text-[var(--text-main)]">{shown}</div>
     </div>
   );
   const money = (v: number | undefined) => (v === undefined ? "-" : formatCalcMoney(v));
   const percent = (v: number | undefined) => formatPercentage(v === undefined ? null : v);
+  // Header rows: label (and % / $ toggle) sit beside the input when the
+  // calculator is wide; in a narrow calculator they stack above a full-width input.
+  const header = "flex min-w-0 flex-row items-center gap-2";
+  // Beside the timing stats in a medium-width box the calculator is narrow, so
+  // Offer stacks above Ask there; otherwise Offer and Ask sit side by side.
+  const stacked = "@max-[23rem]:grid-cols-1";
   return (
-    <div className="@container w-full rounded-xl border border-[var(--line-soft)] bg-white/60 px-3 py-3 @min-[26rem]:px-5 @min-[26rem]:py-4">
-      <div className="grid grid-cols-2">
-        <div className="grid min-w-0 content-start gap-y-3 pr-3 @min-[26rem]:pr-6">
-          <div className="grid min-w-0 gap-1.5">
-            <span className="text-lg font-semibold text-[var(--text-main)]">Offer</span>
-            <div className="relative min-w-0">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">$</span>
+    <div className="@container w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white/60 px-3 py-2">
+      <div className={"grid grid-cols-2 " + stacked}>
+        <div className="grid min-w-0 content-start gap-y-1 pr-2 @min-[24rem]:pr-3 @max-[23rem]:pr-0 @max-[23rem]:pb-1.5">
+          <div className={header}>
+            <span className="shrink-0 text-sm font-semibold text-[var(--text-main)] @min-[24rem]:w-11">Offer</span>
+            <div className="relative min-w-0 @min-[24rem]:flex-1">
+              <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-[var(--text-muted)]">$</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -711,7 +717,7 @@ function AskCalculator({ billed }: { billed: number }) {
                 onChange={(e) => setOffer(e.target.value)}
                 placeholder="0"
                 aria-label="Offer amount"
-                className={`${input} pl-8 pr-2`}
+                className={input + " pl-6 pr-2"}
               />
             </div>
           </div>
@@ -719,26 +725,26 @@ function AskCalculator({ billed }: { billed: number }) {
           {result("Discount", percent(offerResult?.discountPct))}
           {result("% Of Bill Paid", percent(offerResult?.paidPct))}
         </div>
-        <div className="grid min-w-0 content-start gap-y-3 border-l border-[var(--line-soft)] pl-3 @min-[26rem]:pl-6">
-          <div className="grid min-w-0 gap-1.5">
-            <div className="flex items-center gap-2">
-              <span className="text-lg font-semibold text-[var(--text-main)]">Ask</span>
-              <div className="flex h-8 shrink-0 overflow-hidden rounded-lg border border-[var(--line-soft)] text-base">
+        <div className="grid min-w-0 content-start gap-y-1 border-l border-[var(--line-soft)] pl-2 @min-[24rem]:pl-3 @max-[23rem]:border-l-0 @max-[23rem]:border-t @max-[23rem]:pl-0 @max-[23rem]:pt-1.5">
+          <div className={header}>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="shrink-0 text-sm font-semibold text-[var(--text-main)]">Ask</span>
+              <div className="flex h-7 shrink-0 overflow-hidden rounded-md border border-[var(--line-soft)] text-xs">
                 {(["pct", "amt"] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => { setMode(m); setValue(""); }}
                     aria-pressed={mode === m}
-                    className={`px-2.5 font-semibold ${mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]"}`}
+                    className={"px-2 font-semibold " + (mode === m ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)]")}
                   >
                     {m === "pct" ? "%" : "$"}
                   </button>
                 ))}
               </div>
             </div>
-            <div className="relative min-w-0">
-              {mode === "amt" && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">$</span>}
+            <div className="relative min-w-0 @min-[24rem]:flex-1">
+              {mode === "amt" && <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-[var(--text-muted)]">$</span>}
               <input
                 type="number"
                 inputMode="decimal"
@@ -748,9 +754,9 @@ function AskCalculator({ billed }: { billed: number }) {
                 onChange={(e) => setValue(e.target.value)}
                 placeholder={mode === "pct" ? "50" : "1000"}
                 aria-label={mode === "pct" ? "Ask percentage" : "Ask amount"}
-                className={`${input} ${mode === "amt" ? "pl-8 pr-2" : "pl-3 pr-8"}`}
+                className={input + " " + (mode === "amt" ? "pl-6 pr-2" : "pl-2 pr-6")}
               />
-              {mode === "pct" && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-lg text-[var(--text-muted)]">%</span>}
+              {mode === "pct" && <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-sm text-[var(--text-muted)]">%</span>}
             </div>
           </div>
           {mode === "pct" ? (
@@ -7744,7 +7750,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </div>
 
             <div
-              className="mt-4 grid gap-4 md:grid-cols-[1.8fr_1fr] xl:grid-cols-1"
+              className="mt-4 grid gap-4"
               style={hiddenStyle("billingFigures")}
             >
               <div
@@ -7755,8 +7761,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 }`}
                 data-paid={isPaidFilled(paidDate, paidAmount) ? "true" : undefined}
               >
-                <div className="grid grid-cols-1 items-start gap-3">
-                <dl className="min-w-0 space-y-1.5 text-sm sm:text-base">
+                <div className="@container">
+                {/* Timing stats on the left, compact Offer / Ask calculator in the
+                    blank space to their right when the box is wide enough; stacked
+                    on narrow boxes and phones. */}
+                <div className="grid grid-cols-1 items-stretch gap-3 @min-[27rem]:grid-cols-[max-content_minmax(0,1fr)] @min-[27rem]:gap-3 @min-[40rem]:gap-4">
+                <dl className="min-w-0 space-y-1.5 text-sm sm:text-base @min-[27rem]:self-center">
                   <div className="flex flex-wrap items-baseline gap-x-3">
                     <dt className="font-medium text-[var(--text-muted)]">Initial To Discharge:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{initialToDischarge}</dd>
@@ -7785,6 +7795,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                   </div>
                 </dl>
                 <AskCalculator billed={billedAmountValue} />
+                </div>
                 </div>
               </div>
 
