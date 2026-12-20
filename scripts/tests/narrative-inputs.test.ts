@@ -12,6 +12,9 @@ import {
   narrativeAnswerSkipsToReport,
   omitInactivePromptSentences,
   RECOMMEND_DECOMPRESSION_TOKEN,
+  futureCareRegionCount,
+  futureCareTreatmentTier,
+  resolveAutoFutureCareAmount,
   visibleNarrativePrompts,
 } from "../../src/lib/narrative-inputs";
 import { normalizeLibrary } from "../../src/lib/report-templates";
@@ -197,6 +200,86 @@ test("cancel reports a failed save instead of ignoring it", () => {
   assert.match(route, /workspace_members/);
   const migration = readFileSync("supabase/migrations/20261125220000_demo_outbound_guard_definer.sql", "utf8");
   assert.match(migration, /function public\.demo_outbound_blocked\(\)[\s\S]*security definer/);
+});
+
+// ---- Future Care Amount auto-link (GOA-148) ----
+const TREATMENTS = ["six to eight", "ten to twelve", "fifteen to twenty"];
+const auto = (region: string, treatments: string, amountChoices = SAVED, treatmentChoices = TREATMENTS) =>
+  resolveAutoFutureCareAmount({ region, treatments, amountChoices, treatmentChoices });
+
+test("auto Future Care: all 6 combinations of region count x treatment tier", () => {
+  assert.equal(auto("cervical", "six to eight"), FIXED[0]);
+  assert.equal(auto("lumbar", "ten to twelve"), FIXED[1]);
+  assert.equal(auto("Cervical", "fifteen to twenty"), FIXED[2]);
+  assert.equal(auto("cervical and lumbar", "six to eight"), FIXED[3]);
+  assert.equal(auto("lumbar and cervical", "ten to twelve"), FIXED[4]);
+  assert.equal(auto("cervical and lumbar", "fifteen to twenty"), FIXED[5]);
+});
+
+test("auto Future Care: numeric and dash treatment wording", () => {
+  assert.equal(auto("cervical", "6 to 8"), FIXED[0]);
+  assert.equal(auto("cervical", "6-8"), FIXED[0]);
+  assert.equal(auto("cervical", "6\u20138"), FIXED[0]);
+  assert.equal(auto("lumbar", "10-12"), FIXED[1]);
+  assert.equal(auto("lumbar", "9 to 12"), FIXED[1]);
+  assert.equal(auto("cervical & lumbar", "15\u201320"), FIXED[5]);
+  assert.equal(futureCareTreatmentTier("Tier B", ["Tier A", "Tier B", "Tier C"]), 1);
+  assert.equal(futureCareTreatmentTier("Tier B", ["Tier A", "Tier B"]), null);
+});
+
+test("auto Future Care: price-edited saved choices still match by position", () => {
+  const edited = [
+    "$2,200.00 to $2,700.00",
+    "$3,200.00 to $3,700.00",
+    "$4,500.00 to $5,750.00",
+    "$4,400.00 to $5,400.00 ($2,200.00 to $2,700.00 Per Region)",
+    "$6,400.00 to $7,400.00 ($3,200.00 to $3,700.00 per region)",
+    "$9,000.00 to $11,500.00 ($4,500.00 to $5,750.00 per region)",
+  ];
+  assert.equal(auto("lumbar", "six to eight", edited), edited[0]);
+  assert.equal(auto("cervical", "fifteen to twenty", edited), edited[2]);
+  assert.equal(auto("cervical and lumbar", "ten to twelve", edited), edited[4]);
+  assert.equal(auto("lumbar and cervical", "fifteen to twenty", edited), edited[5]);
+});
+
+test("auto Future Care: blank, 3-region, and custom inputs return null (no guessing)", () => {
+  assert.equal(auto("", "six to eight"), null);
+  assert.equal(auto("cervical", ""), null);
+  assert.equal(auto("cervical, thoracic and lumbar", "six to eight"), null);
+  assert.equal(auto("whole spine", "six to eight"), null);
+  assert.equal(auto("cervical and cervical", "six to eight"), null);
+  assert.equal(auto("cervical", "twenty five"), null);
+  assert.equal(auto("cervical", "a few"), null);
+  assert.equal(futureCareRegionCount("lumbar"), 1);
+  assert.equal(futureCareRegionCount("lumbar and cervical"), 2);
+  // Saved choices that don't fit the pattern.
+  assert.equal(auto("cervical and lumbar", "six to eight", SAVED.slice(0, 3)), null);
+  assert.equal(auto("cervical", "fifteen to twenty", SAVED.slice(0, 2)), null);
+});
+
+test("auto Future Care: Recommend Decompression = No leaves the amount blank", () => {
+  const lib = mergeNarrativeInputDefaults({
+    templates: [
+      {
+        id: "pi",
+        name: "Personal Injury Discharge",
+        body: "",
+        active: true,
+        prompts: [
+          { id: "t", label: "How many treatments?", token: "PROMPT_HOW_MANY_TREATMENTS", options: TREATMENTS, required: false },
+          { id: "r", label: "Which region?", token: "PROMPT_WHICH_REGION_OF_THE_SPINE", options: ["cervical", "lumbar", "cervical and lumbar"], required: false },
+          { id: "f", label: "Future Care Amount", token: "PROMPT_FUTURE_CARE_AMOUNT", options: SAVED, required: false },
+        ],
+      },
+    ],
+  } as unknown as NarrativeReportLibrary);
+  const prompts = lib.templates[0].prompts;
+  const no = applyNarrativeAnswers(prompts, {
+    PROMPT_RECOMMEND_DECOMPRESSION: "No",
+    PROMPT_HOW_MANY_TREATMENTS: "six to eight",
+    PROMPT_WHICH_REGION_OF_THE_SPINE: "cervical",
+  });
+  assert.equal(no.PROMPT_FUTURE_CARE_AMOUNT, "");
 });
 
 console.log(`narrative-inputs: ${passed} passed`);

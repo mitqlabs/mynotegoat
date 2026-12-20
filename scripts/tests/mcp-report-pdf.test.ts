@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { fillPatientNameBlanks, estimatePdfPageCount } from "../../src/lib/narrative-document";
 import {
   FUTURE_CARE_AMOUNT_TOKEN,
+  correctNarrativeAmountTypos,
   HOW_MANY_TREATMENTS_TOKEN,
   RECOMMEND_DECOMPRESSION_TOKEN,
   SPINE_REGION_TOKEN,
@@ -642,6 +643,148 @@ test("Server registration and instructions include report PDF tools and Outlook 
   assert.match(instr, /Recommend Decompression\?/);
   assert.match(instr, /Outlook DRAFT ONLY/);
   assert.match(instr, /_____/);
+});
+
+// ---- Future Care Amount auto-link (GOA-148) ----
+const SAVED_FC_AMOUNTS = [
+  "$2,000.00 to $2,5000.00",
+  "$3,000.00 to $3,5000.00",
+  "$4,250.00 to $5,5000.00",
+  "$4,000.00 to $5,0000.00 ($2,000.00 to $2,500.00 per region)",
+  "$6,000.00 to $7,0000.00 ($3,000.00 to $3,500.00 per region)",
+  "$8,500.00 to $11,0000.00 ($4,250.00 to $5,500.00 per region)",
+];
+const FIXED_FC_AMOUNTS = SAVED_FC_AMOUNTS.map(correctNarrativeAmountTypos);
+
+function fixtureWithAmounts(amounts: string[]) {
+  const fx = makeFixture();
+  fx.kvStore.set(REPORT_TEMPLATES_KEY, {
+    templates: [
+      {
+        ...piDischargeTemplate,
+        prompts: piDischargeTemplate.prompts.map((p) =>
+          p.token === FUTURE_CARE_AMOUNT_TOKEN
+            ? { ...p, options: amounts }
+            : p.token === HOW_MANY_TREATMENTS_TOKEN
+              ? { ...p, options: ["six to eight", "ten to twelve", "fifteen to twenty"] }
+              : p,
+        ),
+      },
+    ],
+  });
+  return fx;
+}
+
+async function appliedAnswers(fx: ReturnType<typeof makeFixture>, args: Record<string, unknown>) {
+  const res = await runTool(generateReportPdfTool, fx.caller, { patient: "Elena Rivera", ...args }, NOW);
+  assert.equal(res.ok, true);
+  if (!res.ok) return {};
+  const d = res.data as Record<string, unknown>;
+  if (d.status === "needs_inputs") return { __needs: d };
+  return ((d.report_pdf as Record<string, unknown>).prompt_answers_applied ?? {}) as Record<string, unknown>;
+}
+
+test("Future Care auto-link: all 6 combinations fill from Region + Treatments when no amount is given", async () => {
+  const combos: Array<[string, string, number]> = [
+    ["cervical", "six to eight", 0],
+    ["lumbar", "ten to twelve", 1],
+    ["cervical", "fifteen to twenty", 2],
+    ["cervical and lumbar", "six to eight", 3],
+    ["lumbar and cervical", "ten to twelve", 4],
+    ["cervical and lumbar", "fifteen to twenty", 5],
+  ];
+  for (const [region, treatments, idx] of combos) {
+    const fx = fixtureWithAmounts(SAVED_FC_AMOUNTS);
+    const applied = await appliedAnswers(fx, {
+      recommend_decompression: true,
+      spine_region: region,
+      how_many_treatments: treatments,
+    });
+    assert.equal(applied[FUTURE_CARE_AMOUNT_TOKEN], FIXED_FC_AMOUNTS[idx], region + " / " + treatments);
+    assert.equal(fx.uploadedPaths.length, 0);
+  }
+});
+
+test("Future Care auto-link: price-edited saved choices still match", async () => {
+  const edited = [
+    "$2,200.00 to $2,700.00",
+    "$3,200.00 to $3,700.00",
+    "$4,500.00 to $5,750.00",
+    "$4,400.00 to $5,400.00 ($2,200.00 to $2,700.00 per region)",
+    "$6,400.00 to $7,400.00 ($3,200.00 to $3,700.00 per region)",
+    "$9,000.00 to $11,500.00 ($4,500.00 to $5,750.00 per region)",
+  ];
+  const fx = fixtureWithAmounts(edited);
+  const a = await appliedAnswers(fx, { recommend_decompression: true, spine_region: "lumbar", how_many_treatments: "10-12" });
+  assert.equal(a[FUTURE_CARE_AMOUNT_TOKEN], edited[1]);
+  const b = await appliedAnswers(fx, {
+    recommend_decompression: true,
+    prompt_answers: { [SPINE_REGION_TOKEN]: "cervical and lumbar", [HOW_MANY_TREATMENTS_TOKEN]: "fifteen to twenty" },
+  });
+  assert.equal(b[FUTURE_CARE_AMOUNT_TOKEN], edited[5]);
+});
+
+test("Future Care auto-link: an explicit caller amount always wins", async () => {
+  const fx = fixtureWithAmounts(SAVED_FC_AMOUNTS);
+  const a = await appliedAnswers(fx, {
+    recommend_decompression: true,
+    spine_region: "cervical",
+    how_many_treatments: "six to eight",
+    future_care_amount: "$9,999.00",
+  });
+  assert.equal(a[FUTURE_CARE_AMOUNT_TOKEN], "$9,999.00");
+  const b = await appliedAnswers(fx, {
+    recommend_decompression: true,
+    spine_region: "cervical and lumbar",
+    how_many_treatments: "ten to twelve",
+    prompt_answers: { "Future Care Amount": FIXED_FC_AMOUNTS[0] },
+  });
+  assert.equal(b[FUTURE_CARE_AMOUNT_TOKEN], FIXED_FC_AMOUNTS[0]);
+});
+
+test("Future Care auto-link: custom / 3-region / blank inputs are not guessed", async () => {
+  const fx = fixtureWithAmounts(SAVED_FC_AMOUNTS);
+  for (const [region, treatments] of [
+    ["cervical, thoracic and lumbar", "six to eight"],
+    ["whole spine", "six to eight"],
+    ["cervical", "a few"],
+    ["", "six to eight"],
+  ]) {
+    const a = await appliedAnswers(fx, {
+      recommend_decompression: true,
+      spine_region: region,
+      how_many_treatments: treatments,
+    });
+    assert.ok(!a[FUTURE_CARE_AMOUNT_TOKEN], "no auto amount for " + JSON.stringify([region, treatments]));
+  }
+});
+
+test("Future Care auto-link: Recommend Decompression = No leaves the amount blank", async () => {
+  const fx = fixtureWithAmounts(SAVED_FC_AMOUNTS);
+  const a = await appliedAnswers(fx, {
+    recommend_decompression: false,
+    spine_region: "cervical",
+    how_many_treatments: "six to eight",
+  });
+  assert.ok(!a[FUTURE_CARE_AMOUNT_TOKEN]);
+  assert.doesNotMatch(lastRenderedHtml, /estimated future care of \\$/i);
+});
+
+test("goat_report_pdf_options annotates Future Care Amount as auto-filled", async () => {
+  const fx = fixtureWithAmounts(SAVED_FC_AMOUNTS);
+  const res = await runTool(reportPdfOptionsTool, fx.caller, { patient: "Elena Rivera" }, NOW);
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  const prompts = (res.data as Record<string, unknown>).prompts as Array<Record<string, unknown>>;
+  const future = prompts.find((p) => p.token === FUTURE_CARE_AMOUNT_TOKEN);
+  assert.ok(future);
+  const info = future.future_care_auto_amount as Record<string, unknown>;
+  assert.ok(info, "future_care_auto_amount metadata present");
+  assert.deepEqual(info.auto_filled_from, [SPINE_REGION_TOKEN, HOW_MANY_TREATMENTS_TOKEN]);
+  const mapping = info.auto_amount_mapping as Array<Record<string, unknown>>;
+  assert.equal(mapping.length, 6);
+  assert.deepEqual(mapping.map((m) => m.future_care_amount), FIXED_FC_AMOUNTS);
+  assert.match(mcpInstructions(false, true), /Future Care Amount is filled in automatically/);
 });
 
 async function main() {
