@@ -980,6 +980,7 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
           sourceAppointmentType: sourceEncounter.appointment_type,
           targetAppointmentType: target.appointment_type,
           npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+          macroLibrary,
         });
         const decompIndex = countPriorEncountersInPlanRange(
           knownForDecomp,
@@ -1077,6 +1078,7 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
             sourceAppointmentType: sourceEncounter.appointment_type,
             targetAppointmentType: enc.appointment_type,
             npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+            macroLibrary,
           });
           const dateUs = toUsDateString(enc.encounter_date) || enc.encounter_date;
           const coverage = resolvePlanCoverageForDate(allPlansForFill, dateUs);

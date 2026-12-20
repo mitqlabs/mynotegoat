@@ -2267,6 +2267,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
             sourceAppointmentType: source.appointmentType,
             targetAppointmentType: appointment.appointmentType,
             npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+            macroLibrary,
           });
           for (const section of ["subjective", "objective", "assessment"] as const) {
             if (!copied.soap[section]) continue;
@@ -2344,6 +2345,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                 sourceAppointmentType: source.appointmentType,
                 targetAppointmentType: target.appointmentType,
                 npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+                macroLibrary,
               });
               for (const section of ["subjective", "objective", "assessment"] as const) {
                 // Drop the old runs for this section first, or the Inserted

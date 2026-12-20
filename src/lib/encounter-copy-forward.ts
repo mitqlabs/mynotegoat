@@ -24,6 +24,7 @@ import {
   matchRomMeasure,
   romBlockInsertPoint,
   romRegionKey,
+  type RomChipLookup,
 } from "@/lib/objective-rom-html";
 import { macroDatePrefills, type MacroDateContext } from "@/lib/macro-date-sources";
 import { macroRegionPrefills } from "@/lib/macro-region-prefill";
@@ -432,6 +433,7 @@ function snapshotFromMeasure(m: { degrees: number; normal?: number; pain?: strin
 export function applyObjectiveRomUpdates(
   objectiveHtml: string,
   updates: readonly RomUpdateInput[],
+  chipLookup?: RomChipLookup | null,
 ): { html: string; comparison: RomComparisonRow[]; changedCount: number } {
   const comparison: RomComparisonRow[] = [];
   let html = objectiveHtml ?? "";
@@ -442,7 +444,7 @@ export function applyObjectiveRomUpdates(
   for (const rawUpd of updates) {
     const upd = normalizeRomUpdate(rawUpd);
     const before = html;
-    const edit = editRomMeasureInHtml(html, upd);
+    const edit = editRomMeasureInHtml(html, upd, chipLookup);
     const found = findRomMeasuresInHtml(html);
     const matched = matchRomMeasure(found.measures, upd).match;
 
