@@ -30,6 +30,15 @@
  * the referral fast-path tools.
  */
 import { z } from "zod";
+import {
+  findExamEvaluationCharge,
+  buildExamChargeEntry,
+  examChargeKindForVisit,
+  mriEvaluationSkipReason,
+  resolveExamEvaluationCharge,
+} from "@/lib/exam-evaluation-charge";
+import { buildRomChipLookup } from "@/lib/objective-rom-html";
+import { cleanInspectionLines, type InspectionCleanupChange } from "@/lib/report-inspection-cleanup";
 import { normalizeBillingMacroLibrary, type BillingMacroLibraryConfig } from "@/lib/billing-macros";
 import {
   applyObjectiveMusculatureUpdates,
@@ -64,6 +73,7 @@ import {
   type MacroPromptUpdateInput,
 } from "@/lib/mcp/macro-choices";
 import {
+  createEncounterChargeId,
   encounterSections,
   type EncounterChargeEntry,
   type EncounterMacroRunRecord,
@@ -736,6 +746,81 @@ export const reportSessionPlanTool: ToolDef = {
   },
 };
 
+// ---- Re-Exam / Discharge exam evaluation charge -----------------------------
+
+interface ExamChargePreview {
+  charge: EncounterChargeEntry | null;
+  preview: Record<string, unknown> | null;
+}
+
+function previewExamCharge(input: {
+  appointmentType: string;
+  include: boolean;
+  canBill: boolean;
+  cfg: OfficeReportConfig;
+  visitDateUs: string;
+  existingCharges: readonly EncounterChargeEntry[];
+  now: Date;
+}): ExamChargePreview {
+  const kind = examChargeKindForVisit(input.appointmentType);
+  if (!kind) return { charge: null, preview: null };
+  const label = kind === "discharge" ? "Discharge Evaluation" : "Re-Evaluation";
+  if (!input.include) {
+    return { charge: null, preview: { will_add: false, kind, status: `Not adding the ${label} charge (include_exam_charge: false).` } };
+  }
+  const resolved = resolveExamEvaluationCharge({
+    kind,
+    billingLibrary: input.cfg.billingLibrary,
+    priceSchedules: input.cfg.priceSchedules,
+    serviceDateUs: input.visitDateUs,
+    existingCharges: input.existingCharges,
+    now: input.now,
+  });
+  const base = {
+    kind,
+    name: resolved.name,
+    procedure_code: resolved.procedureCode,
+    unit_price: resolved.unitPrice,
+    units: resolved.units,
+    service_date: resolved.serviceDateUs,
+    price_list_label: resolved.priceListLabel,
+  };
+  if (resolved.alreadyPresent) {
+    const ex = resolved.existing;
+    return {
+      charge: null,
+      preview: { ...base, will_add: false, already_present: true, existing_charge: ex ?? null, status: `Exam evaluation charge already on this visit${ex ? ` (${ex.name}${ex.procedureCode ? " " + ex.procedureCode : ""})` : ""}; not adding another.` },
+    };
+  }
+  if (!resolved.found) {
+    return { charge: null, preview: { ...base, will_add: false, status: `No active ${label} treatment was found in this office's Billing Macros (Settings -> Billing).` } };
+  }
+  if (!input.canBill) {
+    return { charge: null, preview: { ...base, will_add: false, status: `Your NoteGoat role can't edit Billing, so the ${resolved.name} charge won't be added.` } };
+  }
+  return {
+    charge: buildExamChargeEntry(resolved, createEncounterChargeId()),
+    preview: { ...base, will_add: true, already_present: false, status: `Will add ${resolved.name} (${resolved.procedureCode}) $${resolved.unitPrice} x ${resolved.units}.` },
+  };
+}
+
+function applyReexamObjectiveCleanup(soap: Record<EncounterSection, string>, appointmentType: string): void {
+  const kind = classifyVisitKind(appointmentType ?? "");
+  if ((kind === "re_exam" || kind === "discharge") && soap.objective) {
+    soap.objective = cleanInspectionLines(soap.objective).html;
+  }
+}
+
+function examChargeAlreadyOn(charges: readonly EncounterChargeEntry[], charge: EncounterChargeEntry): boolean {
+  if (charges.some((c) => c.id === charge.id)) return true;
+  if (findExamEvaluationCharge(charges)) return true;
+  return charges.some(
+    (c) =>
+      (Boolean(charge.treatmentMacroId) && c.treatmentMacroId === charge.treatmentMacroId) ||
+      c.name.trim().toLowerCase() === charge.name.trim().toLowerCase(),
+  );
+}
+
 // ============================================================================
 // TOOL 2 & 3: goat_copy_forward_reexam + goat_confirm_copy_forward_reexam
 // ============================================================================
@@ -753,6 +838,8 @@ interface CopyForwardPayload {
   source_date: string;
   expected_target_hash: string;
   protect_plan: boolean;
+  /** Exam evaluation charge to add on confirm (null = none). */
+  exam_charge?: EncounterChargeEntry | null;
 }
 
 export const copyForwardReexamTool: ToolDef = {
@@ -769,6 +856,7 @@ export const copyForwardReexamTool: ToolDef = {
     encounter_id: z.string().trim().min(1).max(120).optional().describe("Target re-exam encounter id (if already created)."),
     visit_date: z.string().trim().min(1).max(40).optional().describe("Target re-exam date (MM/DD/YYYY or YYYY-MM-DD). Used to locate the encounter or create one from a scheduled re-exam appointment."),
     source_encounter_id: z.string().trim().min(1).max(120).optional().describe("Optional prior encounter id to copy from. Defaults to NoteGoat's exact Copy SOAP default (most recent prior encounter with SOAP text)."),
+    include_exam_charge: z.boolean().optional().describe("Re-Exam / Discharge targets: also add the office's exam evaluation charge (Established Patient Re-Evaluation / Patient Discharge Evaluation) unless one is already on the visit (default: true)."),
   }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const args = rawArgs as Record<string, unknown>;
@@ -871,6 +959,24 @@ export const copyForwardReexamTool: ToolDef = {
       nowIso: now.toISOString(),
     });
 
+    // Rule: Re-Exam / Discharge copy-forward cleans Abrasions | Swelling | Bruising inspection lines.
+    const targetKind = classifyVisitKind(appointmentType);
+    let inspectionCleanup: InspectionCleanupChange[] = [];
+    if ((targetKind === "re_exam" || targetKind === "discharge") && previewCopy.nextSoap.objective) {
+      const cleaned = cleanInspectionLines(previewCopy.nextSoap.objective);
+      previewCopy.nextSoap.objective = cleaned.html;
+      inspectionCleanup = cleaned.changes;
+    }
+    const examChargePreview = previewExamCharge({
+      appointmentType,
+      include: args.include_exam_charge !== false,
+      canBill: caller.access.access("billing") === "edit",
+      cfg,
+      visitDateUs: resolvedDateUs,
+      existingCharges: targetEnc?.charges ?? [],
+      now,
+    });
+
     const newEncounterId = targetEnc?.id ?? `enc-goat-${sha256(`${patient.id}:${resolvedDateUs}:${sourceEnc.id}`).slice(0, 12)}`;
     const expectedTargetHash = targetEnc ? sha256(JSON.stringify(targetEnc.soap)) : "new";
 
@@ -887,6 +993,7 @@ export const copyForwardReexamTool: ToolDef = {
       source_date: toUsDateString(sourceEnc.encounter_date) || sourceEnc.encounter_date,
       expected_target_hash: expectedTargetHash,
       protect_plan: protectPlan,
+      exam_charge: examChargePreview.charge,
     };
 
     const confirm_token = mintConfirmToken(
@@ -936,6 +1043,8 @@ export const copyForwardReexamTool: ToolDef = {
           cfg.macroLibrary,
           cfg.macroLibrarySource,
         ),
+        inspection_cleanup: inspectionCleanup,
+        exam_charge_preview: examChargePreview.preview,
         initial_orthopedic_tests: copyInitialOrthopedic,
         previous_orthopedic_tests: copyInitialExam
           ? filterOrthopedicToInitial(extractObjectiveOrthopedic(sourceEnc.soap.objective), copyInitialOrthopedic)
@@ -1024,6 +1133,8 @@ export const confirmCopyForwardReexamTool: ToolDef = {
           nowIso,
         });
 
+        applyReexamObjectiveCleanup(copied.nextSoap, p.appointment_type);
+        const examChargeToAdd = p.exam_charge ?? null;
         const row: EncounterInsertRow = {
           id: p.new_encounter_id,
           workspace_id: caller.workspaceId,
@@ -1036,7 +1147,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
           soap: copied.nextSoap,
           macro_runs: copied.nextMacroRuns,
           diagnoses: [...sourceEnc.diagnoses],
-          charges: [],
+          charges: examChargeToAdd ? [examChargeToAdd] : [],
           signed: false,
           signed_at: "",
           created_at_record: nowIso,
@@ -1056,6 +1167,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
               sections_preserved: copied.preservedSections,
               macros_copied: copied.copiedMacroCount,
               rules_applied: copied.rulesApplied,
+              exam_charge_added: examChargeToAdd,
               previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
               previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
               previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
@@ -1090,11 +1202,14 @@ export const confirmCopyForwardReexamTool: ToolDef = {
         nowIso,
       });
 
+      applyReexamObjectiveCleanup(copied.nextSoap, targetEnc.appointment_type);
+      const examChargeToAdd =
+        p.exam_charge && !examChargeAlreadyOn(targetEnc.charges, p.exam_charge) ? p.exam_charge : null;
       // Idempotency: if the target already has identical plain text for every copied section
       const alreadySame = copied.copiedSections.every(
         (s) => htmlToPlainText(targetEnc.soap[s]) === htmlToPlainText(copied.nextSoap[s]),
       );
-      if (alreadySame && sha256(JSON.stringify(targetEnc.soap)) !== p.expected_target_hash) {
+      if (alreadySame && !examChargeToAdd && sha256(JSON.stringify(targetEnc.soap)) !== p.expected_target_hash) {
         return {
           ok: true,
           repeat: true,
@@ -1128,6 +1243,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
         {
           soap: copied.nextSoap,
           macro_runs: copied.nextMacroRuns,
+          ...(examChargeToAdd ? { charges: [...targetEnc.charges, examChargeToAdd] } : {}),
           updated_at_record: nowIso,
         },
       );
@@ -1143,6 +1259,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
             sections_preserved: copied.preservedSections,
             macros_copied: copied.copiedMacroCount,
             rules_applied: copied.rulesApplied,
+            exam_charge_added: examChargeToAdd,
             previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
             previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
               previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
@@ -1342,8 +1459,16 @@ export const updateReexamFindingsTool: ToolDef = {
     }
 
     let nextHtml = targetEnc.soap.objective ?? "";
+    const romCfg = romUpdates.length ? await loadOfficeReportConfig(caller) : null;
     const romRes = romUpdates.length
-      ? applyObjectiveRomUpdates(nextHtml, romUpdates)
+      ? applyObjectiveRomUpdates(
+          nextHtml,
+          romUpdates,
+          buildRomChipLookup(
+            romCfg?.macroLibrary.templates,
+            targetEnc.macro_runs.find((r) => r.section === "objective")?.id ?? null,
+          ),
+        )
       : { html: nextHtml, comparison: [], changedCount: 0 };
     nextHtml = romRes.html;
 
@@ -1580,6 +1705,8 @@ interface ApplyMriReviewedPayload {
   charge: EncounterChargeEntry | null;
   expected_section_hash: string;
   expected_charge_count: number;
+  /** Why the MRI Evaluation charge was skipped (exam visit / exam charge present). */
+  charge_skipped_reason?: string | null;
 }
 
 export const applyMriReviewedTool: ToolDef = {
@@ -1607,10 +1734,7 @@ export const applyMriReviewedTool: ToolDef = {
     if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
 
     const addCharge = args.add_charge !== false;
-    if (addCharge) {
-      const billingErr = mriBillingGateError(caller);
-      if (billingErr) return billingErr;
-    }
+    const billingErrEarly = addCharge ? mriBillingGateError(caller) : null;
 
     const mriDateUs = normalizeDateToUs(str(args.mri_date), isoDateInZone(now, caller.timezone));
     if (!mriDateUs) {
@@ -1677,6 +1801,11 @@ export const applyMriReviewedTool: ToolDef = {
       sectionOverride,
     });
 
+    // Rule: never add the MRI Evaluation charge on an exam visit (Re-Exam,
+    // Discharge / Final Exam, Initial Exam) or when an E&M exam evaluation
+    // charge is already on the visit.
+    const mriChargeSkipReason = addCharge ? mriEvaluationSkipReason(targetEnc.appointment_type, targetEnc.charges) : null;
+    if (addCharge && !mriChargeSkipReason && billingErrEarly) return billingErrEarly;
     const chargeRes = addCharge
       ? resolveMriEvaluationCharge({
           billingLibrary: cfg.billingLibrary,
@@ -1688,7 +1817,7 @@ export const applyMriReviewedTool: ToolDef = {
         })
       : null;
 
-    if (addCharge && chargeRes && !chargeRes.found) {
+    if (addCharge && !mriChargeSkipReason && chargeRes && !chargeRes.found) {
       return {
         ok: false,
         reason: "other",
@@ -1698,7 +1827,7 @@ export const applyMriReviewedTool: ToolDef = {
     }
 
     const willApplyMacro = !macroRes.alreadyApplied;
-    const willAddCharge = Boolean(addCharge && chargeRes?.found && !chargeRes.alreadyPresent);
+    const willAddCharge = Boolean(addCharge && !mriChargeSkipReason && chargeRes?.found && !chargeRes.alreadyPresent);
 
     if (!willApplyMacro && !willAddCharge) {
       return {
@@ -1707,7 +1836,10 @@ export const applyMriReviewedTool: ToolDef = {
         data: {
           saved: false,
           already_complete: true,
-          message: `Both the MRIs Reviewed note for ${mriDateUs} and the MRI evaluation charge are already on the ${resolvedVisitDateUs} encounter. Nothing to change.`,
+          message: mriChargeSkipReason
+            ? `The MRIs Reviewed note for ${mriDateUs} is already on the ${resolvedVisitDateUs} encounter. ${mriChargeSkipReason}. Nothing to change.`
+            : `Both the MRIs Reviewed note for ${mriDateUs} and the MRI evaluation charge are already on the ${resolvedVisitDateUs} encounter. Nothing to change.`,
+          ...(mriChargeSkipReason ? { charge_skipped_reason: mriChargeSkipReason } : {}),
           encounter: {
             encounter_id: targetEnc.id,
             visit_date: resolvedVisitDateUs,
@@ -1754,6 +1886,7 @@ export const applyMriReviewedTool: ToolDef = {
       charge: newCharge,
       expected_section_hash: sha256(targetEnc.soap[macroRes.section] ?? ""),
       expected_charge_count: targetEnc.charges.length,
+      charge_skipped_reason: mriChargeSkipReason,
     };
 
     const confirm_token = mintConfirmToken(
@@ -1784,7 +1917,10 @@ export const applyMriReviewedTool: ToolDef = {
           regions: macroRes.regionsUsed,
           rendered_text: macroRes.plainText,
         },
-        charge_preview: chargeRes
+        ...(mriChargeSkipReason ? { charge_skipped_reason: mriChargeSkipReason } : {}),
+        charge_preview: mriChargeSkipReason
+          ? { will_add: false, skipped: true, skipped_reason: mriChargeSkipReason }
+          : chargeRes
           ? {
               will_add: willAddCharge,
               already_present: chargeRes.alreadyPresent,
@@ -1907,7 +2043,9 @@ export const confirmApplyMriReviewedTool: ToolDef = {
       }
 
       let addedChargeNow = false;
-      if (p.add_charge && p.charge && !chargeAlreadyThere) {
+      // Re-check the exam guard at save time (visit type / charges may have changed since preview).
+      const confirmSkipReason = p.add_charge ? mriEvaluationSkipReason(enc.appointment_type, enc.charges) : null;
+      if (p.add_charge && p.charge && !chargeAlreadyThere && !confirmSkipReason) {
         nextCharges.push(p.charge);
         addedChargeNow = true;
       }
@@ -1936,6 +2074,9 @@ export const confirmApplyMriReviewedTool: ToolDef = {
             macro_applied: appliedMacroNow,
             charge_added: addedChargeNow,
             charge: addedChargeNow ? p.charge : null,
+            ...(p.charge_skipped_reason || confirmSkipReason
+              ? { charge_skipped_reason: confirmSkipReason ?? p.charge_skipped_reason }
+              : {}),
             note: NOTHING_SENT,
           },
         };

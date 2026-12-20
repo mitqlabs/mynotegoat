@@ -21,6 +21,7 @@ import {
   type EncounterSection,
 } from "@/lib/encounter-notes";
 import { decideFillVisit, type FillVisitStatus } from "@/lib/fill-plan-rules";
+import { buildProgressAssessment, shouldUseProgressAssessment } from "@/lib/progress-assessment";
 import { appendInlineToLastBlock } from "@/lib/macro-inline";
 import { collapseMirroredHtml } from "@/lib/macro-run-list";
 import {
@@ -490,6 +491,13 @@ export interface CopySourceSoaOptions {
   targetAppointmentType?: string | null;
   /** Office setting macroLibrary.saltDefaults.npObjectiveTrim. */
   npObjectiveTrim?: NpObjectiveTrimConfig | null;
+  /**
+   * Office macro library. When given, a regular Office Visit whose copied
+   * Assessment is an exam-only / imaging Assessment (No Further Imaging, MRI
+   * Necessary, MRI Review, ...) gets the office's Progress Assessment macro
+   * ("Progress slow but steady.") instead.
+   */
+  macroLibrary?: MacroLibraryConfig | null;
 }
 
 export function copySourceSoaSections(
@@ -499,6 +507,8 @@ export function copySourceSoaSections(
 ): {
   soap: Pick<Record<EncounterSection, string>, "subjective" | "objective" | "assessment">;
   macroRuns: EncounterMacroRunRecord[];
+  /** True when the Assessment was switched to the Progress macro. */
+  assessmentProgress: boolean;
 } {
   const soap = { subjective: "", objective: "", assessment: "" };
   const macroRuns: EncounterMacroRunRecord[] = [];
@@ -541,7 +551,22 @@ export function copySourceSoaSections(
       });
     });
   }
-  return { soap, macroRuns };
+  let assessmentProgress = false;
+  if (
+    options &&
+    options.macroLibrary !== undefined &&
+    soap.assessment &&
+    shouldUseProgressAssessment(soap.assessment, options.targetAppointmentType)
+  ) {
+    const progress = buildProgressAssessment(options.macroLibrary);
+    soap.assessment = progress.html;
+    for (let i = macroRuns.length - 1; i >= 0; i--) {
+      if (macroRuns[i].section === "assessment") macroRuns.splice(i, 1);
+    }
+    macroRuns.push(progress.run);
+    assessmentProgress = true;
+  }
+  return { soap, macroRuns, assessmentProgress };
 }
 
 // ============================================================================
