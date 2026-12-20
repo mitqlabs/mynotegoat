@@ -34,7 +34,7 @@ export interface McpFileWriter {
 }
 
 /** The two shared lists this writer may replace. */
-export const FILE_WRITER_KEYS = ["casemate.files.v1", "casemate.goat-email-signatures.v1"] as const;
+export const FILE_WRITER_KEYS = ["casemate.files.v1", "casemate.goat-email-signatures.v1", "casemate.patient-diagnoses.v1"] as const;
 
 function failed(e: unknown): FileSaveResult {
   return { ok: false, error: e instanceof Error ? e.message : "save failed" };
