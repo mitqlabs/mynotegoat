@@ -15,7 +15,16 @@ import {
   type EncounterMacroRunRecord,
   type EncounterSection,
 } from "@/lib/encounter-notes";
-import { extractRom, type RomMeasure, type RomRegion } from "@/lib/goat-rom";
+import { extractRom, type RomRegion } from "@/lib/goat-rom";
+import {
+  editRomMeasureInHtml,
+  findRomMeasuresInHtml,
+  findTextInHtml,
+  indexHtmlText,
+  matchRomMeasure,
+  romBlockInsertPoint,
+  romRegionKey,
+} from "@/lib/objective-rom-html";
 import { macroDatePrefills, type MacroDateContext } from "@/lib/macro-date-sources";
 import { macroRegionPrefills } from "@/lib/macro-region-prefill";
 import {
@@ -323,106 +332,169 @@ function formatRomDisplay(v: { degrees?: number; normal?: number; quality?: stri
   return parts.join(" ").trim() || "(unspecified)";
 }
 
-function measureToSnapshot(m: RomMeasure): RomValueSnapshot {
+/**
+ * Extract structured ROM grouped by region from an encounter's Objective HTML.
+ *
+ * Labelled NoteGoat ROM lines ("Right Lat. Flexion: 10/45 Degrees") are read
+ * with their FULL movement label, so "Right Lat. Flexion" is never reported as
+ * plain "Flexion". Narrative sentences ("40 degrees in anterior flexion") fall
+ * back to the report ROM reader.
+ */
+export function extractObjectiveRom(objectiveHtml: string): RomRegion[] {
+  const { measures } = findRomMeasuresInHtml(objectiveHtml ?? "");
+  const out: RomRegion[] = [];
+  const covered = new Set<string>();
+  for (const m of measures) {
+    const region = m.region || "";
+    let bucket = out.find((r) => r.region === region);
+    if (!bucket) {
+      const key = romRegionKey(region);
+      const body = (["Cervical", "Thoracic", "Lumbar", "Shoulder", "Elbow", "Wrist", "Hip", "Knee", "Ankle"] as const).find(
+        (b) => b.toLowerCase() === key,
+      );
+      bucket = { region, body: (body ?? null) as RomRegion["body"], measures: [], quotes: [] };
+      out.push(bucket);
+    }
+    covered.add(romRegionKey(region));
+    bucket.measures.push({
+      movement: m.movement.toLowerCase(),
+      degrees: m.degrees,
+      ...(typeof m.normal === "number" ? { normal: m.normal } : {}),
+      ...(m.pain ? { pain: m.pain } : {}),
+    });
+  }
+  // Narrative ROM (no labelled lines) for regions the labelled reader did not find.
+  const plain = htmlToPlainText(objectiveHtml);
+  if (plain) {
+    const lines = plain
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    let currentRegion: string | null = null;
+    const units = lines.map((text) => {
+      const heading = text.length < 70 && !/[.!?]$/.test(text);
+      const regionMatch = REGION_WORDS.exec(text);
+      if (heading && regionMatch) {
+        currentRegion = toTitleRegion(regionMatch[1]);
+      }
+      return { text, contextRegion: currentRegion, heading };
+    });
+    for (const r of extractRom(units)) {
+      if (covered.has(romRegionKey(r.region))) continue;
+      out.push(r);
+    }
+  }
+  return out;
+}
+
+/** Parse a ROM update whose value may arrive as "20/50" text (degrees / normal). */
+function normalizeRomUpdate(u: RomUpdateInput): RomUpdateInput {
+  const raw = u as RomUpdateInput & { degrees?: unknown; normal?: unknown; value?: unknown };
+  const out: RomUpdateInput = { ...u };
+  const split = (v: unknown): { degrees?: number; normal?: number } => {
+    if (typeof v === "number") return { degrees: v };
+    if (typeof v !== "string") return {};
+    const m = /^\s*(\d{1,3}(?:\.\d+)?)\s*(?:°|degrees?)?\s*(?:\/\s*(\d{1,3})\s*(?:°|degrees?)?)?\s*(?:degrees?)?\s*$/i.exec(v);
+    if (!m) return {};
+    return { degrees: Number(m[1]), ...(m[2] !== undefined ? { normal: Number(m[2]) } : {}) };
+  };
+  const d = split(raw.degrees ?? raw.value);
+  if (d.degrees !== undefined) out.degrees = d.degrees;
+  else if (typeof raw.degrees === "string") delete (out as { degrees?: number }).degrees;
+  if (d.normal !== undefined && typeof out.normal !== "number") out.normal = d.normal;
+  if (typeof raw.normal === "string") {
+    const n = split(raw.normal);
+    if (n.degrees !== undefined) out.normal = n.degrees;
+  }
+  return out;
+}
+
+function snapshotFromMeasure(m: { degrees: number; normal?: number; pain?: string }): RomValueSnapshot {
   return {
-    ...(typeof m.degrees === "number" ? { degrees: m.degrees } : {}),
+    degrees: m.degrees,
     ...(typeof m.normal === "number" ? { normal: m.normal } : {}),
-    ...(m.quality ? { quality: m.quality } : {}),
     ...(m.pain ? { pain: m.pain } : {}),
     display: formatRomDisplay(m),
   };
 }
 
-/** Extract structured ROM grouped by region from an encounter's Objective HTML. */
-export function extractObjectiveRom(objectiveHtml: string): RomRegion[] {
-  const plain = htmlToPlainText(objectiveHtml);
-  if (!plain) return [];
-  const lines = plain
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  let currentRegion: string | null = null;
-  const units = lines.map((text) => {
-    const heading = text.length < 70 && !/[.!?]$/.test(text);
-    const regionMatch = REGION_WORDS.exec(text);
-    if (heading && regionMatch) {
-      currentRegion = toTitleRegion(regionMatch[1]);
-    }
-    return {
-      text,
-      contextRegion: currentRegion,
-      heading,
-    };
-  });
-  return extractRom(units);
-}
-
 /**
  * Apply structured ROM updates to an encounter's Objective HTML and return
  * the full side-by-side comparison (previous vs new) for every updated motion.
+ *
+ * Existing measurements are edited IN PLACE (only the number changes; the
+ * macro chip, "/normal", units and layout stay). The comparison's "previous"
+ * is read from the same measurement that is edited, and "changed" is true
+ * only when the HTML really changed. A measurement that is not written yet is
+ * added as a new line inside that region's Range of Motion block; only when
+ * the region has no ROM block at all is a short summary line appended.
  */
 export function applyObjectiveRomUpdates(
   objectiveHtml: string,
   updates: readonly RomUpdateInput[],
 ): { html: string; comparison: RomComparisonRow[]; changedCount: number } {
-  const existingRegions = extractObjectiveRom(objectiveHtml);
   const comparison: RomComparisonRow[] = [];
   let html = objectiveHtml ?? "";
   let changedCount = 0;
-
-  // Group newly added ROM lines by region when not matched in place.
+  const pendingAppends: RomComparisonRow[] = [];
   const toAppendByRegion = new Map<string, string[]>();
 
-  for (const upd of updates) {
-    const regionKey = normKey(upd.region);
-    const moveKey = normKey(upd.movement);
+  for (const rawUpd of updates) {
+    const upd = normalizeRomUpdate(rawUpd);
+    const before = html;
+    const edit = editRomMeasureInHtml(html, upd);
+    const found = findRomMeasuresInHtml(html);
+    const matched = matchRomMeasure(found.measures, upd).match;
 
-    const matchedRegion = existingRegions.find(
-      (r) => normKey(r.region) === regionKey || (r.body && normKey(r.body) === regionKey),
-    );
-    const matchedMeasure = matchedRegion?.measures.find((m) => {
-      const mk = normKey(m.movement);
-      return mk === moveKey || mk.includes(moveKey) || moveKey.includes(mk);
-    });
+    const previous = matched ? snapshotFromMeasure(matched) : null;
+    // Keep the note's normal when the caller only gives degrees.
+    const nextNormal = typeof upd.normal === "number" ? upd.normal : matched?.normal;
+    const nextDegrees = typeof upd.degrees === "number" ? upd.degrees : matched?.degrees;
+    const nextPain = upd.pain ?? matched?.pain;
 
-    const previous = matchedMeasure ? measureToSnapshot(matchedMeasure) : null;
+    if (edit.applied) {
+      html = edit.html;
+    } else if (!edit.ambiguous && (typeof upd.degrees === "number" || upd.quality)) {
+      const line = `${upd.movement.trim()}: ${formatRomClause(upd).slice(upd.movement.trim().length).trim()}`;
+      const point = romBlockInsertPoint(html, upd.region);
+      if (point) {
+        const text = escapeHtml(line.replace(/\s+degrees$/i, " degrees"));
+        const insert =
+          point.blockTag === "blockquote"
+            ? `</blockquote><blockquote>${text}</blockquote>`
+            : point.blockTag === "p"
+              ? `<br>${text}`
+              : `<br>${text}`;
+        html = html.slice(0, point.offset) + insert + html.slice(point.offset);
+      } else {
+        const regionLabel = upd.region.trim();
+        const list = toAppendByRegion.get(regionLabel) ?? [];
+        list.push(formatRomClause(upd));
+        toAppendByRegion.set(regionLabel, list);
+      }
+    }
+
     const next: RomValueSnapshot = {
-      ...(typeof upd.degrees === "number" ? { degrees: upd.degrees } : {}),
-      ...(typeof upd.normal === "number" ? { normal: upd.normal } : {}),
-      ...(upd.quality ? { quality: upd.quality } : {}),
-      ...(upd.pain ? { pain: upd.pain } : {}),
-      display: formatRomDisplay(upd),
+      ...(typeof nextDegrees === "number" ? { degrees: nextDegrees } : {}),
+      ...(typeof nextNormal === "number" ? { normal: nextNormal } : {}),
+      ...(upd.quality && typeof nextDegrees !== "number" ? { quality: upd.quality } : {}),
+      ...(nextPain ? { pain: nextPain } : {}),
+      display: "",
     };
-
-    const changed =
-      !previous ||
-      previous.degrees !== next.degrees ||
-      previous.normal !== next.normal ||
-      (previous.quality ?? "") !== (next.quality ?? "") ||
-      (previous.pain ?? "") !== (next.pain ?? "");
-
-    comparison.push({
+    next.display = formatRomDisplay(next);
+    const row: RomComparisonRow = {
       region: upd.region.trim(),
       movement: upd.movement.trim(),
       previous,
       next,
-      changed,
-    });
-
-    if (changed) changedCount += 1;
-
-    // Try targeted in-place update inside the existing HTML first.
-    const replaced = tryReplaceRomMeasureInHtml(html, upd);
-    if (replaced !== null) {
-      html = replaced;
-    } else {
-      const regionLabel = upd.region.trim();
-      const phrase = formatRomClause(upd);
-      const list = toAppendByRegion.get(regionLabel) ?? [];
-      list.push(phrase);
-      toAppendByRegion.set(regionLabel, list);
-    }
+      changed: html !== before,
+    };
+    if (!edit.applied && !matched && toAppendByRegion.has(upd.region.trim()) && html === before) pendingAppends.push(row);
+    comparison.push(row);
   }
+
+  for (const row of pendingAppends) row.changed = true;
+  for (const row of comparison) if (row.changed) changedCount += 1;
 
   for (const [regionLabel, phrases] of toAppendByRegion.entries()) {
     const sentence = `<p><strong>${escapeHtml(regionLabel)} Range of Motion:</strong> ${escapeHtml(phrases.join(", "))}.</p>`;
@@ -442,65 +514,6 @@ function formatRomClause(u: RomUpdateInput): string {
   if (u.pain) parts.push(u.pain);
   if (u.notes) parts.push(`(${u.notes.trim()})`);
   return parts.join(" ");
-}
-
-function tryReplaceRomMeasureInHtml(html: string, u: RomUpdateInput): string | null {
-  if (!html) return null;
-  const movePattern = escapeRegExp(u.movement.trim()).replace(/\s+/g, "\\s+");
-  const valStr =
-    typeof u.degrees === "number"
-      ? typeof u.normal === "number"
-        ? `${u.degrees}/${u.normal}`
-        : `${u.degrees}`
-      : u.quality?.trim() ?? "";
-  if (!valStr) return null;
-
-  // Locate the region slice if region is named in the HTML so Cervical flexion
-  // doesn't accidentally replace Lumbar flexion.
-  const regionWord = u.region.trim().split(/\s+/)[0] ?? "";
-  const regionRe = regionWord ? new RegExp(`\\b${escapeRegExp(regionWord)}\\b`, "i") : null;
-  let searchStart = 0;
-  let searchEnd = html.length;
-  if (regionRe) {
-    const m = regionRe.exec(html);
-    if (m) {
-      searchStart = m.index;
-      // Stop at next major region heading if present.
-      const rest = html.slice(searchStart + m[0].length);
-      const nextRegion = /<(?:strong|b|u|h[1-6])\b[^>]*>\s*(?:cervical|thoracic|lumbar|lumbosacral|left|right|bilateral)\b/i.exec(rest);
-      if (nextRegion) {
-        searchEnd = searchStart + m[0].length + nextRegion.index;
-      }
-    }
-  }
-
-  const slice = html.slice(searchStart, searchEnd);
-  const painSuffix = u.pain ? ` ${u.pain}` : "";
-
-  // Pattern A: "40 degrees in anterior flexion [with pain]"
-  const patA = new RegExp(
-    `(\\d{1,3})(\\s*(?:°|degrees?)\\s+(?:in|of)\\s+${movePattern})(?:\\s+(?:with pain|without pain|pain-limited))?`,
-    "i",
-  );
-  if (typeof u.degrees === "number" && patA.test(slice)) {
-    const updated = slice.replace(patA, `${u.degrees}$2${painSuffix}`);
-    return html.slice(0, searchStart) + updated + html.slice(searchEnd);
-  }
-
-  // Pattern B: "Flexion: 30/50" or "Flexion 30° [with pain]" or "Flexion: 30 degrees"
-  const patB = new RegExp(
-    `(${movePattern}\\s*[:\-]?\\s*)(?:<span[^>]*data-macro-run-id=[^>]*>)?(\\d{1,3}(?:\\s*\/\\s*\\d{1,3})?)(?:<\/span>)?(\\s*(?:°|degrees?))?(?:\\s+(?:with pain|without pain|pain-limited))?`,
-    "i",
-  );
-  if (patB.test(slice)) {
-    const updated = slice.replace(patB, (_m, lead: string, _oldVal: string, unit: string | undefined) => {
-      const unitOut = unit ?? (typeof u.normal === "number" ? "" : "°");
-      return `${lead}${valStr}${unitOut}${painSuffix}`;
-    });
-    return html.slice(0, searchStart) + updated + html.slice(searchEnd);
-  }
-
-  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1555,11 +1568,69 @@ function negativeText(sentence: string, resultText?: string): string {
   return core.replace(/\s+$/, "") + " " + (given || "negative") + (end || ".");
 }
 
-/** Replace one extracted test piece inside the Objective HTML (never a neighbouring test). */
-function replaceOrthoPiece(html: string, piece: string, replacement: string): string {
-  const re = new RegExp(escapeRegExp(piece.trim()), "i");
-  if (!re.test(html)) return html;
-  return html.replace(re, () => escapeHtml(replacement.trim()));
+/**
+ * Replace one extracted test piece inside the Objective HTML (never a
+ * neighbouring test). The piece is plain text, but NoteGoat's macros split it
+ * with inline tags and chips, e.g.
+ *   <i><strong>Cervical Distraction Test:</strong></i><strong>&nbsp;</strong><span class="macro-prompt" ...>Increase of cervical pain</span>.
+ * so the lookup goes through the plain-text index. Only the part that really
+ * differs is rewritten, so surrounding tags / chips stay in place.
+ */
+function replaceOrthoPiece(html: string, piece: string, replacement: string, scope?: string): string {
+  const oldText = piece.trim();
+  const newText = replacement.trim();
+  if (!oldText) return html;
+  // Fast path: contiguous in the raw HTML. Only when the piece is the whole
+  // test sentence; a short partial "from" (e.g. "positive") must be replaced
+  // INSIDE its own test sentence, never at the first occurrence in the note.
+  const partialPiece = Boolean(scope && scope.trim() && scope.trim().toLowerCase() !== oldText.toLowerCase());
+  const re = new RegExp(escapeRegExp(oldText), "i");
+  if (!partialPiece && re.test(html)) return html.replace(re, () => escapeHtml(newText));
+
+  // Locate the test sentence (scope) first so the same words elsewhere are never touched.
+  let within: { from: number; to: number } | undefined;
+  if (scope && scope.trim() && scope.trim().toLowerCase() !== oldText.toLowerCase()) {
+    const s = findTextInHtml(html, scope);
+    if (s) within = { from: s.plainFrom, to: s.plainTo };
+  }
+  let hit = findTextInHtml(html, oldText, within);
+  if (!hit && within) hit = findTextInHtml(html, oldText);
+  if (!hit && /[.!?]$/.test(oldText)) hit = findTextInHtml(html, oldText.slice(0, -1), within);
+  if (!hit) return html;
+
+  // Narrow to the differing middle (common prefix / suffix stay untouched).
+  const idx = indexHtmlText(html);
+  const foundText = idx.plain.slice(hit.plainFrom, hit.plainTo);
+  let a = 0;
+  const maxPre = Math.min(foundText.length, newText.length);
+  while (a < maxPre && foundText[a].toLowerCase() === newText[a].toLowerCase()) a += 1;
+  let b = 0;
+  while (
+    b < Math.min(foundText.length, newText.length) - a &&
+    foundText[foundText.length - 1 - b].toLowerCase() === newText[newText.length - 1 - b].toLowerCase()
+  )
+    b += 1;
+  const midOldFrom = hit.plainFrom + a;
+  const midOldTo = hit.plainTo - b;
+  const midNew = newText.slice(a, newText.length - b);
+  if (midOldFrom >= midOldTo && !midNew) return html;
+  let start: number;
+  let end: number;
+  if (midOldFrom < midOldTo) {
+    start = idx.start[midOldFrom];
+    end = idx.end[midOldTo - 1];
+  } else {
+    start = idx.end[midOldFrom - 1] ?? idx.start[midOldFrom] ?? hit.end;
+    end = start;
+  }
+  // Keep a macro chip wrapped around the replaced words: if the range starts
+  // right after a chip opens and ends right before it closes, fine; if the
+  // range swallowed the chip's closing tag, put it back.
+  let removed = html.slice(start, end);
+  const lead = /^\s*(?:<[^>]+>\s*)*/.exec(removed)?.[0] ?? "";
+  const trail = /(?:\s*<\/[^>]+>)*\s*$/.exec(removed)?.[0] ?? "";
+  if (lead.length + trail.length <= removed.length) removed = lead + trail;
+  return html.slice(0, start) + lead + escapeHtml(midNew) + trail + html.slice(end);
 }
 
 /**
@@ -1582,7 +1653,50 @@ function removeOrthoPiece(html: string, piece: string): string {
     const keepEnd = hadEnd ? trimmed.slice(-1) : "";
     return html.replace(re, keepEnd).replace(/<p>\s*<\/p>/gi, "").trim();
   }
-  return removeTextFromHtml(html, trimmed);
+  const direct = removeTextFromHtml(html, trimmed);
+  if (direct !== html) return direct;
+
+  // Tag-split piece (NoteGoat macro chips / bold labels): remove it through the plain-text index.
+  const hit = findTextInHtml(html, trimmed) ?? (/[.!?]$/.test(trimmed) ? findTextInHtml(html, trimmed.slice(0, -1)) : null);
+  if (!hit) return html;
+  const idx = indexHtmlText(html);
+  // Extend to the whole line / blockquote that holds only this test, so no empty block is left behind.
+  let lineFrom = hit.plainFrom;
+  while (lineFrom > 0 && idx.plain[lineFrom - 1] !== "\n") lineFrom -= 1;
+  let lineTo = hit.plainTo;
+  while (lineTo < idx.plain.length && idx.plain[lineTo] !== "\n") lineTo += 1;
+  const before = idx.plain.slice(lineFrom, hit.plainFrom).trim();
+  const after = idx.plain.slice(hit.plainTo, lineTo).trim();
+  if (!before && !after) {
+    let start = idx.start[lineFrom] ?? hit.start;
+    let end = lineTo > lineFrom ? idx.end[lineTo - 1] : hit.end;
+    // Include the enclosing <blockquote> ... </blockquote> when it holds only this line.
+    const openIdx = html.lastIndexOf("<blockquote", start);
+    const prevClose = html.lastIndexOf("</blockquote>", start);
+    if (openIdx > prevClose) {
+      const openEnd = html.indexOf(">", openIdx) + 1;
+      if (!html.slice(openEnd, start).trim()) {
+        const close = /^\s*<\/blockquote>/i.exec(html.slice(end));
+        if (close) {
+          start = openIdx;
+          end = end + close[0].length;
+        }
+      }
+    }
+    return html.slice(0, start) + html.slice(end);
+  }
+  // Otherwise drop just the piece plus one neighbouring separator.
+  let from = hit.plainFrom;
+  let to = hit.plainTo;
+  const tail = idx.plain.slice(to, lineTo);
+  const head = idx.plain.slice(lineFrom, from);
+  const sepAfter = /^\s*[,;]\s*/.exec(tail);
+  const sepBefore = /\s*[,;]\s*$/.exec(head);
+  if (sepAfter && !hadEnd) to += sepAfter[0].length;
+  else if (sepBefore) from -= sepBefore[0].length;
+  const start = idx.start[from];
+  const end = idx.end[to - 1];
+  return html.slice(0, start) + html.slice(end);
 }
 
 /**
@@ -1614,10 +1728,13 @@ export function applyObjectiveOrthopedicUpdates(
     const after = negativeText(matched.text, item.result_text);
     if (matched.result !== "negative") {
       const next = replaceOrthoPiece(html, matched.text, after);
-      if (next !== html) {
-        html = next;
-        changedCount += 1;
+      if (next === html) {
+        // Never report a change that was not actually applied to the HTML.
+        notFound.push(item.match);
+        continue;
       }
+      html = next;
+      changedCount += 1;
     }
     markedOff.push({ region: matched.region, test: matched.test, text: matched.text, changed_to: after, mode: "negative" });
   }
@@ -1631,10 +1748,12 @@ export function applyObjectiveOrthopedicUpdates(
     }
     touched.add(matched.id);
     const next = removeOrthoPiece(html, matched.text);
-    if (next !== html) {
-      html = next;
-      changedCount += 1;
+    if (next === html) {
+      notFound.push(item.match);
+      continue;
     }
+    html = next;
+    changedCount += 1;
     markedOff.push({ region: matched.region, test: matched.test, text: matched.text, mode: "removed", ...(item.reason ? { reason: item.reason.trim() } : {}) });
   }
 
@@ -1657,11 +1776,15 @@ export function applyObjectiveOrthopedicUpdates(
       : /[.!?]$/.test(matched.text) && !/[.!?]$/.test(toText)
         ? `${toText}${matched.text.slice(-1)}`
         : toText;
-    const next = replaceOrthoPiece(html, matched.text, afterSentence);
-    if (next !== html) {
-      html = next;
-      changedCount += 1;
+    const next = replaceOrthoPiece(html, partial ? fromPart : matched.text, partial ? toText : afterSentence, matched.text);
+    if (next === html) {
+      // Already written that way: nothing to change. Otherwise the edit could not be applied.
+      const already = (partial ? toText : afterSentence).trim().toLowerCase() === (partial ? fromPart : matched.text).trim().toLowerCase();
+      if (!already) notFound.push(needle);
+      continue;
     }
+    html = next;
+    changedCount += 1;
     modified.push({ region: matched.region, test: matched.test, before: fromText, after: partial ? toText : afterSentence });
   }
 

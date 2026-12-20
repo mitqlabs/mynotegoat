@@ -1,0 +1,792 @@
+[
+ {
+  "id": "macro-objective-1775356237116",
+  "section": "objective",
+  "buttonName": "Cervical",
+  "active": true,
+  "body": "<p>Cervical</p>",
+  "questions": [
+   {
+    "id": "cervical_dermatome",
+    "label": "Cervical Dermatome",
+    "options": [
+     "normal dermatomal findings",
+     "findings of hyperesthesia bilaterally",
+     "findings of hypoesthesia bilaterally",
+     "findings of hyperesthesia on the right",
+     "findings of hyperesthesia on the left",
+     "findings of hypoesthesia on the right",
+     "findings of hypoesthesia on the left"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_flexion_60_norm",
+    "label": "Cervical Flexion (60 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_extension_50_norm",
+    "label": "Cervical Extension (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_rt_lat_flexion_45_norm",
+    "label": "Cervical Rt Lat Flexion (45 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_lt_lat_flexion_45_norm",
+    "label": "Cervical Lt Lat Flexion (45 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_rt_rotation_80_norm",
+    "label": "Cervical Rt Rotation (80 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_lt_rotation_80_norm",
+    "label": "Cervical Lt Rotation (80 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "foraminal_compression",
+    "label": "Foraminal Compression",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_distraction",
+    "label": "Cervical Distraction",
+    "options": [
+     "Increase of cervical pain",
+     "Relief of cervical pain",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "spurlings",
+    "label": "Spurlings",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "soto_hall_test",
+    "label": "Soto Hall Test",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_depression",
+    "label": "Shoulder Depression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "max_foraminal_compression",
+    "label": "Max Foraminal Compression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_muscle_tenderness",
+    "label": "Cervical Muscle Tenderness",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_muscle_trigger_points",
+    "label": "Cervical Muscle Trigger Points",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_muscle_spasms",
+    "label": "Cervical Muscle Spasms",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775361347524",
+  "section": "objective",
+  "buttonName": "Thoracic",
+  "active": true,
+  "body": "<p>Thoracic</p>",
+  "questions": [
+   {
+    "id": "thoracic_muscle_tenderness",
+    "label": "Thoracic Muscle Tenderness",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "thoracic_muscle_trigger_points",
+    "label": "Thoracic Muscle Trigger Points",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "thoracic_muscle_spasms",
+    "label": "Thoracic Muscle Spasms",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775361663782",
+  "section": "objective",
+  "buttonName": "Lumbar",
+  "active": true,
+  "body": "<p>Lumbar</p>",
+  "questions": [
+   {
+    "id": "lumbar_dermatome",
+    "label": "Lumbar Dermatome",
+    "options": [
+     "normal dermatomal findings",
+     "findings of hyperesthesia bilaterally",
+     "findings of hypoesthesia bilaterally",
+     "findings of hyperesthesia on the right",
+     "findings of hyperesthesia on the left",
+     "findings of hypoesthesia on the right",
+     "findings of hypoesthesia on the left"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_flexion_90_norm",
+    "label": "Lumbar Flexion (90 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_extension_30_norm",
+    "label": "Lumbar Extension (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_rt_lat_flexion_30_norm",
+    "label": "Lumbar Rt Lat Flexion (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_lt_lat_flexion_30_norm",
+    "label": "Lumbar Lt Lat Flexion (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_rt_rotation_35_norm",
+    "label": "Lumbar Rt Rotation (35 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_lt_rotation_35_norm",
+    "label": "Lumbar Lt Rotation (35 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "slr",
+    "label": "SLR",
+    "options": [
+     "right 0-30\u00b0",
+     "left 0-30\u00b0",
+     "right 30-70\u00b0",
+     "left 30-70\u00b0",
+     "right 70\u00b0+",
+     "left 70\u00b0+"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "milgram_s_test",
+    "label": "Milgram's Test",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "milgrim_s_time",
+    "label": "Milgrim's Time",
+    "options": [
+     "0-5 seconds",
+     "6-10 seconds",
+     "11-15 seconds",
+     "15+ seconds"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "kemp_s_test",
+    "label": "Kemp's Test",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "patrick_s_test",
+    "label": "Patrick's Test",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "iliac_compression",
+    "label": "Iliac Compression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_muscle_tenderness",
+    "label": "Lumbar Muscle Tenderness",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_muscle_trigger_points",
+    "label": "Lumbar Muscle Trigger Points",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_muscle_spasms",
+    "label": "Lumbar Muscle Spasms",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775501100264",
+  "section": "objective",
+  "buttonName": "Shoulder",
+  "active": true,
+  "body": "<p>Shoulder</p>",
+  "questions": [
+   {
+    "id": "which_shoulder",
+    "label": "Which Shoulder?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_flexion_180_norm",
+    "label": "Shoulder Flexion (180 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_extension_60_norm",
+    "label": "Shoulder Extension (60 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_abduction_180_norm",
+    "label": "Shoulder Abduction (180 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_adduction_50_norm",
+    "label": "Shoulder Adduction (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "jobes_test",
+    "label": "Jobes Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apleys_scratch",
+    "label": "Apleys Scratch",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "dawbarns_test",
+    "label": "Dawbarns Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apprehension_test",
+    "label": "Apprehension Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_apprehension_test",
+    "label": "Posterior Apprehension Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_tenderness",
+    "label": "Shoulder Tenderness",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "shoulder_trigger_points",
+    "label": "Shoulder Trigger Points",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "shoulder_spasms",
+    "label": "Shoulder Spasms",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1777933097250",
+  "section": "objective",
+  "buttonName": "Elbow",
+  "active": true,
+  "body": "<p>Elbow</p>",
+  "questions": [
+   {
+    "id": "which_elbow",
+    "label": "Which Elbow?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "elbow_flexion_140_norm",
+    "label": "Elbow Flexion (140 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "elbow_extension_0_norm",
+    "label": "Elbow Extension (0 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cozens_test",
+    "label": "Cozens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "reverse_cozens_test",
+    "label": "Reverse Cozens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "valgus_stress_test_elbow",
+    "label": "Valgus Stress Test (Elbow)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "varus_stress_test_elbow",
+    "label": "Varus Stress Test (Elbow)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775502010942",
+  "section": "objective",
+  "buttonName": "Wrist/Hand",
+  "active": true,
+  "body": "<p>Wrist/Hand</p>",
+  "questions": [
+   {
+    "id": "which_wrist_hand",
+    "label": "Which Wrist/Hand?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_flexion_90_norm",
+    "label": "Wrist/Hand Flexion (90 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_extension_70_norm",
+    "label": "Wrist/Hand Extension (70 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_abduction_25_norm",
+    "label": "Wrist Hand Abduction (25 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_adduction_65_norm",
+    "label": "Wrist Hand Adduction (65 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "phalens_test",
+    "label": "Phalens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "reverse_phalens_test",
+    "label": "Reverse Phalens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775502024129",
+  "section": "objective",
+  "buttonName": "Knee",
+  "active": true,
+  "body": "<p>Knee</p>",
+  "questions": [
+   {
+    "id": "which_knee",
+    "label": "Which Knee?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "knee_flexion_135_norm",
+    "label": "Knee Flexion (135 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "knee_extension_0_norm",
+    "label": "Knee Extension (0 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "anterior_drawer_test",
+    "label": "Anterior Drawer Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_drawer_test",
+    "label": "Posterior Drawer Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "valgus_stress_test_knee",
+    "label": "Valgus Stress Test (Knee)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "varus_stress_test_knee",
+    "label": "Varus Stress Test (Knee)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apleys_compression_test",
+    "label": "Apleys Compression Test",
+    "options": [
+     "Pain w/ internal & external rotation",
+     "Pain w/internal rotation",
+     "Pain w/external rotation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apley_s_distraction_test",
+    "label": "Apley's Distraction Test",
+    "options": [
+     "Pain w/ internal & external rotation",
+     "Pain w/internal rotation",
+     "Pain w/external rotation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775502027511",
+  "section": "objective",
+  "buttonName": "Ankle/Foot",
+  "active": true,
+  "body": "<p>Ankle/Foot</p>",
+  "questions": [
+   {
+    "id": "which_ankle_foot",
+    "label": "Which Ankle/Foot?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "ankle_plantar_flexion_50_norm",
+    "label": "Ankle Plantar Flexion (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "ankle_dorsiflexion_20_norm",
+    "label": "Ankle Dorsiflexion (20 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "anterior_drawer_test_ankle",
+    "label": "Anterior Drawer Test (Ankle)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_drawer_test_ankle",
+    "label": "Posterior Drawer Test (Ankle)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "medial_stability_test",
+    "label": "Medial Stability Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lateral_stability_test",
+    "label": "Lateral Stability Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ }
+]

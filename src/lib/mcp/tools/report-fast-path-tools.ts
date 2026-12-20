@@ -58,6 +58,7 @@ import {
   type MusculatureUpdatesInput,
   type RomUpdateInput,
 } from "@/lib/encounter-copy-forward";
+import { buildMacroChoicesForObjective } from "@/lib/mcp/macro-choices";
 import {
   encounterSections,
   type EncounterChargeEntry,
@@ -172,6 +173,8 @@ interface OfficeReportConfig {
   priceSchedules: PriceScheduleConfig;
   treatmentPlansByPatient: Record<string, TreatmentPlan[]>;
   treatmentPlanSettings: TreatmentPlanSettings;
+  /** "office" when the office saved its own macro library, else NoteGoat's built-in macros. */
+  macroLibrarySource: "office" | "built_in";
 }
 
 async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportConfig | null> {
@@ -184,7 +187,10 @@ async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportCo
   ]);
   if (!kv) return null;
 
-  const macroLibrary = normalizeMacroLibrary(kv.get(MACRO_LIBRARY_KEY));
+  const rawMacroLibrary = kv.get(MACRO_LIBRARY_KEY) as { templates?: unknown } | undefined;
+  const macroLibrarySource: "office" | "built_in" =
+    rawMacroLibrary && Array.isArray(rawMacroLibrary.templates) && rawMacroLibrary.templates.length ? "office" : "built_in";
+  const macroLibrary = normalizeMacroLibrary(rawMacroLibrary);
   const billingLibrary = normalizeBillingMacroLibrary(kv.get(BILLING_MACROS_KEY));
   const priceSchedules = normalizePriceSchedules(kv.get(PRICE_SCHEDULES_KEY));
   const treatmentPlanSettings = normalizeTreatmentPlanSettings(kv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS));
@@ -197,7 +203,7 @@ async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportCo
     }
   }
 
-  return { macroLibrary, billingLibrary, priceSchedules, treatmentPlansByPatient, treatmentPlanSettings };
+  return { macroLibrary, macroLibrarySource, billingLibrary, priceSchedules, treatmentPlansByPatient, treatmentPlanSettings };
 }
 
 function hasAnySoapText(enc: Pick<EncounterFullRow, "soap">): boolean {
@@ -504,6 +510,11 @@ export const reportSessionPlanTool: ToolDef = {
         previous_rom: extractObjectiveRom(baselineObj),
         previous_musculature: extractObjectiveMusculature(baselineObj),
         previous_orthopedic_tests: baselineOrthopedic(baselineObj),
+        macro_choices: buildMacroChoicesForObjective(
+          [baselineObj, e.soap.objective ?? ""].join("\n"),
+          cfg.macroLibrary,
+          cfg.macroLibrarySource,
+        ),
         current_rom: extractObjectiveRom(e.soap.objective),
         current_musculature: extractObjectiveMusculature(e.soap.objective),
         current_orthopedic_tests: baselineOrthopedic(e.soap.objective),
@@ -535,6 +546,7 @@ export const reportSessionPlanTool: ToolDef = {
         previous_rom: extractObjectiveRom(baselineObj),
         previous_musculature: extractObjectiveMusculature(baselineObj),
         previous_orthopedic_tests: baselineOrthopedic(baselineObj),
+        macro_choices: buildMacroChoicesForObjective(baselineObj, cfg.macroLibrary, cfg.macroLibrarySource),
       });
     }
     reExams.sort((a, b) => (dateKey(String(a.date)) ?? 0) - (dateKey(String(b.date)) ?? 0));
@@ -904,6 +916,11 @@ export const copyForwardReexamTool: ToolDef = {
         },
         previous_rom: previousRom,
         previous_musculature: previousMusculature,
+        macro_choices: buildMacroChoicesForObjective(
+          [sourceEnc.soap.objective ?? "", previewCopy.nextSoap?.objective ?? "", targetEnc?.soap.objective ?? ""].join("\n"),
+          cfg.macroLibrary,
+          cfg.macroLibrarySource,
+        ),
         initial_orthopedic_tests: copyInitialOrthopedic,
         previous_orthopedic_tests: copyInitialExam
           ? filterOrthopedicToInitial(extractObjectiveOrthopedic(sourceEnc.soap.objective), copyInitialOrthopedic)
@@ -1138,7 +1155,10 @@ export const confirmCopyForwardReexamTool: ToolDef = {
 const romUpdateSchema = z.object({
   region: z.string().trim().min(1).max(60),
   movement: z.string().trim().min(1).max(80),
-  degrees: z.number().min(0).max(360).optional(),
+  degrees: z
+    .union([z.number().min(0).max(360), z.string().trim().min(1).max(20)])
+    .optional()
+    .describe('New degrees, e.g. 30. "30/60" is also accepted; the "/60" normal stays as written unless normal is given.'),
   normal: z.number().min(0).max(360).optional(),
   quality: z.string().trim().min(1).max(80).optional(),
   pain: z.enum(["with pain", "without pain", "pain-limited"]).optional(),
