@@ -712,9 +712,12 @@ test("goat_generate_report_pdf: X-Ray marked Completed Prior Care with no X-Ray 
 
 test("goat_generate_report_pdf: no X-Ray and no Completed Prior Care still prints no X-Ray status", async () => {
   const text = plainText(await renderRadiological({}));
-  // Unchanged behavior: nothing on file and nothing marked -> no X-Ray status line.
+  // Nothing on file and nothing marked -> no X-Ray status line. Like the on-site
+  // preview (same cleanup), the empty Radiological Exam heading is dropped and
+  // MRI follows directly.
   assert.doesNotMatch(text, /Completed Prior Care/);
-  assert.match(text, /Radiological Exam Magnetic Resonance Imaging/);
+  assert.doesNotMatch(text, /Radiological Exam/);
+  assert.match(text, /Magnetic Resonance Imaging/);
   assert.match(text, /Magnetic Resonance Imaging/);
 });
 
@@ -1043,6 +1046,50 @@ test("goat_report_pdf_options annotates Future Care Amount as auto-filled", asyn
   assert.equal(mapping.length, 6);
   assert.deepEqual(mapping.map((m) => m.future_care_amount), FIXED_FC_AMOUNTS);
   assert.match(mcpInstructions(false, true), /Future Care Amount is filled in automatically/);
+});
+
+// ---- Future Care -> Future Non-Surgical Spinal Decompression gap (server cleanup parity) ----
+// Exact HTML pattern from the saved Glendale Personal Injury Discharge template:
+// the empty {{#if DECOMPRESSION_SUMMARY}} block sits between two "\n\n" blank
+// lines, so dropping it leaves 4 newlines (3-4 blank lines) unless the
+// narrative cleanup runs. The on-site preview runs that cleanup in the
+// browser; G.O.A.T.+ PDFs must run it on the server too.
+const futureCareGapTemplate = {
+  ...piDischargeTemplate,
+  body:
+    '<div><b><u><span style="font-size: 14px;">Future Care\n</span></u></b>Patient is anticipated to require care at a frequency of twenty to thirty-six treatments within the next twelve months. With these figures it is safe to assume that {{MR_MRS_MS_LAST_NAME}} will require at the minimum of $5,000.00 to $8,600.00 for future care.\n\n' +
+    '<b><u>{{#if DECOMPRESSION_SUMMARY}}Spinal Decompression</u></b></div><div>{{DECOMPRESSION_SUMMARY}}</div><div>{{/if}}\n\n' +
+    '<b><u>Future Non-Surgical Spinal Decompression</u></b></div><div>{{MR_MRS_MS_LAST_NAME}} would benefit from future non-surgical spinal decompression treatments. This amount is inclusive of two examinations.\n\n</div>' +
+    '<div><span style="font-size: 14px;"><b style="text-decoration-line: underline;">Research Articles\n</b></span></div>',
+};
+
+test("goat_generate_report_pdf: Future Care -> Future Non-Surgical Spinal Decompression keeps the on-site single blank line", async () => {
+  const { caller } = makeFixture({
+    kvExtra: { [REPORT_TEMPLATES_KEY]: { templates: [futureCareGapTemplate] } },
+  });
+  const res = await runTool(
+    generateReportPdfTool,
+    caller,
+    {
+      patient: "Elena Rivera",
+      recommend_decompression: true,
+      how_many_treatments: "ten to twelve",
+      spine_region: "cervical",
+    },
+    NOW,
+  );
+  assert.equal(res.ok, true);
+  const html = lastRenderedHtml;
+  const start = html.indexOf("for future care.");
+  const end = html.indexOf("Future Non-Surgical Spinal Decompression", start);
+  assert.ok(start >= 0 && end > start, "both Future Care and Future Non-Surgical Spinal Decompression present");
+  const between = html.slice(start + "for future care.".length, end);
+  // Same output the browser cleanup gives the on-site preview.
+  assert.equal(between, "\n</div><div>\n<b><u>", "exactly one blank line between the sections: " + JSON.stringify(between));
+  assert.doesNotMatch(between, /\n\n/, "no doubled blank lines");
+  assert.doesNotMatch(between, /<b><u><\/u><\/b>|<div><\/div>/, "no leftover empty tags from the dropped conditional");
+  // The intentional single blank line before Research Articles is kept.
+  assert.match(html, /inclusive of two examinations\.\n\n<\/div><div><span[^>]*><b[^>]*>Research Articles/);
 });
 
 // ── Side-by-side report letterhead: logo left, office details right ──

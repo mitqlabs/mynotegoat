@@ -86,6 +86,7 @@ import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
 import { loadKv, loadPatients } from "@/lib/mcp/data";
 import { renderReferralPdf, type PdfRenderer } from "@/lib/mcp/pdf-render";
+import { installServerDomParser } from "@/lib/mcp/server-dom-parser";
 import type { EncounterNoteTextRow, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, normalizeCaseNotes } from "@/lib/mcp/records";
 import { OFFICE_SETTINGS_KEY, type McpCaller } from "@/lib/mcp/session";
@@ -108,6 +109,10 @@ import {
   type ToolDef,
   type ToolResult,
 } from "@/lib/mcp/tools/shared";
+
+// G.O.A.T.+ PDFs run on the server, where the narrative cleanup needs a DOMParser
+// to match the on-site preview spacing (see server-dom-parser.ts).
+installServerDomParser();
 
 export const REPORT_TEMPLATES_KEY = "casemate.report-templates.v1";
 
