@@ -123,6 +123,59 @@ export function buildBillingStatementHtmlForNarrative(config: BillingStatementFo
   </div>`;
 }
 
+/**
+ * Narrative report letterhead (office logo + office contact block), shared by
+ * the on-site Report Generator (Narrative Preview + Print / Save PDF) and the
+ * G.O.A.T.+ goat_generate_report_pdf, so all three show the same layout:
+ * logo on the left, office name / address / phone / fax / email on the right.
+ *
+ * The whole letterhead (logo included) lives at the top of the editable report
+ * body, so the preview shows exactly what prints. Styles are inline because the
+ * preview (app CSS) and the print document (its own stylesheet, which zeroes
+ * div margins/padding/borders) style elements differently. A table is used
+ * because it lays out identically on screen and in headless Chromium print and
+ * is not rewritten by the label/value hanging-indent pass.
+ *
+ * Fallbacks: no logo -> office details alone, left-aligned as before; no office
+ * details -> logo alone on the left; neither -> nothing.
+ */
+export function narrativeReportShowsLogo(documentHeader: Pick<DocumentTemplateHeader, "active" | "showOfficeLogo">): boolean {
+  return documentHeader.active ? documentHeader.showOfficeLogo : true;
+}
+
+export function buildNarrativeLetterheadHtml(input: {
+  headerHtml: string;
+  logoDataUrl: string;
+  includeLogo: boolean;
+  headerFontFamily?: string;
+}): string {
+  const info = input.headerHtml.trim();
+  const logoSrc = input.includeLogo ? (input.logoDataUrl || "").trim() : "";
+  const logo = logoSrc
+    ? `<img alt="Office Logo" src="${escapeHtml(logoSrc)}" class="narrative-letterhead-logo" style="display:block;height:auto;max-height:100px;width:auto;max-width:300px !important;object-fit:contain;" />`
+    : "";
+  if (!logo && !info) return "";
+  if (logo && !info) {
+    return `<div class="narrative-letterhead narrative-letterhead-logo-only" style="text-align:left;">${logo}</div>`;
+  }
+  if (!logo) {
+    return `<div class="narrative-letterhead narrative-letterhead-info-only" style="text-align:left;">${info}</div>`;
+  }
+  const font = escapeHtml((input.headerFontFamily || "").trim() || "Georgia, 'Times New Roman', serif");
+  return (
+    `<table class="narrative-letterhead narrative-letterhead-split" role="presentation" style="width:100%;border-collapse:collapse;border:0;margin:0 0 6px 0;">` +
+    `<tbody><tr>` +
+    `<td class="narrative-letterhead-logo-cell" style="vertical-align:middle;text-align:left;padding:0 16px 0 0;border:0;white-space:nowrap;">${logo}</td>` +
+    `<td class="narrative-letterhead-info" style="vertical-align:middle;text-align:right;padding:0;border:0;font-family:${font};font-size:13px;line-height:1.5;">${info}</td>` +
+    `</tr></tbody></table>`
+  );
+}
+
+/** Letterhead + report body, joined the way the Narrative Preview always joined header and body. */
+export function joinNarrativeLetterheadAndBody(letterheadHtml: string, bodyHtml: string): string {
+  return [letterheadHtml.trim() ? letterheadHtml : "", bodyHtml].filter(Boolean).join("<br/>");
+}
+
 export interface NarrativePrintableDocumentInput {
   template: NarrativeReportTemplate;
   documentHeader: DocumentTemplateHeader;
@@ -219,12 +272,17 @@ export function buildNarrativePrintableDocument(
   );
 
   // Same as the case page's narrative preview/print: the document header
-  // (office letterhead) is placed at the top of the editable body, joined
-  // with <br/>, and printed as body content (not in the .header slot), so
-  // G.O.A.T.+ PDFs match the on-site Report Generator 1:1.
-  const printableBodyHtml = [headerHtml.trim() ? headerHtml : "", bodyHtml]
-    .filter(Boolean)
-    .join("<br/>");
+  // (office letterhead) plus the office logo are placed side by side at the
+  // top of the editable body, joined with <br/>, and printed as body content
+  // (not in the .header slot), so G.O.A.T.+ PDFs match the on-site Report
+  // Generator 1:1.
+  const letterheadHtml = buildNarrativeLetterheadHtml({
+    headerHtml,
+    logoDataUrl,
+    includeLogo: narrativeReportShowsLogo(documentHeader),
+    headerFontFamily: documentHeader.fontFamily,
+  });
+  const printableBodyHtml = joinNarrativeLetterheadAndBody(letterheadHtml, bodyHtml);
 
   const html = buildPrintableDocumentHtml({
     title,
@@ -232,7 +290,8 @@ export function buildNarrativePrintableDocument(
     bodyHtml: printableBodyHtml,
     headerFontFamily: documentHeader.fontFamily,
     fontFamily: template.fontFamily,
-    includeLogo: documentHeader.active ? documentHeader.showOfficeLogo : true,
+    // The logo is already inside the letterhead at the top of the body.
+    includeLogo: false,
     logoDataUrl,
     encounterPagesHtml,
     billingPagesHtml,
