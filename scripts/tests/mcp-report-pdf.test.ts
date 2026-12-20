@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { fillPatientNameBlanks, estimatePdfPageCount } from "../../src/lib/narrative-document";
+import { prepareSoapPrintHtml } from "../../src/lib/print-soap";
 import {
   FUTURE_CARE_AMOUNT_TOKEN,
   HOW_MANY_TREATMENTS_TOKEN,
@@ -624,6 +625,257 @@ test("Write-switch, Demo-only, role gates, wrong-user token, and NoteGoat saved 
   assert.equal(rbDraft.template_used, "R&B Sent");
   assert.equal(rbDraft.subject, "R&B for Elena Rivera");
   assert.equal(rbDraft.body, "Attached is the R&B for Elena Rivera.");
+});
+
+// ---- X-Ray "Completed Prior Care" keeps the Radiological Exam section ------
+const radiologicalTemplate = {
+  ...piDischargeTemplate,
+  body:
+    piDischargeTemplate.body +
+    "<blockquote><strong><u>Radiological Exam<br></u></strong>{{XRAY_SUMMARY}}</blockquote>" +
+    "<blockquote><br><strong><u>Magnetic Resonance Imaging</u></strong><br>{{MRI_CT_SUMMARY}}</blockquote>",
+};
+
+const mriStudy = [
+  {
+    id: "mri-1",
+    modalityLabel: "MRI",
+    sentDate: "08/21/2026",
+    center: "Sample Imaging Center",
+    regions: ["Cervical"],
+    doneDate: "08/24/2026",
+    reportReceivedDate: "08/25/2026",
+    reportReviewedDate: "08/26/2026",
+    findings: "Cervical:\nDisc herniation at C4-5.",
+  },
+];
+
+async function renderRadiological(opts: {
+  xray?: unknown[];
+  mri?: unknown[];
+  overrides?: Record<string, unknown>;
+}): Promise<string> {
+  const { caller } = makeFixture({
+    patients: [
+      makePatient({
+        xray_referrals: (opts.xray ?? []) as PatientRowLite["xray_referrals"],
+        mri_referrals: (opts.mri ?? mriStudy) as PatientRowLite["mri_referrals"],
+      }),
+    ],
+    kvExtra: {
+      [REPORT_TEMPLATES_KEY]: { templates: [radiologicalTemplate] },
+      [KEYS.overrides]: opts.overrides ? { "pat-1": opts.overrides } : {},
+    },
+  });
+  const res = await runTool(
+    generateReportPdfTool,
+    caller,
+    {
+      patient: "Elena Rivera",
+      recommend_decompression: false,
+      how_many_treatments: "ten to twelve",
+      spine_region: "cervical",
+    },
+    NOW,
+  );
+  assert.equal(res.ok, true);
+  return lastRenderedHtml;
+}
+
+function plainText(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+}
+
+test("goat_generate_report_pdf: X-Ray marked Completed Prior Care with no X-Ray entries keeps Radiological Exam before MRI", async () => {
+  const html = await renderRadiological({
+    overrides: {
+      xray: { notNeeded: false, patientRefused: false, completedPriorCare: true },
+      mriCt: { notNeeded: false, patientRefused: false, completedPriorCare: false },
+    },
+  });
+  const text = plainText(html);
+  const rad = text.indexOf("Radiological Exam");
+  const prior = text.indexOf("Completed Prior Care");
+  const mri = text.indexOf("Magnetic Resonance Imaging");
+  assert.ok(rad >= 0, "Radiological Exam heading should stay in the report");
+  assert.ok(prior > rad, "Completed Prior Care should print under Radiological Exam");
+  assert.ok(mri > prior, "Magnetic Resonance Imaging should follow the X-Ray status");
+  assert.match(text, /Sample Imaging Center/);
+});
+
+test("goat_generate_report_pdf: no X-Ray and no Completed Prior Care still prints no X-Ray status", async () => {
+  const text = plainText(await renderRadiological({}));
+  // Unchanged behavior: nothing on file and nothing marked -> no X-Ray status line.
+  assert.doesNotMatch(text, /Completed Prior Care/);
+  assert.match(text, /Radiological Exam Magnetic Resonance Imaging/);
+  assert.match(text, /Magnetic Resonance Imaging/);
+});
+
+test("goat_generate_report_pdf: X-Ray entries on file print normally even when Completed Prior Care is checked", async () => {
+  const text = plainText(
+    await renderRadiological({
+      xray: [
+        {
+          id: "xr-1",
+          modalityLabel: "X-Ray",
+          sentDate: "08/20/2026",
+          center: "Other Imaging Center",
+          regions: ["Lumbar"],
+          doneDate: "08/20/2026",
+          reportReceivedDate: "",
+          reportReviewedDate: "",
+          findings: "",
+        },
+      ],
+      overrides: { xray: { completedPriorCare: true } },
+    }),
+  );
+  assert.match(text, /Radiological Exam/);
+  assert.match(text, /Other Imaging Center/);
+  assert.doesNotMatch(text, /Completed Prior Care/);
+});
+
+test("goat_generate_report_pdf: Patient Refused still wins over Completed Prior Care for an empty X-Ray", async () => {
+  const text = plainText(
+    await renderRadiological({
+      overrides: { xray: { patientRefused: true, completedPriorCare: true } },
+    }),
+  );
+  assert.match(text, /Patient refused radiological imaging/);
+  assert.doesNotMatch(text, /Completed Prior Care/);
+});
+
+test("goat_generate_report_pdf: MRI marked Completed Prior Care with no MRI entries prints Completed Prior Care", async () => {
+  const text = plainText(
+    await renderRadiological({ mri: [], overrides: { mriCt: { completedPriorCare: true } } }),
+  );
+  const mri = text.indexOf("Magnetic Resonance Imaging");
+  assert.ok(mri >= 0);
+  assert.ok(text.indexOf("Completed Prior Care") > mri);
+});
+
+test("goat_generate_report_pdf: office letterhead prints at the top of the body like the on-site Report Generator", async () => {
+  const { caller } = makeFixture({
+    kvExtra: {
+      [DOCUMENT_TEMPLATES_KEY]: {
+        header: {
+          active: true,
+          body: "<p>LETTERHEAD {{OFFICE_NAME}}</p>",
+          fontFamily: "Georgia, serif",
+          showOfficeLogo: true,
+        },
+        templates: [],
+      },
+    },
+  });
+  const res = await runTool(
+    generateReportPdfTool,
+    caller,
+    {
+      patient: "Elena Rivera",
+      recommend_decompression: false,
+      how_many_treatments: "ten to twelve",
+      spine_region: "cervical",
+    },
+    NOW,
+  );
+  assert.equal(res.ok, true);
+  const content = lastRenderedHtml.slice(lastRenderedHtml.indexOf('<div class="content">'));
+  assert.match(content, /LETTERHEAD Prime Spine/);
+  assert.doesNotMatch(lastRenderedHtml, /<div class="header">/);
+  const letterhead = content.indexOf("LETTERHEAD");
+  const patient = content.indexOf("Patient:");
+  assert.ok(letterhead >= 0 && patient > letterhead, "letterhead comes before the report body");
+  assert.match(content.slice(letterhead, patient), /<br\s*\/?>/);
+});
+
+test("Attached SOAP notes keep the editor's blank line between sections", () => {
+  const html =
+    "<blockquote><blockquote><span><u>Chief Complaints</u></span></blockquote><blockquote>Headaches, neck.</blockquote>" +
+    "<blockquote><br></blockquote>" +
+    "<blockquote><blockquote><strong><u>Head Exam<br></u></strong>Abrasions: Unremarkable</blockquote>" +
+    "<blockquote><br></blockquote>" +
+    "<blockquote><blockquote><b><u>Cervical Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable</blockquote>";
+  const out = prepareSoapPrintHtml(html);
+  assert.equal((out.match(/soap-blank/g) ?? []).length, 2);
+  const chief = out.indexOf("Headaches, neck.");
+  const head = out.indexOf("Head Exam");
+  const cervical = out.indexOf("Cervical Exam");
+  const blanks = [...out.matchAll(/soap-blank/g)].map((m) => m.index ?? -1);
+  assert.ok(chief < blanks[0] && blanks[0] < head, "blank line between Chief Complaints and Head Exam");
+  assert.ok(head < blanks[1] && blanks[1] < cervical, "blank line between Head Exam and Cervical Exam");
+});
+
+test("Inline <b><u> broken across <br> in an attached note never stays open (no bold/underline bleed)", () => {
+  const out = prepareSoapPrintHtml(
+    "<blockquote><blockquote><b><u>Ankle/Foot Exam-left </u></b><strong><u><br></u></strong><br>&nbsp;<br>" +
+      "<strong><u>Ankle Range of Motion<br></u></strong>Flexion: 40/50 degrees</blockquote>",
+  );
+  for (const tag of ["strong", "u", "b"]) {
+    const open = (out.match(new RegExp("<" + tag + "(?=[\\s>])", "gi")) ?? []).length;
+    const close = (out.match(new RegExp("</" + tag + "\\s*>", "gi")) ?? []).length;
+    assert.equal(open, close, tag + " tags balanced in printed note");
+  }
+});
+
+test("goat_generate_report_pdf: attached Initial + Discharge notes with <br> inside <b><u> do not bold/underline Prognosis / Future Care", async () => {
+  const objective =
+    "<blockquote><blockquote><b><u>Ankle/Foot Exam-left </u></b><strong><u><br></u></strong><br>&nbsp;<br>" +
+    "<strong><u>Ankle Range of Motion<br></u></strong>Flexion: 40/50 degrees</blockquote><blockquote><br></blockquote>";
+  const note = (id: string, date: string, type: string) => ({
+    id,
+    patient_id: "pat-1",
+    patient_name: "Rivera, Elena",
+    provider: "Dr. Mitchell",
+    appointment_type: type,
+    encounter_date: date,
+    signed: true,
+    signed_at: null,
+    soap: { subjective: "<p>Pain.</p>", objective, assessment: "<p>Progress.</p>", plan: "<p>Plan.</p>" },
+    macro_runs: [],
+  });
+  const { caller } = makeFixture({
+    kvExtra: {
+      [REPORT_TEMPLATES_KEY]: {
+        templates: [
+          {
+            ...piDischargeTemplate,
+            body:
+              piDischargeTemplate.body +
+              "<p><strong><u>Prognosis</u></strong><br>Examination findings indicated guarded.</p>" +
+              "<div><b><u>Future Care</u></b>Patient is anticipated to require care.</div>",
+          },
+        ],
+      },
+    },
+  });
+  const notes = [
+    note("enc-np", "08/20/2026", "Personal Injury New Patient"),
+    note("enc-dc", "12/10/2026", "Personal Injury Discharge Visit"),
+  ];
+  caller.reader.encounterNotesForPatient = async () => ({ ok: true, data: notes as never });
+  const res = await runTool(
+    generateReportPdfTool,
+    caller,
+    {
+      patient: "Elena Rivera",
+      recommend_decompression: false,
+      how_many_treatments: "ten to twelve",
+      spine_region: "cervical",
+      attach_encounter_ids: ["enc-np", "enc-dc"],
+      attach_billing: true,
+    },
+    NOW,
+  );
+  assert.equal(res.ok, true);
+  assert.match(lastRenderedHtml, /soap-pages/);
+  const fragment = lastRenderedHtml.slice(lastRenderedHtml.indexOf('<div class="soap-pages'));
+  const soap = fragment.slice(0, fragment.indexOf("<main"));
+  for (const tag of ["strong", "u", "b"]) {
+    const open = (soap.match(new RegExp("<" + tag + "(?=[\\s>])", "gi")) ?? []).length;
+    const close = (soap.match(new RegExp("</" + tag + "\\s*>", "gi")) ?? []).length;
+    assert.equal(open, close, tag + " tags balanced across attached encounter pages");
+  }
 });
 
 test("Server registration and instructions include report PDF tools and Outlook draft-only rules", () => {

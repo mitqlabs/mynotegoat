@@ -218,10 +218,18 @@ export function buildNarrativePrintableDocument(
     template.name,
   );
 
+  // Same as the case page's narrative preview/print: the document header
+  // (office letterhead) is placed at the top of the editable body, joined
+  // with <br/>, and printed as body content (not in the .header slot), so
+  // G.O.A.T.+ PDFs match the on-site Report Generator 1:1.
+  const printableBodyHtml = [headerHtml.trim() ? headerHtml : "", bodyHtml]
+    .filter(Boolean)
+    .join("<br/>");
+
   const html = buildPrintableDocumentHtml({
     title,
     headerHtml: "",
-    bodyHtml,
+    bodyHtml: printableBodyHtml,
     headerFontFamily: documentHeader.fontFamily,
     fontFamily: template.fontFamily,
     includeLogo: documentHeader.active ? documentHeader.showOfficeLogo : true,
