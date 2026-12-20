@@ -1,0 +1,4786 @@
+[
+ {
+  "id": "macro-objective-mvc-hx",
+  "section": "objective",
+  "buttonName": "MVC HX",
+  "active": true,
+  "body": "<p><b><u>History of Injury<br></u></b>{{FIRST_NAME}} {{LAST_NAME}} is a {{AGE}} year old {{SEX}} who stated that they were the [[where_seated]] in a [[vehicle_type_driven]], wearing their seatbelt involved in a motor vehicle collision with a [[other_vehicle_type]]. Patient describes the collision occurred while {{HE_SHE}} was [[vehicle_motion]]. {{MR_MRS_MS_LAST_NAME}} stated the area of impact was on the [[impact_area]]. {{MR_MRS_MS_LAST_NAME}} states that the vehicle was [[vehicle_pushed]]. Patient stated that {{HE_SHE}} was [[prepared_for_impact]]. Upon impact {{MR_MRS_MS_LAST_NAME}} stated {{HE_SHE}} felt an acceleration/deceleration of their body as well as [[thrown_around]]. {{MR_MRS_MS_LAST_NAME}} mentioned that the airbags [[airbag_deployed]]. {{MR_MRS_MS_LAST_NAME}} stated that immediately after the impact they felt [[post_impact_feeling]]. Patient reported that they [[lost_consciousness]]. {{MR_MRS_MS_LAST_NAME}} also stated that they [[body_strike]]. {{MR_MRS_MS_LAST_NAME}} stated {{HE_SHE}} developed pain [[pain_onset]]. {{MR_MRS_MS_LAST_NAME}} reports that since the collision, {{HE_SHE}} has been experiencing [[symptoms_since_collision]]. Patient reported that police [[police_arrival]]. {{MR_MRS_MS_LAST_NAME}} [[seen_urgent_care]] They [[taken_ambulance]] Medications were [[medications_prescribed]] Diagnostic imaging [[diagnostic_imaging_taken]] {{MR_MRS_MS_LAST_NAME}} stated their symptoms persisted and continued to get worse. At that time {{HE_SHE}} presented {{HIM_HER}}self to Prime Spine &amp; Wellness for evaluation and treatment. {{MR_MRS_MS_LAST_NAME}} stated that {{HE_SHE}} did not have any of the presenting physical symptoms and or complaints prior to the motor vehicular collision on {{INJURY_DATE}}.</p>",
+  "questions": [
+   {
+    "id": "where_seated",
+    "label": "Where were you seated?",
+    "options": [
+     "driver",
+     "front seat passenger",
+     "rear right seat passenger",
+     "rear left seat passenger",
+     "rear middle seat passenger"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "vehicle_type_driven",
+    "label": "What was the vehicle you were in?",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "other_vehicle_type",
+    "label": "What was the other vehicle?",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "vehicle_motion",
+    "label": "Was your vehicle stopped/moving, etc.?",
+    "options": [
+     "at a complete stop",
+     "in motion",
+     "starting up",
+     "slowing down",
+     "backing up",
+     "turning left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "impact_area",
+    "label": "Where was the area of impact?",
+    "options": [
+     "rear end",
+     "front end",
+     "driver side front end",
+     "driver side rear end",
+     "driver side front fender",
+     "driver side front door",
+     "driver side rear door",
+     "driver side quarter panel",
+     "driver side t-bone",
+     "passenger side front end",
+     "passenger side rear end",
+     "passenger side front fender",
+     "passenger side front door",
+     "passenger side rear door",
+     "passenger side quarter panel",
+     "passenger side t-bone"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "vehicle_pushed",
+    "label": "Was your vehicle pushed into another vehicle?",
+    "options": [
+     "not pushed into another vehicle",
+     "pushed into another vehicle"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "prepared_for_impact",
+    "label": "Were you prepared for impact?",
+    "options": [
+     "unprepared",
+     "braced for impact",
+     "stepped hard onto brakes",
+     "held onto steering wheel forcefully"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "thrown_around",
+    "label": "Were you thrown around in the vehicle?",
+    "options": [
+     "forceful jolting and jarring",
+     "being thrown around abruptly",
+     "multiple vectors of force with multiple impacts"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "airbag_deployed",
+    "label": "Did your airbags deploy?",
+    "options": [
+     "did not deploy",
+     "deployed"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "post_impact_feeling",
+    "label": "How did you feel after the impact?",
+    "options": [
+     "scared",
+     "shocked",
+     "shaky",
+     "nervous",
+     "stunned",
+     "confused",
+     "dizzy",
+     "lightheaded"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lost_consciousness",
+    "label": "Did you lose consciousness?",
+    "options": [
+     "did not experience a loss of consciousness",
+     "experienced a loss of consciousness"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "body_strike",
+    "label": "Did you strike any part of your body in the vehicle?",
+    "options": [
+     "did not strike any body part against the interior of the vehicle",
+     "struck their head on the headrest",
+     "struck their head on the steering wheel",
+     "struck their hands against the steering wheel",
+     "struck their head on the roof",
+     "struck their head on the driver side window",
+     "struck their head on the passenger side window",
+     "struck their head on the B pillar",
+     "struck their right shoulder against the passenger door/window",
+     "struck their right shoulder against the B pillar",
+     "struck their right arm/elbow against the center console",
+     "struck their right arm/elbow against the passenger door",
+     "struck their right leg/knee against the center console",
+     "struck their right leg/knee against the passenger door",
+     "struck their left arm/elbow against the driver door",
+     "struck their left shoulder against the driver door/window",
+     "struck their left shoulder against the B pillar",
+     "struck their left arm/elbow against the center console",
+     "struck their left leg/knee against the driver door",
+     "struck their left leg/knee against the center console",
+     "struck their hands against the dashboard",
+     "experienced seatbelt pattern of pain"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "pain_onset",
+    "label": "When did you develop the pains?",
+    "options": [
+     "immediately",
+     "within 30 minutes to an hour",
+     "an hour to two hours later",
+     "two to three hours later",
+     "three to four hours later",
+     "five to six hours later",
+     "the following morning",
+     "over the next few days"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "symptoms_since_collision",
+    "label": "Symptoms since collision?",
+    "options": [
+     "anxiety",
+     "blurred vision",
+     "depression",
+     "dizziness",
+     "insomnia",
+     "lightheadedness",
+     "loss of appetite",
+     "nausea",
+     "nervousness",
+     "ringing in the ear",
+     "sensitivity to lights/noises",
+     "sleep disturbances",
+     "tension"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "police_arrival",
+    "label": "Did police arrive to the scene?",
+    "options": [
+     "were not called",
+     "were called but did not show up",
+     "showed up but did not take a report",
+     "showed up and took a report"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "seen_urgent_care",
+    "label": "Were you seen at emergency/urgent care?",
+    "options": [
+     "was not seen at an emergency/urgent care.",
+     "was seen at an emergency/urgent care,"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "taken_ambulance",
+    "label": "Were you taken by ambulance?",
+    "showIf": {
+     "answers": [
+      "was seen at an emergency/urgent care,"
+     ],
+     "questionId": "seen_urgent_care"
+    },
+    "options": [
+     "were self admitted at a later time.",
+     "were taken by the ambulance from the scene of the accident."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "medications_prescribed",
+    "label": "Were medications prescribed?",
+    "showIf": {
+     "answers": [
+      "was seen at an emergency/urgent care,"
+     ],
+     "questionId": "seen_urgent_care"
+    },
+    "options": [
+     "prescribed during the hospital visit.",
+     "not prescribed during the hospital visit."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "diagnostic_imaging_taken",
+    "label": "Was diagnostic imaging taken?",
+    "showIf": {
+     "answers": [
+      "was seen at an emergency/urgent care,"
+     ],
+     "questionId": "seen_urgent_care"
+    },
+    "options": [
+     "has not yet been taken.",
+     "was taken at the time of their visit.",
+     "was not taken at the time of their visit."
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-assessment-progress",
+  "section": "assessment",
+  "buttonName": "Progress",
+  "active": true,
+  "body": "<p>[[progress]]</p>",
+  "questions": [
+   {
+    "id": "progress",
+    "label": "Progress",
+    "options": [
+     "Progress slow but steady.",
+     "Progress faster than expected.",
+     "Exacerbation.",
+     "Unchanged."
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-followup",
+  "section": "plan",
+  "buttonName": "Evaluation",
+  "active": true,
+  "body": "<blockquote>An evaluation and examination was performed on {{MR_MRS_MS_LAST_NAME}} today. Treatment will follow as per the examination findings. It is recommended that {{HE_SHE}} return for treatment [[treatment_frequency]] time(s) per week for&nbsp;3-4&nbsp;weeks. Our treatment objectives encompass the mitigation of pain, enhancement of range of motion, and the amelioration of muscle strength and symmetry. The patient's treatment plan will incorporate a comprehensive array of medical modalities, including electronic muscle stimulation, infrared therapy, ultrasound, manual therapeutic techniques, mechanical traction, inter-segmental traction (inclusive of manual traction), therapeutic exercises, vasopneumatic therapy, low-level laser therapy, shock wave therapy, and spinal decompression as deemed necessary.</blockquote>",
+  "questions": [
+   {
+    "id": "treatment_frequency",
+    "label": "Visits per week",
+    "options": [
+     "1-2",
+     "2-3"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775163765181",
+  "section": "subjective",
+  "buttonName": "Headaches",
+  "active": true,
+  "body": "<p><u><b>Headaches</b></u><br>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Duration:&nbsp;[[duration]]&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Location:&nbsp;[[location]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "duration",
+    "label": "Duration",
+    "options": [
+     "0-30 mins",
+     "30-60 mins",
+     "60-120 mins",
+     "More than 2 hours"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "location",
+    "label": "Location",
+    "options": [
+     "Occipital",
+     "Right Temporal",
+     "Left Temporal",
+     "Bilateral Temporal",
+     "Frontal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Resting",
+     "OTC Meds"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775166714251",
+  "section": "subjective",
+  "buttonName": "Cervical",
+  "active": true,
+  "body": "<p><b><u>Cervical</u></b><br>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775167340499",
+  "section": "subjective",
+  "buttonName": "Thoracic",
+  "active": true,
+  "body": "<p><b><u>Thoracic</u></b><br>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775167461523",
+  "section": "subjective",
+  "buttonName": "Lumbar",
+  "active": true,
+  "body": "<p><b><u>Lumbar</u></b><br>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775167538474",
+  "section": "subjective",
+  "buttonName": "Chest",
+  "active": true,
+  "body": "<p><b><u>Chest</u></b><br>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775167702814",
+  "section": "subjective",
+  "buttonName": "Shoulder",
+  "active": true,
+  "body": "<p><b><u>Shoulder: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775167714969",
+  "section": "subjective",
+  "buttonName": "Arm/Forearm",
+  "active": true,
+  "body": "<p><b><u>Arm/Forearm: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Provocative",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1777932853339",
+  "section": "subjective",
+  "buttonName": "Elbow",
+  "active": true,
+  "body": "<p><b><u>Elbow: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Provocative",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775167725577",
+  "section": "subjective",
+  "buttonName": "Wrist/Hand",
+  "active": true,
+  "body": "<p><b><u>Wrist Hand: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775167743079",
+  "section": "subjective",
+  "buttonName": "Hip",
+  "active": true,
+  "body": "<p><b><u>Hip: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775168813931",
+  "section": "subjective",
+  "buttonName": "Thigh",
+  "active": true,
+  "body": "<p><b><u>Thigh: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775168749371",
+  "section": "subjective",
+  "buttonName": "Knee",
+  "active": true,
+  "body": "<p><b><u>Knee: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775168829219",
+  "section": "subjective",
+  "buttonName": "Lower Leg",
+  "active": true,
+  "body": "<p><b><u>Lower Leg: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-subjective-1775168843161",
+  "section": "subjective",
+  "buttonName": "Ankle/Foot",
+  "active": true,
+  "body": "<p><b><u>Ankle/Foot: [[left_right]]<br></u></b>Pain:&nbsp;[[pain_scale]]/10&nbsp;| Frequency:&nbsp;[[frequency]]&nbsp;| Provocative:&nbsp; [[provocative]]&nbsp;| Palliative:&nbsp;[[palliative]]</p>",
+  "questions": [
+   {
+    "id": "pain_scale",
+    "label": "Pain Scale",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "Resolved"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "frequency",
+    "label": "Frequency",
+    "options": [
+     "Intermittent",
+     "Constant"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "provocative",
+    "label": "Provocative",
+    "options": [
+     "ADL's",
+     "Work",
+     "School/Study"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "palliative",
+    "label": "Palliative",
+    "options": [
+     "Ice/Heat",
+     "OTC Meds",
+     "Positional",
+     "Resting"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775352200523",
+  "section": "objective",
+  "buttonName": "MVC HX SD",
+  "active": true,
+  "body": "<p><span style=\"font-weight: bolder;\"><u>History of Injury<br></u></span>{{FIRST_NAME}} {{LAST_NAME}} is a {{AGE}} year old {{SEX}} who stated that they were the [[where_seated]] in a [[vehicle_type_driven]], wearing their seatbelt involved in a motor vehicle collision on {{INJURY_DATE}}. {{MR_MRS_MS_LAST_NAME}} mentioned that the airbags [[airbag_deployed]]. Patient reported that they [[lost_consciousness]]. {{MR_MRS_MS_LAST_NAME}} stated that they have undergone [[what_treatments_have_you_undergone_after_the_accident]]. At that time {{HE_SHE}} presented {{HIM_HER}}self to Prime Spine &amp; Wellness for non-surgical spinal decompression therapy. </p>",
+  "questions": [
+   {
+    "id": "where_seated",
+    "label": "Where were you seated?",
+    "options": [
+     "driver",
+     "front seat passenger",
+     "rear right seat passenger",
+     "rear left seat passenger",
+     "rear middle seat passenger"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "vehicle_type_driven",
+    "label": "What type of vehicle were you driving?",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "airbag_deployed",
+    "label": "Did your airbags deploy?",
+    "options": [
+     "deployed",
+     "did not deploy"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lost_consciousness",
+    "label": "Did you lose consciousness?",
+    "options": [
+     "experienced a loss of consciousness",
+     "did not experience a loss of consciousness"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "what_treatments_have_you_undergone_after_the_accident",
+    "label": "What treatments have you undergone after the accident?",
+    "options": [
+     "x-ray's",
+     "MRI's",
+     "chiropractic care",
+     "physical therapy",
+     "acupuncture",
+     "injections"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775352339549",
+  "section": "objective",
+  "buttonName": "S&F HX",
+  "active": true,
+  "body": "<p><b><u>History of Injury<br></u></b>{{FIRST_NAME}} {{LAST_NAME}} is a {{AGE}} year old {{SEX}} who stated that they had a slip and fall incident on {{INJURY_DATE}}. The incident occurred [[where_did_the_incident_occur]] on a [[what_type_of_flooring]] floor. {{MR_MRS_MS_LAST_NAME}} explained that before the fall they were [[can_you_describe_what_you_were_doing_right_before_the_fall]]. {{MR_MRS_MS_LAST_NAME}} described the surface as being [[what_was_the_surface_like]]. {{MR_MRS_MS_LAST_NAME}} stated that after {{HIS_HER}} fall, {{HE_SHE}} felt [[how_did_you_feel_after_the_fall]]. Patient reported that they [[did_you_lose_consciousness]]. {{MR_MRS_MS_LAST_NAME}} states they [[what_body_parts_did_you_hit_and_where]]. Patient stated they developed pains [[when_did_you_develop_the_pains]]. {{MR_MRS_MS_LAST_NAME}} [[were_you_seen_at_an_emergency_urgent_care]]. They [[were_you_taken_by_ambulance]]. Medications were [[were_medications_prescribed]]. Diagnostic imaging [[was_diagnostic_imaging_taken]]. {{MR_MRS_MS_LAST_NAME}} stated their symptoms persisted and continued to get worse. At that time {{HE_SHE}} presented {{HIM_HER}}self to Prime Spine &amp; Wellness for evaluation and treatment. {{MR_MRS_MS_LAST_NAME}} stated they they did not have any of the presenting physical symptoms and/or complaints prior to the slip and fall injury on {{INJURY_DATE}}.</p>",
+  "questions": [
+   {
+    "id": "where_did_the_incident_occur",
+    "label": "Where did the incident occur?",
+    "options": [
+     "inside",
+     "outside"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "what_type_of_flooring",
+    "label": "What type of flooring?",
+    "options": [
+     "asphalt",
+     "brick",
+     "carpeted",
+     "concrete",
+     "gravel",
+     "hardwood",
+     "laminate",
+     "vinyl"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "can_you_describe_what_you_were_doing_right_before_the_fall",
+    "label": "Can you describe what you were doing right before the fall?",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "what_was_the_surface_like",
+    "label": "What was the surface like?",
+    "options": [
+     "wet",
+     "slippery",
+     "dry",
+     "uneven",
+     "cracked",
+     "obstructed"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "how_did_you_feel_after_the_fall",
+    "label": "How did you feel after the fall?",
+    "options": [
+     "embarrassed",
+     "nauseous",
+     "confused",
+     "dizzy",
+     "lightheaded",
+     "stunned"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "did_you_lose_consciousness",
+    "label": "Did you lose consciousness?",
+    "options": [
+     "experienced a loss of consciousness",
+     "did not experience a loss of consciousness"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "what_body_parts_did_you_hit_and_where",
+    "label": "What body parts did you hit and where?",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "when_did_you_develop_the_pains",
+    "label": "When did you develop the pains?",
+    "options": [
+     "immediately",
+     "within 30 minutes to an hour",
+     "an hour to two hours later",
+     "three to four hours later",
+     "five to six hours later",
+     "the following morning",
+     "over the next few days"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "were_you_seen_at_an_emergency_urgent_care",
+    "label": "Were you seen at an emergency/urgent care?",
+    "options": [
+     "was not seen at an emergency/urgent care",
+     "was seen at an emergency/urgent care ER/URGENT CARE NAME"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "were_you_taken_by_ambulance",
+    "label": "Were you taken by ambulance?",
+    "showIf": {
+     "answers": [
+      "was seen at an emergency/urgent care ER/URGENT CARE NAME"
+     ],
+     "questionId": "were_you_seen_at_an_emergency_urgent_care"
+    },
+    "options": [
+     "were taken by ambulance from the scene of the accident",
+     "were self-admitted at a later time",
+     "DELETE"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "were_medications_prescribed",
+    "label": "Were medications prescribed?",
+    "showIf": {
+     "answers": [
+      "was seen at an emergency/urgent care ER/URGENT CARE NAME"
+     ],
+     "questionId": "were_you_seen_at_an_emergency_urgent_care"
+    },
+    "options": [
+     "prescribed during the hospital visit",
+     "not prescribed during the hospital visit",
+     "DELETE"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "was_diagnostic_imaging_taken",
+    "label": "Was diagnostic imaging taken?",
+    "options": [
+     "was taken at the time of their visit",
+     "was not taken at the time of their visit",
+     "has not yet been taken"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1777171397952",
+  "section": "objective",
+  "buttonName": "SD Return",
+  "active": true,
+  "body": "<p>{{MR_MRS_MS_LAST_NAME}} previously completed treatment of chiropractic care in our office for an injury sustained on {{INJURY_DATE}}.  {{MR_MRS_MS_LAST_NAME}} is returning for non-surgical spinal decompression. Previous conservative protocols reached a functional plateau- therefore, a transition to non-surgical spinal decompression is indicated. The objective is to achieve centralization of symptoms by utilizing controlled mechanical distraction and decompression of the pressure on the intervertebral discs.</p>",
+  "questions": []
+ },
+ {
+  "id": "macro-objective-1775354110444",
+  "section": "objective",
+  "buttonName": "Gap In Care",
+  "active": true,
+  "body": "<p><strong><u>Gap In Initial Care</u></strong></p><p>{{MR_MRS_MS_LAST_NAME}} experienced&nbsp;[[areas_of_pain]]&nbsp;since the motor vehicle collision. {{MR_MRS_MS_LAST_NAME}}&nbsp;expressed that they continued to&nbsp;[[home_care]]. When their symptoms persisted and worsened, they presented to Prime Spine &amp; Wellness for an evaluation and treatment.</p>",
+  "questions": [
+   {
+    "id": "areas_of_pain",
+    "label": "Areas of Pain",
+    "options": [
+     "headaches",
+     "neck",
+     "upper back",
+     "mid-back",
+     "low back",
+     "right shoulder",
+     "right arm",
+     "right wrist/hand",
+     "right hip",
+     "right leg",
+     "right knee",
+     "right ankle/foot",
+     "left shoulder",
+     "left arm",
+     "left wrist/hand",
+     "left hip",
+     "left leg",
+     "left knee",
+     "left ankle/foot"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "home_care",
+    "label": "Home Care",
+    "options": [
+     "apply ice/heat",
+     "self medicate with OTC medication",
+     "stretch",
+     "perform home exercises"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775354363419",
+  "section": "objective",
+  "buttonName": "Vitals",
+  "active": true,
+  "body": "<blockquote><b><u>Vitals<br></u></b><i>Mental Status: evaluations performed and the patient was observed to be alert/orientated and cooperative.</i></blockquote><div><p>Height:   [[height]]   |   Weight:   [[weight]]   |   BP:   [[blood_pressure]]   |   HR:   [[heart_rate]]</p></div>",
+  "questions": [
+   {
+    "id": "height",
+    "label": "Height",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "weight",
+    "label": "Weight",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "blood_pressure",
+    "label": "Blood Pressure",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "heart_rate",
+    "label": "Heart Rate",
+    "options": [],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775354660952",
+  "section": "objective",
+  "buttonName": "Medical & Family HX",
+  "active": true,
+  "body": "<blockquote><span style=\"font-weight: bolder;\"><u>Medical History<br></u></span><blockquote>Surgery: [[have_you_had_any_past_surgeries]]   |   Medical Devices:  [[do_you_have_any_medical_devices_implants]]<br>Illnesses: [[do_you_have_any_diagnosed_illnesses_diabetes_hypertension_kidney_liver_cancer_etc]]   |   Medications: [[are_you_taking_any_prescription_medications]]<br>Allergies: [[do_you_have_any_allergies]]<br><u style=\"font-weight: 700;\"><br></u></blockquote><blockquote><u style=\"font-weight: 700;\">Family &amp; Social History</u></blockquote><blockquote>Employment Status: [[are_you_currently_employed]]   |   Social Habits: Patient [[social_habits]]<u style=\"font-weight: 700;\"></u></blockquote><blockquote>Family History: [[do_you_have_a_family_history_of_any_illnesses]]</blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "have_you_had_any_past_surgeries",
+    "label": "Have you had any past surgeries?",
+    "options": [
+     "Patient denies having any past surgeries."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "do_you_have_any_medical_devices_implants",
+    "label": "Do you have any medical devices/implants?",
+    "options": [
+     "Patient denies any medical devices."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "do_you_have_any_diagnosed_illnesses_diabetes_hypertension_kidney_liver_cancer_etc",
+    "label": "Do you have any diagnosed illnesses? (Diabetes, hypertension, kidney, liver, cancer, etc)",
+    "options": [
+     "Patient denies any illnesses."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "are_you_taking_any_prescription_medications",
+    "label": "Are you taking any prescription medications?",
+    "options": [
+     "Patient denies taking any prescription medication."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "do_you_have_any_allergies",
+    "label": "Do you have any allergies?",
+    "options": [
+     "Patient denies any allergies."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "are_you_currently_employed",
+    "label": "Are you currently employed?",
+    "options": [
+     "Patient denies being employed.",
+     "Patient states they are employed and still working.",
+     "Patient states they are employed but have reduced hours due to pain brought forward by the accident.",
+     "Patient states they are employed but have had to stop working due to the pain brought forward by the accident.",
+     "Patient states they are a full time student."
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "social_habits",
+    "label": "Social Habits",
+    "options": [
+     "denies smoking and drinking.",
+     "states they are a social smoker and drinker.",
+     "denies smoking",
+     "denies drinking",
+     "states they are a social smoker",
+     "states they are a social drinker",
+     "states they smoke ___ pack a ___",
+     "states they drink ___ a ___",
+     "states they smoke one vape",
+     "every ___."
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "do_you_have_a_family_history_of_any_illnesses",
+    "label": "Do you have a family history of any illnesses?",
+    "options": [
+     "Patient denies any family history of illness.",
+     "Cancer",
+     "Diabetes",
+     "Heart Attack",
+     "Hypercholesterolemia",
+     "Hypertension",
+     "Stroke"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775355894087",
+  "section": "objective",
+  "buttonName": "Functional Limitation",
+  "active": true,
+  "body": "<blockquote><b><u>Functional Limitations</u></b></blockquote><blockquote>{{MR_MRS_MS_LAST_NAME}} expressed they face difficulty [[do_you_experience_any_of_these_limitations]].</blockquote>",
+  "questions": [
+   {
+    "id": "do_you_experience_any_of_these_limitations",
+    "label": "Do you experience any of these limitations?",
+    "options": [
+     "bending",
+     "twisting",
+     "lifting objects over five pounds",
+     "lifting objects over ten pounds",
+     "climbing up/down stairs",
+     "standing for prolonged periods",
+     "sitting for prolonged periods",
+     "walking for prolonged periods",
+     "maintaining balance",
+     "performing basic household chores",
+     "dressing/grooming",
+     "bathing/showering",
+     "falling/staying asleep"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775356071214",
+  "section": "objective",
+  "buttonName": "Chief Complaints",
+  "active": true,
+  "body": "<blockquote><span style=\"font-weight: bolder;\"><u>Chief Complaints</u></span></blockquote><blockquote>{{MR_MRS_MS_LAST_NAME}} stated their chief complaints as the following: [[what_are_your_chief_complaints]].</blockquote>",
+  "questions": [
+   {
+    "id": "what_are_your_chief_complaints",
+    "label": "What are your chief complaints?",
+    "options": [
+     "headaches",
+     "neck",
+     "upper back",
+     "mid-back",
+     "low back",
+     "right shoulder",
+     "right elbow",
+     "right arm/forearm",
+     "right wrist/hand",
+     "right hip",
+     "right leg",
+     "right knee",
+     "right ankle/foot",
+     "left shoulder",
+     "left elbow",
+     "left arm/forearm",
+     "left wrist/hand",
+     "left hip",
+     "left leg",
+     "left knee",
+     "left ankle/foot"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775356222385",
+  "section": "objective",
+  "buttonName": "Head",
+  "active": true,
+  "body": "<blockquote><strong><u>Head Exam<br></u></strong>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote>",
+  "questions": []
+ },
+ {
+  "id": "macro-objective-1775356237116",
+  "section": "objective",
+  "buttonName": "Cervical",
+  "active": true,
+  "body": "<blockquote><b><u>Cervical Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote><blockquote><br></blockquote><blockquote><strong><u>Neurological Assessment</u></strong></blockquote><blockquote><i>Sensory</i>: evaluations performed bilaterally with&nbsp;[[cervical_dermatome]].<strong><u></u></strong></blockquote><blockquote><blockquote><i>Deep Tendon Reflexes</i><strong>&nbsp;</strong>(normal 2+):<br>Biceps: Left 2+, Right 2+&nbsp; | &nbsp;Triceps: Left&nbsp;2+, Right&nbsp;2+&nbsp; | &nbsp;Brachioradialis: Left&nbsp;2+, Right&nbsp;2+</blockquote><blockquote><br></blockquote><blockquote><p><i>Upper extremity resistive isometric motor testing<strong>&nbsp;</strong></i>(normal 5/5):</p></blockquote></blockquote><blockquote><blockquote>Shoulder Elevation:<i>&nbsp;</i>Left:&nbsp;5/5&nbsp;Right:&nbsp;5/5 | Deltoid:<i> </i>Left: &nbsp;5/5&nbsp;Right:&nbsp;5/5 | Biceps: Left:&nbsp;5/5 Right:&nbsp;&nbsp;5/5<br>Triceps: Left: 5/5&nbsp;Right: 5/5 | Wrist Flexors: Left:&nbsp;5/5&nbsp;Right: 5/5 | Wrist Extensors: Left:&nbsp;5/5&nbsp;Right: 5/5</blockquote><blockquote><br></blockquote><blockquote><blockquote><strong><u>Cervical Range of Motion</u></strong></blockquote><blockquote>Flexion: [[cervical_flexion_60_norm]]/60 Degrees | Extension: [[cervical_extension_50_norm]]/50 Degrees</blockquote><blockquote>Right Lat. Flexion: [[cervical_rt_lat_flexion_45_norm]]/45 Degrees | Left Lat. Flexion: [[cervical_lt_lat_flexion_45_norm]]/45 Degrees</blockquote><blockquote>Right Rotation: [[cervical_rt_rotation_80_norm]]/80 Degrees | Left Rotation: [[cervical_lt_rotation_80_norm]]/80 Degrees</blockquote><blockquote><p><i>Cervical Spine: Palpation of the cervical spine elicited pain along multiple levels. Range of motion testing further provoked the symptoms, causing a radiating pain.</i></p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Foraminal Compression Test:</strong></i>&nbsp;[[foraminal_compression]]. Positive findings may indicate cervical fracture and/or nerve root encroachment.</blockquote><blockquote><i><strong>Cervical Distraction Test:</strong></i><strong>&nbsp;</strong>[[cervical_distraction]]. Positive findings (such as relief of pain/radiating pain) may indicate nerve root encroachment.&nbsp;</blockquote><blockquote><i><strong>Spurling's Test:</strong></i>&nbsp;[[spurlings]]. Positive findings may indicate cervical fracture and/or nerve root encroachment.</blockquote><blockquote><i><strong>Soto Hall Test:</strong></i>&nbsp;[[soto_hall_test]]. Positive findings indicate cervical strain, sprain or fracture.</blockquote><blockquote><i><strong>Shoulder Depression:&nbsp;</strong></i>[[shoulder_depression]]. Positive findings indicate adhesions of the dural sleeve or nerve roots.&nbsp;</blockquote><blockquote><i><strong>Max Foraminal Compression: </strong></i>[[max_foraminal_compression]]. Positive findings may indicate cervical nerve root encroachment.&nbsp;</blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the cervical musculature revealed tenderness of the [[cervical_muscle_tenderness]] muscles. Trigger points were identified in the [[cervical_muscle_trigger_points]] muscles. Spasms were felt in the [[cervical_muscle_spasms]] muscles.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "cervical_dermatome",
+    "label": "Cervical Dermatome",
+    "options": [
+     "normal dermatomal findings",
+     "findings of hyperesthesia bilaterally",
+     "findings of hypoesthesia bilaterally",
+     "findings of hyperesthesia on the right",
+     "findings of hyperesthesia on the left",
+     "findings of hypoesthesia on the right",
+     "findings of hypoesthesia on the left"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_flexion_60_norm",
+    "label": "Cervical Flexion (60 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_extension_50_norm",
+    "label": "Cervical Extension (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_rt_lat_flexion_45_norm",
+    "label": "Cervical Rt Lat Flexion (45 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_lt_lat_flexion_45_norm",
+    "label": "Cervical Lt Lat Flexion (45 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_rt_rotation_80_norm",
+    "label": "Cervical Rt Rotation (80 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_lt_rotation_80_norm",
+    "label": "Cervical Lt Rotation (80 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "foraminal_compression",
+    "label": "Foraminal Compression",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_distraction",
+    "label": "Cervical Distraction",
+    "options": [
+     "Increase of cervical pain",
+     "Relief of cervical pain",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "spurlings",
+    "label": "Spurlings",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "soto_hall_test",
+    "label": "Soto Hall Test",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_depression",
+    "label": "Shoulder Depression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "max_foraminal_compression",
+    "label": "Max Foraminal Compression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "cervical_muscle_tenderness",
+    "label": "Cervical Muscle Tenderness",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_muscle_trigger_points",
+    "label": "Cervical Muscle Trigger Points",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "cervical_muscle_spasms",
+    "label": "Cervical Muscle Spasms",
+    "options": [
+     "suboccipital",
+     "sternocleidomastoid",
+     "levator scapulae",
+     "cervical paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775361347524",
+  "section": "objective",
+  "buttonName": "Thoracic",
+  "active": true,
+  "body": "<blockquote><b><u>Thoracic Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote><blockquote><blockquote><blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the thoracic musculature revealed tenderness of the [[thoracic_muscle_tenderness]] muscles. Trigger points were identified in the [[thoracic_muscle_trigger_points]] muscles. Spasms were felt in the [[thoracic_muscle_spasms]] muscles.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "thoracic_muscle_tenderness",
+    "label": "Thoracic Muscle Tenderness",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "thoracic_muscle_trigger_points",
+    "label": "Thoracic Muscle Trigger Points",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "thoracic_muscle_spasms",
+    "label": "Thoracic Muscle Spasms",
+    "options": [
+     "upper trapezius",
+     "rhomboid",
+     "thoracic paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775361663782",
+  "section": "objective",
+  "buttonName": "Lumbar",
+  "active": true,
+  "body": "<blockquote><b><u>Lumbar Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote><blockquote><br></blockquote><blockquote><strong><u>Neurological Assessment</u></strong></blockquote><blockquote><i>Sensory</i>: evaluations performed bilaterally with&nbsp;[[lumbar_dermatome]].<strong><u></u></strong></blockquote><blockquote><blockquote><i>Deep Tendon Reflexes</i><strong>&nbsp;</strong>(normal 2+):<br>Patellar: Left 2+, Right 2+&nbsp; | &nbsp;Achilles: Left&nbsp;2+, Right&nbsp;2+&nbsp; | &nbsp;Hamstring: Left&nbsp;2+, Right&nbsp;2+</blockquote><blockquote><br></blockquote><blockquote><p><i>Upper extremity resistive isometric motor testing<strong>&nbsp;</strong></i>(normal 5/5):</p></blockquote></blockquote><blockquote><blockquote>Iliopsoas:<i>&nbsp;</i>Left:&nbsp;5/5&nbsp;Right:&nbsp;5/5 | Quadriceps:<i> </i>Left: &nbsp;5/5&nbsp;Right:&nbsp;5/5 | Hamstrings: Left:&nbsp;5/5 Right:&nbsp;&nbsp;5/5<br>Ant. Tibialis: Left: 5/5&nbsp;Right: 5/5 | Gastrocnemius: Left:&nbsp;5/5&nbsp;Right: 5/5</blockquote><blockquote><br></blockquote><blockquote><blockquote><strong><u>Lumbar Range of Motion</u></strong></blockquote><blockquote>Flexion: [[lumbar_flexion_90_norm]]/90 Degrees | Extension: [[lumbar_extension_30_norm]]/30 Degrees</blockquote><blockquote>Right Lat. Flexion: [[lumbar_rt_lat_flexion_30_norm]]/30 Degrees | Left Lat. Flexion: [[lumbar_lt_lat_flexion_30_norm]]/30 Degrees</blockquote><blockquote>Right Rotation: [[lumbar_rt_rotation_35_norm]]/35 Degrees | Left Rotation: [[lumbar_lt_rotation_35_norm]]/35 Degrees</blockquote><blockquote><p><i>Lumbar Spine: Palpation of the lumbar spine elicited pain along multiple levels. Range of motion testing further provoked the symptoms, causing a radiating pain.</i></p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><blockquote><i><strong>Straight Leg Test: </strong></i>Performed bilaterally. Positive findings of pain on the&nbsp;[[slr]]. Positive findings of pain at an angle of between 30 and 70 degrees may indicate a herniated disc.</blockquote><blockquote><blockquote><i><strong>Milgram's Test: </strong></i>[[milgram_s_test]], [[milgrim_s_time]]. Positive findings may indicate unspecified lumbosacral pathology, such as a herniated disc.<br><i><strong>Kemp's Test:</strong></i>&nbsp;[[kemp_s_test]].&nbsp;Positive findings of pain may indicates medial and/or lateral disc condition.<br><i><strong>Patrick's Test:&nbsp;</strong></i>[[patrick_s_test]]. Positive findings may indicate pathology in the hip/sacroiliac joint space.</blockquote><blockquote><i><strong>Iliac Compression:&nbsp;</strong></i>[[iliac_compression]]. Positive findings may indicate inflammation and/or sprain of the sacroiliac joint however absence of pain does not necessarily rule out sacroliliac involvement.</blockquote></blockquote></blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the lumbar musculature revealed tenderness of the [[lumbar_muscle_tenderness]] muscles. Trigger points were identified in the [[lumbar_muscle_trigger_points]] muscles. Spasms were felt in the [[lumbar_muscle_spasms]] muscles.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "lumbar_dermatome",
+    "label": "Lumbar Dermatome",
+    "options": [
+     "normal dermatomal findings",
+     "findings of hyperesthesia bilaterally",
+     "findings of hypoesthesia bilaterally",
+     "findings of hyperesthesia on the right",
+     "findings of hyperesthesia on the left",
+     "findings of hypoesthesia on the right",
+     "findings of hypoesthesia on the left"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_flexion_90_norm",
+    "label": "Lumbar Flexion (90 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_extension_30_norm",
+    "label": "Lumbar Extension (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_rt_lat_flexion_30_norm",
+    "label": "Lumbar Rt Lat Flexion (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_lt_lat_flexion_30_norm",
+    "label": "Lumbar Lt Lat Flexion (30 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_rt_rotation_35_norm",
+    "label": "Lumbar Rt Rotation (35 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_lt_rotation_35_norm",
+    "label": "Lumbar Lt Rotation (35 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "slr",
+    "label": "SLR",
+    "options": [
+     "right 0-30°",
+     "left 0-30°",
+     "right 30-70°",
+     "left 30-70°",
+     "right 70°+",
+     "left 70°+"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "milgram_s_test",
+    "label": "Milgram's Test",
+    "options": [
+     "Positive w/radiation",
+     "Positive w/o radiation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "milgrim_s_time",
+    "label": "Milgrim's Time",
+    "options": [
+     "0-5 seconds",
+     "6-10 seconds",
+     "11-15 seconds",
+     "15+ seconds"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "kemp_s_test",
+    "label": "Kemp's Test",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "patrick_s_test",
+    "label": "Patrick's Test",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "iliac_compression",
+    "label": "Iliac Compression",
+    "options": [
+     "Positive- equally bilateral",
+     "Positive- right more than left",
+     "Positive- left more than right",
+     "Positive- right sided",
+     "Positive- left sided",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lumbar_muscle_tenderness",
+    "label": "Lumbar Muscle Tenderness",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_muscle_trigger_points",
+    "label": "Lumbar Muscle Trigger Points",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lumbar_muscle_spasms",
+    "label": "Lumbar Muscle Spasms",
+    "options": [
+     "quadratus lumborum",
+     "gluteus medius",
+     "lumbar paraspinal"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775362847720",
+  "section": "objective",
+  "buttonName": "Chest",
+  "active": true,
+  "body": "<blockquote><b><u>Chest Exam</u></b></blockquote><blockquote>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable</blockquote><blockquote><blockquote><blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the chest musculature revealed tenderness of the [[chest_muscle_tenderness]] muscles. Trigger points were identified in the [[chest_muscle_trigger_points]] muscles. Spasms were felt in the [[chest_muscle_spasms]] muscles.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "chest_muscle_tenderness",
+    "label": "Chest Muscle Tenderness",
+    "options": [
+     "pectoralis major",
+     "pectoralis minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "chest_muscle_trigger_points",
+    "label": "Chest Muscle Trigger Points",
+    "options": [
+     "pectoralis major",
+     "pectoralis minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "chest_muscle_spasms",
+    "label": "Chest Muscle Spasms",
+    "options": [],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775501100264",
+  "section": "objective",
+  "buttonName": "Shoulder",
+  "active": true,
+  "body": "<blockquote><blockquote><blockquote><strong><u>Shoulder Exam-&nbsp;[[which_shoulder]]<br></u></strong>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;</blockquote><blockquote><blockquote><strong><u>Shoulder Range of Motion<br></u></strong>Flexion: [[shoulder_flexion_180_norm]]/180 degrees  |  Extension:  [[shoulder_extension_60_norm]]/60 degrees<br>Abduction:&nbsp;&nbsp;[[shoulder_abduction_180_norm]]/180 degrees  |  Adduction:  [[shoulder_adduction_50_norm]]/50 degrees</blockquote></blockquote></blockquote><p>&nbsp;</p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Jobe's Test:</strong></i>&nbsp;[[jobes_test]]. Positive findings are significant for supraspinatus tendonitis and/or impingement of the supraspinatus tendon.</blockquote><blockquote><i><strong>Apley's Scratch:</strong></i>&nbsp;[[apleys_scratch]]. Positive findings of increased pain in the shoulder joint may indicate tendonitis and/or a rotator cuff pathology.</blockquote><blockquote><i><strong>Dawbarn's Test:</strong></i><strong>&nbsp;</strong>[[dawbarns_test]]. Patient indicated increased pain in the sub-acromial bursa area, indicative of subacromial bursitis.</blockquote><blockquote><i><strong>Apprehension Test:</strong>&nbsp;</i>[[apprehension_test]]. Patient indicated increased pain and guarding. This may be indicative of acromioclavicular impingement or anterior glenohumeral instability.</blockquote><blockquote><i><strong>Posterior Apprehension Test:</strong></i>&nbsp;&nbsp;[[posterior_apprehension_test]]. Patient indicated increased pain and guarding in the shoulder joint. This may be indicative of acromioclavicular impingement or chronic posterior dislocation of glenohumeral joint.</blockquote><blockquote>&nbsp;</blockquote><blockquote><strong><u>Musculature<br></u></strong>Palpation of the&nbsp;[[which_shoulder]]&nbsp;shoulder musculature revealed tenderness of the&nbsp;[[shoulder_tenderness]]&nbsp;muscles. Trigger points were identified in the&nbsp;[[shoulder_trigger_points]]&nbsp;muscles. Spasms were felt in the&nbsp;[[shoulder_spasms]]&nbsp;muscles.</blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_shoulder",
+    "label": "Which Shoulder?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_flexion_180_norm",
+    "label": "Shoulder Flexion (180 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_extension_60_norm",
+    "label": "Shoulder Extension (60 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_abduction_180_norm",
+    "label": "Shoulder Abduction (180 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_adduction_50_norm",
+    "label": "Shoulder Adduction (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "jobes_test",
+    "label": "Jobes Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apleys_scratch",
+    "label": "Apleys Scratch",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "dawbarns_test",
+    "label": "Dawbarns Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apprehension_test",
+    "label": "Apprehension Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_apprehension_test",
+    "label": "Posterior Apprehension Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "shoulder_tenderness",
+    "label": "Shoulder Tenderness",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "shoulder_trigger_points",
+    "label": "Shoulder Trigger Points",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "shoulder_spasms",
+    "label": "Shoulder Spasms",
+    "options": [
+     "deltoid",
+     "infraspinatus",
+     "supraspinatus",
+     "teres minor"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775501680195",
+  "section": "objective",
+  "buttonName": "Upper Extremity",
+  "active": true,
+  "body": "<blockquote><blockquote><blockquote><blockquote><strong><u>Upper Extremity Exam-&nbsp;[[which_upper_extremity]]</u></strong><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;<br><strong><u>Musculature</u></strong><br>Palpation of the&nbsp;[[which_upper_extremity]]&nbsp;upper extremity musculature revealed tenderness of the&nbsp;[[upper_extremity_tenderness]]&nbsp;muscles. Trigger points were identified in the&nbsp;[[upper_extremity_trigger_points]]&nbsp;muscles. Spasms were felt in the&nbsp;[[upper_extremity_spasms]]&nbsp;muscles.</blockquote><blockquote><br></blockquote><blockquote><br></blockquote></blockquote></blockquote><blockquote><br></blockquote><blockquote><br></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_upper_extremity",
+    "label": "Which Upper Extremity?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "upper_extremity_tenderness",
+    "label": "Upper Extremity Tenderness",
+    "options": [
+     "bicep",
+     "tricep",
+     "brachialis",
+     "brachioradialis"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "upper_extremity_trigger_points",
+    "label": "Upper Extremity Trigger Points",
+    "options": [
+     "bicep",
+     "tricep",
+     "brachialis",
+     "brachioradialis"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "upper_extremity_spasms",
+    "label": "Upper Extremity Spasms",
+    "options": [
+     "bicep",
+     "tricep",
+     "brachialis",
+     "brachioradialis"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1777933097250",
+  "section": "objective",
+  "buttonName": "Elbow",
+  "active": true,
+  "body": "<blockquote><blockquote><blockquote><blockquote><strong><u>Elbow-&nbsp;[[which_elbow]]</u></strong><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>\n<b><u>Elbow Range of Motion</u></b></blockquote><blockquote>Flexion:  [[elbow_flexion_140_norm]]/140 degrees  |  Extension: [[elbow_extension_0_norm]]/0 degrees\n<br><strong><u>Orthopedic Assessment</u></strong><br><i><strong>Cozen's Test:</strong></i>&nbsp;[[cozens_test]]. Positive findings indicate the possible presence of lateral epicondylitis, commonly known as tennis elbow.<br><i><strong>Reverse Cozen's Test:</strong></i>&nbsp;[[reverse_cozens_test]]. Positive findings indicate the possible presence of medial epicondylitis, commonly known as golfer's elbow.<br><i><strong>Valgus Stress Test:</strong></i>&nbsp;[[valgus_stress_test_elbow]]. Positive findings indicate a pathology with the medial (ulnar) collateral ligament.<br><i><strong>Varus Stress Test:</strong></i>&nbsp;[[varus_stress_test_elbow]]. Positive findings indicate a pathology with the lateral (radial) collateral ligament.<br></blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_elbow",
+    "label": "Which Elbow?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "elbow_flexion_140_norm",
+    "label": "Elbow Flexion (140 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "elbow_extension_0_norm",
+    "label": "Elbow Extension (0 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cozens_test",
+    "label": "Cozens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "reverse_cozens_test",
+    "label": "Reverse Cozens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "valgus_stress_test_elbow",
+    "label": "Valgus Stress Test (Elbow)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "varus_stress_test_elbow",
+    "label": "Varus Stress Test (Elbow)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775502010942",
+  "section": "objective",
+  "buttonName": "Wrist/Hand",
+  "active": true,
+  "body": "<blockquote><blockquote><blockquote><blockquote><strong><u>Wrist/Hand Exam-&nbsp;</u></strong><span style=\"font-weight: bolder;\"><u>[[which_wrist_hand]]</u></span><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>\n<b><u>Wrist/Hand Range of Motion</u></b></blockquote><blockquote>Flexion:  [[wrist_hand_flexion_90_norm]]/90 degrees  |  Extension: [[wrist_hand_extension_70_norm]]/70 degrees&nbsp;\nAbduction:  [[wrist_hand_adduction_65_norm]]/25 degrees  |  Adduction: [[wrist_hand_adduction_65_norm]]65 degrees \n<br><strong><u>Orthopedic Assessment</u></strong><br><i><strong>Phalen's Test:</strong></i>&nbsp;[[phalens_test]]. Positive findings of sensory numbness, tingling or paresthesia indicate possible carpal tunnel syndrome.</blockquote><blockquote><i><strong>Reverse Phalen's Test:</strong></i>&nbsp;[[reverse_phalens_test]]. Positive findings of sensory numbness, tingling or paresthesia indicate possible median nerve entrapment.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_wrist_hand",
+    "label": "Which Wrist/Hand?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_flexion_90_norm",
+    "label": "Wrist/Hand Flexion (90 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_extension_70_norm",
+    "label": "Wrist/Hand Extension (70 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_abduction_25_norm",
+    "label": "Wrist Hand Abduction (25 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "wrist_hand_adduction_65_norm",
+    "label": "Wrist Hand Adduction (65 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "phalens_test",
+    "label": "Phalens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "reverse_phalens_test",
+    "label": "Reverse Phalens Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775502016214",
+  "section": "objective",
+  "buttonName": "Lower Extremity",
+  "active": true,
+  "body": "<blockquote><u style=\"\"><b>Lower Extremity Exam-&nbsp;</b></u><span style=\"font-weight: bolder;\"><u>[[which_lower_extremity]]</u></span><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;<br><strong><u>Musculature</u></strong><br>Palpation of the&nbsp;[[which_lower_extremity]]&nbsp;lower extremity musculature revealed tenderness of the&nbsp;<u>[[lower_extremity_tenderness]]</u>&nbsp;muscles. Trigger points were identified in the&nbsp;<u>[[lower_extremity_trigger_points]]</u>&nbsp;muscles. Spasms were felt in the&nbsp;<u>[[lower_extremity_spasms]]</u>&nbsp;muscles.</blockquote><blockquote><br></blockquote><blockquote><br></blockquote>",
+  "questions": [
+   {
+    "id": "which_lower_extremity",
+    "label": "Which Lower Extremity?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lower_extremity_tenderness",
+    "label": "Lower Extremity Tenderness",
+    "options": [
+     "quadriceps",
+     "hamstrings",
+     "anterior tibialis",
+     "gastrocnemius"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lower_extremity_trigger_points",
+    "label": "Lower Extremity Trigger Points",
+    "options": [
+     "quadriceps",
+     "hamstrings",
+     "anterior tibialis",
+     "gastrocnemius"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "lower_extremity_spasms",
+    "label": "Lower Extremity Spasms",
+    "options": [
+     "quadriceps",
+     "hamstrings",
+     "anterior tibialis",
+     "gastrocnemius"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775502024129",
+  "section": "objective",
+  "buttonName": "Knee",
+  "active": true,
+  "body": "<blockquote><blockquote><blockquote><blockquote><strong><u>Knee Exam-&nbsp;</u></strong><span style=\"font-weight: bolder;\"><u>[[which_knee]]</u></span><br>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;<br><strong><u>Knee Range of Motion</u></strong><br>Flexion:  [[knee_flexion_135_norm]]/135 degrees  |  Extension:&nbsp;[[knee_extension_0_norm]]/0 degrees</blockquote><p>&nbsp;</p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Anterior Drawer Test:&nbsp;</strong></i>[[anterior_drawer_test]]. Positive findings indicate a pathology with the anterior cruciate ligament.</blockquote><blockquote><i><strong>Posterior Drawer Test:&nbsp;</strong></i>[[posterior_drawer_test]]. Positive findings indicate a pathology with the posteriorcruciate ligament.</blockquote><blockquote><i><strong>Valgus Stress Test:</strong></i>&nbsp;[[valgus_stress_test_knee]]. Positive findings indicate a pathology with the medial collateral ligament.</blockquote><blockquote><i><strong>Varus Stress Test:</strong></i>&nbsp;[[varus_stress_test_knee]]. Positive findings indicate a pathology with the lateral collateral ligament.</blockquote><blockquote><i><strong>Apley's Compression Test:&nbsp;</strong></i>[[apleys_compression_test]]. Positive findings may indicate pathology with the menisci.</blockquote><blockquote><i><strong>Apley's Distraction Test:&nbsp;</strong></i>&nbsp;[[apley_s_distraction_test]]. Positive findings may indicate pathology with the collateral ligaments of the knee.</blockquote></blockquote></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "which_knee",
+    "label": "Which Knee?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "knee_flexion_135_norm",
+    "label": "Knee Flexion (135 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "knee_extension_0_norm",
+    "label": "Knee Extension (0 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "anterior_drawer_test",
+    "label": "Anterior Drawer Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_drawer_test",
+    "label": "Posterior Drawer Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "valgus_stress_test_knee",
+    "label": "Valgus Stress Test (Knee)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "varus_stress_test_knee",
+    "label": "Varus Stress Test (Knee)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apleys_compression_test",
+    "label": "Apleys Compression Test",
+    "options": [
+     "Pain w/ internal & external rotation",
+     "Pain w/internal rotation",
+     "Pain w/external rotation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "apley_s_distraction_test",
+    "label": "Apley's Distraction Test",
+    "options": [
+     "Pain w/ internal & external rotation",
+     "Pain w/internal rotation",
+     "Pain w/external rotation",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-objective-1775502027511",
+  "section": "objective",
+  "buttonName": "Ankle/Foot",
+  "active": true,
+  "body": "<blockquote><blockquote><blockquote><blockquote><b><u>Ankle/Foot Exam-[[which_ankle_foot]] </u></b><strong><u><br></u></strong>Abrasions: Unremarkable &nbsp;| &nbsp;Swelling: Unremarkable &nbsp;| &nbsp;Bruising: Unremarkable<br>&nbsp;<br><strong><u>Ankle Range of Motion<br></u></strong>Flexion:  [[ankle_dorsiflexion_20_norm]]/50 degrees  |  Extension:&nbsp;[[ankle_plantar_flexion_50_norm]]/20 degrees</blockquote><blockquote>&nbsp;<br><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Anterior Drawer Test:&nbsp;</strong></i>[[anterior_drawer_test_ankle]]. Positive findings indicate an anterior talofibular problem.</blockquote><blockquote><i><strong>Posterior Drawer Test:&nbsp;</strong></i>[[posterior_drawer_test_ankle]]. Positive findings indicate a posterior talofibular problem.</blockquote><blockquote><i><strong>Medial Stability Test Test:&nbsp;</strong></i>[[medial_stability_test]]. Positive findings indicate a possible deltoid ligament injury.</blockquote><blockquote><i><strong>Lateral Stability Test:&nbsp;</strong></i>[[lateral_stability_test]]. Positive findings indicate a possible calcaneofibular ligament injury.</blockquote></blockquote></blockquote><blockquote><br></blockquote><blockquote><br></blockquote><br></blockquote>",
+  "questions": [
+   {
+    "id": "which_ankle_foot",
+    "label": "Which Ankle/Foot?",
+    "options": [
+     "right",
+     "left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "ankle_plantar_flexion_50_norm",
+    "label": "Ankle Plantar Flexion (50 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "ankle_dorsiflexion_20_norm",
+    "label": "Ankle Dorsiflexion (20 Norm)",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "anterior_drawer_test_ankle",
+    "label": "Anterior Drawer Test (Ankle)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "posterior_drawer_test_ankle",
+    "label": "Posterior Drawer Test (Ankle)",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "medial_stability_test",
+    "label": "Medial Stability Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "lateral_stability_test",
+    "label": "Lateral Stability Test",
+    "options": [
+     "Positive",
+     "Negative",
+     "Did Not Perform"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-assessment-1775507640292",
+  "section": "assessment",
+  "buttonName": "Imaging Taken",
+  "active": true,
+  "body": "At this time, further imaging is not needed as patient has already completed them as part of their prior care treatment.",
+  "questions": []
+ },
+ {
+  "id": "macro-assessment-1775504608111",
+  "section": "assessment",
+  "buttonName": "X-Ray Necessary",
+  "active": true,
+  "body": "<blockquote><strong>X-Ray Imaging Necessary.</strong>&nbsp;Based upon {{MR_MRS_MS_LAST_NAME}}'s history and clinical findings, I am ordering the following X-Rays to rule out anatomical and biomechanical pathology: [[x_rays]].</blockquote><blockquote><br><blockquote><i>*“Among humans, there is no evidence of a carcinogenic effect for acute irradiation”. Diagnostic x-rays have had virtually no negative adverse health sequelae based upon this and the totality of other literature.</i><br><i>Tubiana, M., Feinendegen, L. E., Yang, C., &amp; Kaminski, J. M. (2009). The linear no-threshold relationship is inconsistent with radiation biologic and experimental data.&nbsp;Radiology,&nbsp;251(1), 13-22&nbsp;</i><br><i>*“The use of X-ray has been found to be significantly consistent in accuracy and repeatability in assessing osseous pathology.”</i><br><i>Tracy, L. M., Temple, S. M., Bennett, D. C., Sprayberry, K. A., Makagon, M. M., &amp; Blatchford, R. A. (2019). The Reliability and Accuracy of Palpation, Radiography, and Sonography for the Detection of Keel Bone Damage. Animals, 9(11), 894.</i><br><i>*“When utilizing X-ray, digitization, and measurement protocols in conjunction with the coordinate system created by Panjabi et al. and digitized directly into a computer, it assures accuracy in reporting biomechanics and stability.”&nbsp;</i><br><i>Lin, R. M., Tsai, K. H., Chu, L. P., &amp; Chang, P. Q. (2001). Characteristics of sagittal vertebral alignment in flexion determined by dynamic radiographs of the cervical spine. Spine, 26(3), 256-261</i></blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "x_rays",
+    "label": "X-Rays:",
+    "options": [
+     "cervical",
+     "thoracic",
+     "lumbar",
+     "right shoulder",
+     "right elbow",
+     "right hand",
+     "right wrist",
+     "right knee",
+     "right ankle",
+     "right foot",
+     "left shoulder",
+     "left elbow",
+     "left hand",
+     "left wrist",
+     "left knee",
+     "left ankle",
+     "left foot"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-assessment-1775507651982",
+  "section": "assessment",
+  "buttonName": "X-Ray Refusal",
+  "active": true,
+  "body": "Patient declined x-rays due to radiation concerns.",
+  "questions": []
+ },
+ {
+  "id": "macro-assessment-1775507820506",
+  "section": "assessment",
+  "buttonName": "X-Ray Review",
+  "active": true,
+  "body": "<blockquote><strong><u>Radiological Exam<br></u></strong>I have reviewed the x-ray reports of the [[x_ray_review]]&nbsp;taken on [[date_of_xray]]&nbsp;with the patient.</blockquote>",
+  "questions": [
+   {
+    "id": "x_ray_review",
+    "label": "X-Ray Review:",
+    "options": [
+     "cervical spine",
+     "thoracic spine",
+     "lumbar spine",
+     "chest",
+     "hip",
+     "right shoulder",
+     "right arm",
+     "right elbow",
+     "right wrist",
+     "right hand",
+     "right leg",
+     "right knee",
+     "right ankle",
+     "right foot",
+     "left shoulder",
+     "left arm",
+     "left elbow",
+     "left wrist",
+     "left hand",
+     "left knee",
+     "left leg",
+     "left ankle",
+     "left foot"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "date_of_xray",
+    "label": "Date of Xray",
+    "options": [],
+    "dateInput": true,
+    "multiSelect": false,
+    "dateFillFrom": "xrayCompleted"
+   }
+  ]
+ },
+ {
+  "id": "macro-assessment-1775507665265",
+  "section": "assessment",
+  "buttonName": "MRI Brain",
+  "active": true,
+  "body": "<blockquote style=\"margin-left:0pt;\"><strong><u>Brain MRI:</u>&nbsp;</strong>{{MR_MRS_MS_LAST_NAME}}has been in a recent trauma and is reporting symptoms of possible brain injury. I have ordered a brain MRI without contrast including SWI (Susceptibility Weighted Imaging) in order to determine an accurate diagnosis, prognosis and treatment plan as well as determine the necessity of neurosurgical referral.<br>&nbsp;<br><i>*J Neurotrauma.&nbsp;2016 Jan 1;33(1):10-21. doi: 10.1089/neu.2014.3856. Epub 2015 May 26. Susceptibility Weighted&nbsp;Imaging&nbsp;and Mapping of&nbsp;Micro-Hemorrhages and Major Deep Veins after&nbsp;Traumatic&nbsp;Brain&nbsp;Injury. Liu J1,2,&nbsp;Xia S3,&nbsp;Hanks R4,&nbsp;Wiseman N5,&nbsp;Peng C6,&nbsp;Zhou S1,&nbsp;Haacke EM2,7,&nbsp;Kou Z2,7.</i></blockquote>",
+  "questions": []
+ },
+ {
+  "id": "macro-assessment-1775507705479",
+  "section": "assessment",
+  "buttonName": "MRI Necessary",
+  "active": true,
+  "body": "<blockquote><strong><u>MRI Necessary:</u>&nbsp;</strong>Based on the presentation of pain that has persisted after approximately one month of conservative care, the following advanced imaging is being ordered: [[mri_s]].\n\n<ol><li>Ref: McDonald, M. A., et al. \"ACR Appropriateness Criteria® cervical neck pain or cervical radiculopathy.\" Journal of the American College of Radiology 16.5 (2019): S57-S76.</li><li>Ref: Adelsmayr, G., et al. \"The value of MRI compared to conventional radiography in analyzing morphologic changes in the spine in axial spondylarthritis.\" Insights into Imaging 12.1 (2021): 1-9.</li><li>Ref: Beckmann, N. M., et al. \"ACR appropriateness criteria® suspected spine trauma.\" Journal of the American College of Radiology 16.5 (2019): S264-S285.</li><li>Ref: Amini, B., et al. \"ACR Appropriateness Criteria® Shoulder Pain—Traumatic.\" Journal of the American College of Radiology 15.5 (2018): S171-S188.</li><li>Ref: Small, K. M., et al. \"ACR Appropriateness Criteria® Chronic Elbow Pain.\" Journal of the American College of Radiology 18.11 (2021): S270-S281.</li><li>Ref: Fox, M. G., et al. \"ACR Appropriateness Criteria® Chronic Knee Pain.\" Journal of the American College of Radiology 15.11 (2018): S302-S312.</li></ol></blockquote>",
+  "questions": [
+   {
+    "id": "mri_s",
+    "label": "MRI's:",
+    "options": [
+     "cervical",
+     "thoracic",
+     "lumbar",
+     "right shoulder",
+     "right elbow",
+     "right knee",
+     "right hand",
+     "right wrist",
+     "right ankle",
+     "right foot",
+     "left shoulder",
+     "left elbow",
+     "left knee",
+     "left hand",
+     "left wrist",
+     "left ankle",
+     "left foot"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-assessment-1775508138895",
+  "section": "assessment",
+  "buttonName": "MRI Review",
+  "active": true,
+  "body": "<blockquote><blockquote><strong><u>Magnetic Resonance Imaging<br></u></strong>I have reviewed the MRI reports of the [[mri_review]]&nbsp;taken on [[date_of_mri]] with the patient.</blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "mri_review",
+    "label": "MRI Review:",
+    "options": [
+     "cervical spine",
+     "thoracic spine",
+     "lumbar spine",
+     "brain",
+     "chest",
+     "hip",
+     "abdomen",
+     "right shoulder",
+     "right arm",
+     "right elbow",
+     "right wrist",
+     "right hand",
+     "right knee",
+     "right leg",
+     "right ankle",
+     "right foot",
+     "left shoulder",
+     "left arm",
+     "left elbow",
+     "left wrist",
+     "left hand",
+     "left knee",
+     "left leg",
+     "left ankle",
+     "left foot"
+    ],
+    "multiSelect": true
+   },
+   {
+    "id": "date_of_mri",
+    "label": "Date of MRI:",
+    "options": [],
+    "dateInput": true,
+    "multiSelect": false,
+    "dateFillFrom": "mriCompleted"
+   }
+  ]
+ },
+ {
+  "id": "macro-assessment-1775508236668",
+  "section": "assessment",
+  "buttonName": "Pregnancy Imaging",
+  "active": true,
+  "body": "<blockquote><strong>Pregnancy and Imaging.</strong>&nbsp;Due to {{MR_MRS_MS_LAST_NAME}}&nbsp;being pregnant, all radiographic and advanced imaging procedures are on hold. Should her pain persist, we will make a decision to image post-delivery. For now, her condition will be evaluated based on physical examination and correlation to her symptoms.</blockquote>",
+  "questions": []
+ },
+ {
+  "id": "macro-assessment-1789266354680",
+  "section": "assessment",
+  "buttonName": "Specialist Referral",
+  "active": true,
+  "body": "<p><b><u>Referral for Specialist:</u></b> Based on the presentation of pain and clinical findings, an evaluation with a specialist is being ordered to determine if intervention is indicated. Patient is being referred to: {{SPECIALIST_REFERRED}}.</p>",
+  "questions": []
+ },
+ {
+  "id": "macro-assessment-1775508260712",
+  "section": "assessment",
+  "buttonName": "No Further Imaging",
+  "active": true,
+  "body": "<blockquote>Patient is responding well to the current treatment plan, with noticeable improvements in symptoms and functional capacity. At this time, based on clinical progress, further imaging is not deemed necessary. Continued care as planned is recommended.</blockquote>",
+  "questions": []
+ },
+ {
+  "id": "macro-plan-1775508407164",
+  "section": "plan",
+  "buttonName": "Specialist Referral",
+  "active": true,
+  "body": "<blockquote><strong><u>Referral for Specialist:</u> </strong>Based on the presentation of pain and clinical findings, an evaluation with a specialist is being ordered to determine if intervention is indicated. Patient is being referred to: {{SPECIALIST_REFERRED}}.<br></blockquote>",
+  "questions": []
+ },
+ {
+  "id": "macro-plan-1775508639777",
+  "section": "plan",
+  "buttonName": "Pregnancy Pause",
+  "active": true,
+  "body": "<b><u>Pregnancy: </u></b>Due to {{MR_MRS_MS_LAST_NAME}}'s pregnancy, chiropractic treatment will be temporarily suspended as a precautionary measure to prioritize her maternal and fetal health. While chiropractic care can often be safely adapted for pregnant patients, the decision to pause treatment reflects an individualized approach to her care, ensuring alignment with best practices and her current health needs. This suspension of care is intended to minimize any potential risks and to allow for the reevaluation of her condition postpartum, at which point treatment can be safely resumed to address any residual or new concerns.",
+  "questions": []
+ },
+ {
+  "id": "macro-plan-1775508768501",
+  "section": "plan",
+  "buttonName": "Pregnancy Resume",
+  "active": true,
+  "body": "<b><u>Pregnancy:</u></b> Following the successful completion of&nbsp;{{MR_MRS_MS_LAST_NAME}}'s pregnancy and her transition into the postpartum period, chiropractic treatment may now safely resume. This decision is based on a thorough reassessment of her current health status and any musculoskeletal concerns that may have arisen or persisted during pregnancy. Resuming care at this stage aims to support her recovery, address any residual discomfort, and restore optimal function. The treatment plan will be tailored to accommodate her postpartum needs and overall well-being, ensuring a safe and effective approach to her ongoing care.",
+  "questions": []
+ },
+ {
+  "id": "macro-plan-1775508841601",
+  "section": "plan",
+  "buttonName": "Head",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>Head:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed",
+    "options": [
+     "LLLT",
+     "Therapeutic Massage"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775508987417",
+  "section": "plan",
+  "buttonName": "Cervical",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>Cervical:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509032316",
+  "section": "plan",
+  "buttonName": "Thoracic",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>Thoracic:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509044852",
+  "section": "plan",
+  "buttonName": "Lumbar",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>Lumbar:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509055757",
+  "section": "plan",
+  "buttonName": "Shoulder",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Shoulder:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509066631",
+  "section": "plan",
+  "buttonName": "Arm/Forearm",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Arm/Forearm:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1785177079358",
+  "section": "plan",
+  "buttonName": "Elbow",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Elbow:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509079301",
+  "section": "plan",
+  "buttonName": "Wrist/Hand",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Wrist/Hand:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509093175",
+  "section": "plan",
+  "buttonName": "Hip",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Hip:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509103515",
+  "section": "plan",
+  "buttonName": "Thigh",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Thigh:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509113591",
+  "section": "plan",
+  "buttonName": "Knee",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Knee:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509137399",
+  "section": "plan",
+  "buttonName": "Lower Leg",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Lower Leg:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509146310",
+  "section": "plan",
+  "buttonName": "Ankle/Foot",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<strong><u>[[left_right]] Ankle/Foot:</u></strong>&nbsp;[[treatments_performed]]",
+  "questions": [
+   {
+    "id": "left_right",
+    "label": "Left/Right",
+    "options": [
+     "Right",
+     "Left"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "treatments_performed",
+    "label": "Treatments Performed:",
+    "options": [
+     "Spinal Decompression",
+     "LLLT",
+     "Shockwave",
+     "ADJ (1-2)",
+     "ADJ (3-4)",
+     "ADJ (Extremity)",
+     "TPT",
+     "TPT w/CMT",
+     "Manual Traction",
+     "Manual Traction w/CMT",
+     "Ultrasound",
+     "Therapeutic Massage",
+     "IST",
+     "Therapeutic Exercise",
+     "EMS",
+     "Cryotherapy",
+     "Neuromuscular Re-Education",
+     "Vasopneumatic Therapy",
+     "Paraffin",
+     "Infrared"
+    ],
+    "multiSelect": true,
+    "linksCharges": true,
+    "optionCharges": {
+     "EMS": {
+      "name": "Electrical Muscle Stimulation",
+      "unitPrice": 35,
+      "procedureCode": "97014"
+     },
+     "IST": {
+      "name": "Inter-Segmental Traction",
+      "unitPrice": 45,
+      "procedureCode": "97012"
+     },
+     "TPT": {
+      "name": "Trigger Point Therapy",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "LLLT": {
+      "name": "Low Level Laser Therapy",
+      "unitPrice": 100,
+      "procedureCode": "97039"
+     },
+     "Infrared": {
+      "name": "Infrared Therapy",
+      "unitPrice": 45,
+      "procedureCode": "97026"
+     },
+     "Paraffin": {
+      "name": "Paraffin",
+      "unitPrice": 35,
+      "procedureCode": "97018"
+     },
+     "ADJ (1-2)": {
+      "name": "Chiropractic Manipulation 1-2 Regions",
+      "unitPrice": 65,
+      "procedureCode": "98940"
+     },
+     "ADJ (3-4)": {
+      "name": "Chiropractic Manipulation 3-4 Regions",
+      "unitPrice": 125,
+      "procedureCode": "98941"
+     },
+     "Shockwave": {
+      "name": "Extracorporeal Shockwave Therapy",
+      "unitPrice": 125,
+      "procedureCode": "0101T"
+     },
+     "TPT w/CMT": {
+      "name": "Trigger Point Therapy w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Ultrasound": {
+      "name": "Ultrasound",
+      "unitPrice": 45,
+      "procedureCode": "97035"
+     },
+     "Cryotherapy": {
+      "name": "Cryotherapy",
+      "unitPrice": 45,
+      "procedureCode": "97010"
+     },
+     "ADJ (Extremity)": {
+      "name": "Chiropractic Manipulation Extraspinal 1+",
+      "unitPrice": 45,
+      "procedureCode": "98943"
+     },
+     "Manual Traction": {
+      "name": "Manual Traction",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Therapeutic Massage": {
+      "name": "Therapeutic Massage",
+      "unitPrice": 45,
+      "procedureCode": "97124"
+     },
+     "Spinal Decompression": {
+      "name": "Spinal Decompression",
+      "unitPrice": 250,
+      "procedureCode": "S9090"
+     },
+     "Therapeutic Exercise": {
+      "name": "Therapeutic Exercises",
+      "unitPrice": 45,
+      "procedureCode": "97110"
+     },
+     "Manual Traction w/CMT": {
+      "name": "Manual Traction w/CMT",
+      "unitPrice": 65,
+      "procedureCode": "97140"
+     },
+     "Vasopneumatic Therapy": {
+      "name": "Vasopneumatic Therapy",
+      "unitPrice": 80,
+      "procedureCode": "97016"
+     },
+     "Neuromuscular Re-Education": {
+      "name": "Neuromuscular Re-Education",
+      "unitPrice": 75,
+      "procedureCode": "97112"
+     }
+    }
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775509165251",
+  "section": "plan",
+  "buttonName": "Exercises",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<u style=\"font-weight: bold;\">Exercises:</u> [[exercises_performed]]",
+  "questions": [
+   {
+    "id": "exercises_performed",
+    "label": "Exercises Performed",
+    "options": [
+     "Ankle Rocker",
+     "Anterior Tibialis Bar",
+     "Dumbbells",
+     "Elastic Bands",
+     "Foam Roller",
+     "Grip Strength",
+     "Knee Sliders",
+     "Seated Bicycle",
+     "Shoulder Pulleys",
+     "Shoulder Wheel",
+     "T-Bar",
+     "Therapy Putty"
+    ],
+    "multiSelect": true
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775510790461",
+  "section": "plan",
+  "buttonName": "Spinal Decompression",
+  "folder": "Treatments",
+  "active": true,
+  "body": "<blockquote><strong><u>Spinal Decompression<br></u></strong><blockquote>Disc Level:&nbsp;[[targeted_segment]]&nbsp;| Program:&nbsp;[[which_program]]&nbsp;| Weight:&nbsp;[[weight]]&nbsp;|&nbsp;Cycles:&nbsp;[[cycles]]</blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "targeted_segment",
+    "label": "Targeted Segment:",
+    "options": [
+     "Cervical (flat)",
+     "Lumbar (flat)",
+     "C1-C2",
+     "C2-C3",
+     "C3-C4",
+     "C4-C5",
+     "C5-C6",
+     "C6-C7",
+     "C7-T1",
+     "L1-L2",
+     "L2-L3",
+     "L3-L4",
+     "L4-L5",
+     "L5-S1"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "which_program",
+    "label": "Which Program?",
+    "options": [
+     "Legacy 1",
+     "Legacy 2",
+     "Legacy 3",
+     "Legacy 4",
+     "Legacy 5",
+     "Legacy 6",
+     "Legacy 7"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "weight",
+    "label": "Weight",
+    "options": [],
+    "multiSelect": false
+   },
+   {
+    "id": "cycles",
+    "label": "Cycles",
+    "options": [],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775511007829",
+  "section": "plan",
+  "buttonName": "Patient Discomfort",
+  "folder": "Treatments",
+  "active": true,
+  "body": "Patient expressed discomfort from previous treatment, we will reduce the current weight and follow patients comfort.",
+  "questions": []
+ },
+ {
+  "id": "macro-plan-1775511028751",
+  "section": "plan",
+  "buttonName": "Patient Comfort",
+  "folder": "Treatments",
+  "active": true,
+  "body": "Patient expressed they are no longer feeling discomfort from the current force and would like to continue increasing weight.",
+  "questions": []
+ },
+ {
+  "id": "macro-plan-1775511046555",
+  "section": "plan",
+  "buttonName": "Begin Decompression",
+  "active": true,
+  "body": "<blockquote><strong><u>Non-Surgical Spinal Decompression Treatment<br></u></strong><blockquote>{{MR_MRS_MS_LAST_NAME}}&nbsp;has been informed of the benefits of non-surgical spinal decompression therapy,&nbsp;{{HE_SHE}} will undergo [[how_many_treatments]]&nbsp;treatments of their [[which_region]].</blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "how_many_treatments",
+    "label": "How Many Treatments?",
+    "options": [
+     "10",
+     "12",
+     "15"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "which_region",
+    "label": "Which Region?",
+    "options": [
+     "cervical spine",
+     "lumbar spine"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775511259838",
+  "section": "plan",
+  "buttonName": "2nd Region Decompression",
+  "active": true,
+  "body": "<blockquote><blockquote>{{MR_MRS_MS_LAST_NAME}}&nbsp;will also undergo [[how_many_treatments]]&nbsp;treatments of their [[which_region]].</blockquote></blockquote>",
+  "questions": [
+   {
+    "id": "how_many_treatments",
+    "label": "How Many Treatments?",
+    "options": [
+     "10",
+     "12",
+     "15"
+    ],
+    "multiSelect": false
+   },
+   {
+    "id": "which_region",
+    "label": "Which Region?",
+    "options": [
+     "cervical spine",
+     "lumbar spine"
+    ],
+    "multiSelect": false
+   }
+  ]
+ },
+ {
+  "id": "macro-plan-1775795256652",
+  "section": "plan",
+  "buttonName": "Completed Treatment",
+  "active": true,
+  "body": "{{MR_MRS_MS_LAST_NAME}} has completed their course of treatment. They are officially discharged from our care as of today. For further details regarding the transition and long-term maintenance strategy, please consult the attached discharge summary.",
+  "questions": []
+ },
+ {
+  "id": "macro-assessment-1783026906532",
+  "section": "assessment",
+  "buttonName": "Continue Conservative Care",
+  "active": true,
+  "body": "<p>At this time, {{MR_MRS_MS_LAST_NAME}} would like to continue with conservative chiropractic care. The need for further advanced imaging will be considered at their next evaluation.</p>",
+  "questions": []
+ }
+]

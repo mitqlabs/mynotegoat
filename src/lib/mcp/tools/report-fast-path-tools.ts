@@ -59,6 +59,11 @@ import {
   type RomUpdateInput,
 } from "@/lib/encounter-copy-forward";
 import {
+  applyMacroPromptUpdates,
+  buildMacroChoicesForExam,
+  type MacroPromptUpdateInput,
+} from "@/lib/mcp/macro-choices";
+import {
   encounterSections,
   type EncounterChargeEntry,
   type EncounterMacroRunRecord,
@@ -172,6 +177,8 @@ interface OfficeReportConfig {
   priceSchedules: PriceScheduleConfig;
   treatmentPlansByPatient: Record<string, TreatmentPlan[]>;
   treatmentPlanSettings: TreatmentPlanSettings;
+  /** "office" when the office saved its own macro library, else NoteGoat's built-in macros. */
+  macroLibrarySource: "office" | "built_in";
 }
 
 async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportConfig | null> {
@@ -184,7 +191,10 @@ async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportCo
   ]);
   if (!kv) return null;
 
-  const macroLibrary = normalizeMacroLibrary(kv.get(MACRO_LIBRARY_KEY));
+  const rawMacroLibrary = kv.get(MACRO_LIBRARY_KEY) as { templates?: unknown } | undefined;
+  const macroLibrarySource: "office" | "built_in" =
+    rawMacroLibrary && Array.isArray(rawMacroLibrary.templates) && rawMacroLibrary.templates.length ? "office" : "built_in";
+  const macroLibrary = normalizeMacroLibrary(rawMacroLibrary);
   const billingLibrary = normalizeBillingMacroLibrary(kv.get(BILLING_MACROS_KEY));
   const priceSchedules = normalizePriceSchedules(kv.get(PRICE_SCHEDULES_KEY));
   const treatmentPlanSettings = normalizeTreatmentPlanSettings(kv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS));
@@ -197,7 +207,7 @@ async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportCo
     }
   }
 
-  return { macroLibrary, billingLibrary, priceSchedules, treatmentPlansByPatient, treatmentPlanSettings };
+  return { macroLibrary, macroLibrarySource, billingLibrary, priceSchedules, treatmentPlansByPatient, treatmentPlanSettings };
 }
 
 function hasAnySoapText(enc: Pick<EncounterFullRow, "soap">): boolean {
@@ -504,6 +514,14 @@ export const reportSessionPlanTool: ToolDef = {
         previous_rom: extractObjectiveRom(baselineObj),
         previous_musculature: extractObjectiveMusculature(baselineObj),
         previous_orthopedic_tests: baselineOrthopedic(baselineObj),
+        macro_choices: buildMacroChoicesForExam(
+          [
+            { soap: e.soap, macroRuns: e.macro_runs },
+            ...(source ? [{ soap: source.soap, macroRuns: source.macro_runs }] : []),
+          ],
+          cfg.macroLibrary,
+          cfg.macroLibrarySource,
+        ),
         current_rom: extractObjectiveRom(e.soap.objective),
         current_musculature: extractObjectiveMusculature(e.soap.objective),
         current_orthopedic_tests: baselineOrthopedic(e.soap.objective),
@@ -535,6 +553,11 @@ export const reportSessionPlanTool: ToolDef = {
         previous_rom: extractObjectiveRom(baselineObj),
         previous_musculature: extractObjectiveMusculature(baselineObj),
         previous_orthopedic_tests: baselineOrthopedic(baselineObj),
+        macro_choices: buildMacroChoicesForExam(
+          source ? [{ soap: source.soap, macroRuns: source.macro_runs }] : [],
+          cfg.macroLibrary,
+          cfg.macroLibrarySource,
+        ),
       });
     }
     reExams.sort((a, b) => (dateKey(String(a.date)) ?? 0) - (dateKey(String(b.date)) ?? 0));
@@ -904,6 +927,15 @@ export const copyForwardReexamTool: ToolDef = {
         },
         previous_rom: previousRom,
         previous_musculature: previousMusculature,
+        macro_choices: buildMacroChoicesForExam(
+          [
+            { soap: previewCopy.nextSoap ?? sourceEnc.soap, macroRuns: previewCopy.nextMacroRuns ?? sourceEnc.macro_runs },
+            { soap: sourceEnc.soap, macroRuns: sourceEnc.macro_runs },
+            ...(targetEnc ? [{ soap: targetEnc.soap, macroRuns: targetEnc.macro_runs }] : []),
+          ],
+          cfg.macroLibrary,
+          cfg.macroLibrarySource,
+        ),
         initial_orthopedic_tests: copyInitialOrthopedic,
         previous_orthopedic_tests: copyInitialExam
           ? filterOrthopedicToInitial(extractObjectiveOrthopedic(sourceEnc.soap.objective), copyInitialOrthopedic)
@@ -1138,7 +1170,10 @@ export const confirmCopyForwardReexamTool: ToolDef = {
 const romUpdateSchema = z.object({
   region: z.string().trim().min(1).max(60),
   movement: z.string().trim().min(1).max(80),
-  degrees: z.number().min(0).max(360).optional(),
+  degrees: z
+    .union([z.number().min(0).max(360), z.string().trim().min(1).max(20)])
+    .optional()
+    .describe('New degrees, e.g. 30. "30/60" is also accepted; the "/60" normal stays as written unless normal is given.'),
   normal: z.number().min(0).max(360).optional(),
   quality: z.string().trim().min(1).max(80).optional(),
   pain: z.enum(["with pain", "without pain", "pain-limited"]).optional(),
@@ -1206,6 +1241,19 @@ const orthopedicUpdatesSchema = z.object({
   add: z.array(z.object({ region: z.string().trim().max(60).optional(), text: z.string().trim().min(1).max(400) })).max(50).optional(),
 });
 
+const promptUpdatesSchema = z
+  .array(
+    z.object({
+      section: z.enum(["subjective", "objective", "assessment", "plan"]).optional().describe("SOAP section of the prompt. Optional when the prompt is unambiguous."),
+      region: z.string().trim().max(60).optional().describe('Region / macro name from macro_choices, e.g. "Headaches", "Cervical", "Left Ankle/Foot".'),
+      prompt_id: z.string().trim().max(120).optional().describe('Macro question id from macro_choices, e.g. "duration", "frequency", "palliative".'),
+      label: z.string().trim().max(120).optional().describe('Macro question label, e.g. "Duration", "Provocative". Used when prompt_id is omitted.'),
+      run_id: z.string().trim().max(120).optional().describe("run_id from macro_choices to target one exact macro."),
+      to: z.union([z.string().trim().min(1).max(400), z.array(z.string().trim().min(1).max(200)).min(1).max(30)]).describe("New value: one exact option, or several exact options for a multi-select prompt."),
+    }),
+  )
+  .max(60);
+
 interface UpdateFindingsPayload {
   patient_id: string;
   encounter_id: string;
@@ -1213,6 +1261,11 @@ interface UpdateFindingsPayload {
   expected_objective_hash: string;
   next_objective_html: string;
   next_objective_hash: string;
+  /** Other SOAP sections changed by prompt_updates (Subjective / Assessment / Plan). */
+  section_updates?: Array<{ section: "subjective" | "assessment" | "plan"; expected_hash: string; next_html: string; next_hash: string }>;
+  next_macro_runs?: unknown[] | null;
+  expected_macro_runs_hash?: string;
+  prompt_changed?: number;
   rom_changed: number;
   musculature_changed: number;
   orthopedic_changed: number;
@@ -1234,6 +1287,7 @@ export const updateReexamFindingsTool: ToolDef = {
     rom_updates: z.array(romUpdateSchema).max(60).optional(),
     musculature_updates: musculatureUpdatesSchema.optional(),
     orthopedic_updates: orthopedicUpdatesSchema.optional().describe("Orthopedic test changes: keep, mark_negative, mark_off / remove, modify (old -> new), add."),
+    prompt_updates: promptUpdatesSchema.optional().describe("Change any macro prompt chip in place (Subjective Pain, Duration, Frequency, Location, Provocative, Palliative, ...; Objective orthopedic / musculature / other prompts; Assessment / Plan prompts). Values must be exact NoteGoat macro options. The macro prompt chip is kept."),
   }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const args = rawArgs as Record<string, unknown>;
@@ -1255,8 +1309,9 @@ export const updateReexamFindingsTool: ToolDef = {
       Boolean(orthoUpdates?.modify?.length) ||
       Boolean(orthoUpdates?.add?.length) ||
       Boolean(orthoUpdates?.keep?.length);
-    if (!romUpdates.length && !hasMusc && !hasOrtho) {
-      return { ok: false, reason: "input", refusal: "Please provide rom_updates, musculature_updates and/or orthopedic_updates to preview." };
+    const promptUpdates = (args.prompt_updates as MacroPromptUpdateInput[] | undefined) ?? [];
+    if (!romUpdates.length && !hasMusc && !hasOrtho && !promptUpdates.length) {
+      return { ok: false, reason: "input", refusal: "Please provide rom_updates, musculature_updates, orthopedic_updates and/or prompt_updates to preview." };
     }
 
     const patients = await loadPatients(caller);
@@ -1314,9 +1369,32 @@ export const updateReexamFindingsTool: ToolDef = {
       : { html: nextHtml, diff: emptyOrthopedicDiff(nextHtml), changedCount: 0 };
     nextHtml = orthoRes.html;
 
+    let promptRes: ReturnType<typeof applyMacroPromptUpdates> | null = null;
+    let promptCfg: OfficeReportConfig | null = null;
+    if (promptUpdates.length) {
+      promptCfg = await loadOfficeReportConfig(caller);
+      if (!promptCfg) return { ok: false, reason: "error", refusal: CANT_READ };
+      promptRes = applyMacroPromptUpdates(
+        { ...targetEnc.soap, objective: nextHtml },
+        targetEnc.macro_runs,
+        promptUpdates,
+        promptCfg.macroLibrary,
+      );
+      nextHtml = promptRes.soap.objective;
+    }
+
     const targetDateUs = toUsDateString(targetEnc.encounter_date) || targetEnc.encounter_date;
     const expectedHash = sha256(targetEnc.soap.objective ?? "");
     const nextHash = sha256(nextHtml);
+    const sectionUpdates: NonNullable<UpdateFindingsPayload["section_updates"]> = [];
+    if (promptRes) {
+      for (const sec of ["subjective", "assessment", "plan"] as const) {
+        const before = targetEnc.soap[sec] ?? "";
+        const after = promptRes.soap[sec] ?? "";
+        if (before !== after) sectionUpdates.push({ section: sec, expected_hash: sha256(before), next_html: after, next_hash: sha256(after) });
+      }
+    }
+    const runsChanged = Boolean(promptRes && promptRes.changedCount && JSON.stringify(promptRes.macroRuns ?? null) !== JSON.stringify(targetEnc.macro_runs ?? null));
 
     const payload: UpdateFindingsPayload = {
       patient_id: patient.id,
@@ -1328,6 +1406,9 @@ export const updateReexamFindingsTool: ToolDef = {
       rom_changed: romRes.changedCount,
       musculature_changed: muscRes.changedCount,
       orthopedic_changed: orthoRes.changedCount,
+      ...(sectionUpdates.length ? { section_updates: sectionUpdates } : {}),
+      ...(runsChanged ? { next_macro_runs: promptRes!.macroRuns, expected_macro_runs_hash: sha256(JSON.stringify(targetEnc.macro_runs ?? null)) } : {}),
+      ...(promptRes ? { prompt_changed: promptRes.changedCount } : {}),
     };
 
     const confirm_token = mintConfirmToken(
@@ -1353,6 +1434,15 @@ export const updateReexamFindingsTool: ToolDef = {
         initial_orthopedic_tests: initialOrthopedic,
         current_orthopedic_tests: extractObjectiveOrthopedic(targetEnc.soap.objective),
         objective_preview: htmlToPlainText(nextHtml).slice(0, 2000),
+        ...(promptRes
+          ? {
+              prompt_changes: promptRes.changes,
+              prompt_not_applied: promptRes.notApplied,
+              ...(sectionUpdates.some((x) => x.section === "subjective")
+                ? { subjective_preview: htmlToPlainText(promptRes.soap.subjective).slice(0, 2000) }
+                : {}),
+            }
+          : {}),
         confirm_token,
         expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60_000),
         next_step:
@@ -1372,7 +1462,7 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
   gate: encounterWriteGate,
   description:
     "Step 2 of 2. Saves the exact ROM and Musculature findings previewed by goat_update_reexam_findings. Call ONLY after the human explicitly confirms.",
-  input: z.object({ confirm_token: z.string().trim().min(10).max(16000) }),
+  input: z.object({ confirm_token: z.string().trim().min(10).max(64000) }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const { confirm_token } = rawArgs as { confirm_token: string };
     const opened = openConfirmToken<UpdateFindingsPayload>(
@@ -1392,7 +1482,12 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
       if (enc.signed) return { ok: false, reason: "conflict", refusal: "That encounter was closed (signed) since the preview. Nothing was saved." };
 
       const currentHash = sha256(enc.soap.objective ?? "");
-      if (currentHash === p.next_objective_hash) {
+      const sectionsDone = (p.section_updates ?? []).every((x) => sha256(enc.soap[x.section] ?? "") === x.next_hash);
+      const sectionsUnchanged = (p.section_updates ?? []).every((x) => {
+        const h = sha256(enc.soap[x.section] ?? "");
+        return h === x.expected_hash || h === x.next_hash;
+      });
+      if (currentHash === p.next_objective_hash && sectionsDone) {
         return {
           ok: true,
           repeat: true,
@@ -1405,11 +1500,12 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
             rom_changed: p.rom_changed,
             musculature_changed: p.musculature_changed,
             orthopedic_changed: p.orthopedic_changed ?? 0,
+            ...(p.prompt_changed !== undefined ? { prompt_changed: p.prompt_changed } : {}),
             note: NOTHING_SENT,
           },
         };
       }
-      if (currentHash !== p.expected_objective_hash) {
+      if (currentHash !== p.expected_objective_hash || !sectionsUnchanged) {
         return {
           ok: false,
           reason: "conflict",
@@ -1423,7 +1519,14 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
         enc.id,
         enc.updated_at,
         {
-          soap: { ...enc.soap, objective: p.next_objective_html },
+          soap: {
+            ...enc.soap,
+            objective: p.next_objective_html,
+            ...Object.fromEntries((p.section_updates ?? []).map((x) => [x.section, x.next_html])),
+          },
+          ...(p.next_macro_runs && p.expected_macro_runs_hash === sha256(JSON.stringify(enc.macro_runs ?? null))
+            ? { macro_runs: p.next_macro_runs as typeof enc.macro_runs }
+            : {}),
           updated_at_record: nowIso,
         },
       );
@@ -1438,6 +1541,7 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
             rom_changed: p.rom_changed,
             musculature_changed: p.musculature_changed,
             orthopedic_changed: p.orthopedic_changed ?? 0,
+            ...(p.prompt_changed !== undefined ? { prompt_changed: p.prompt_changed } : {}),
             note: NOTHING_SENT,
           },
         };
