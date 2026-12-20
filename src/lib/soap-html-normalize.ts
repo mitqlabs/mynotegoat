@@ -35,11 +35,6 @@ export function stripEdgeEmptyBlocks(html: string): string {
   return next;
 }
 
-function collapseConsecutiveEmptyBlocksRegex(html: string): string {
-  const run = new RegExp(`(?:${emptyBlockPatternSource}){2,}`, "gi");
-  return html.replace(run, "<p><br></p>");
-}
-
 /**
  * DOM-based HTML normalizer for SOAP section content. See file-level
  * docstring for the full rationale.
@@ -59,7 +54,11 @@ export function normalizeEditorBlocks(html: string): string {
   const source = html.trim();
   if (!source) return "";
   if (typeof window === "undefined" || typeof DOMParser === "undefined") {
-    return collapseConsecutiveEmptyBlocksRegex(stripEdgeEmptyBlocks(source));
+    // Server-side (e.g. G.O.A.T.+ MCP Treatment Plan fill): run the same
+    // block normalization the browser does, so inline macro HTML such as
+    // `<strong><u>Cervical:</u></strong> ...` is wrapped in its own <p>
+    // instead of running into the next region on one line.
+    return normalizeEditorBlocksServer(source);
   }
 
   const parser = new DOMParser();
@@ -173,4 +172,154 @@ export function normalizeEditorBlocks(html: string): string {
   const wrapper = doc.createElement("div");
   cleaned.forEach((n) => wrapper.appendChild(n));
   return wrapper.innerHTML;
+}
+
+// ============================================================================
+// Server-side (no DOMParser) implementation of normalizeEditorBlocks.
+// Mirrors the DOM algorithm above: split into TOP-LEVEL nodes only, wrap runs
+// of top-level inline content in <p>, turn top-level <br> / empty blocks into
+// one canonical <p><br></p>, and strip empty blocks at the edges.
+// ============================================================================
+
+type TopNode =
+  | { kind: "text"; raw: string }
+  | { kind: "element"; tag: string; html: string; inner: string; selfClosing: boolean };
+
+const VOID_TAGS = new Set([
+  "AREA", "BASE", "BR", "COL", "EMBED", "HR", "IMG", "INPUT", "LINK", "META", "SOURCE", "TRACK", "WBR",
+]);
+
+function splitTopLevelNodes(html: string): TopNode[] {
+  const nodes: TopNode[] = [];
+  const tagRe = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
+  let pos = 0;
+  let m: RegExpExecArray | null;
+  const pushText = (raw: string) => {
+    if (raw) nodes.push({ kind: "text", raw });
+  };
+  while ((m = tagRe.exec(html))) {
+    if (m[0].startsWith("<!--")) continue;
+    const [full, closing, name, attrs] = m;
+    const tag = name.toUpperCase();
+    if (closing) {
+      // Stray closing tag at top level: browsers drop it.
+      pushText(html.slice(pos, m.index));
+      pos = m.index + full.length;
+      continue;
+    }
+    pushText(html.slice(pos, m.index));
+    const start = m.index;
+    if (VOID_TAGS.has(tag) || /\/\s*$/.test(attrs)) {
+      nodes.push({ kind: "element", tag, html: full, inner: "", selfClosing: true });
+      pos = start + full.length;
+      continue;
+    }
+    // Find the matching close tag, tracking nesting of the same tag.
+    let depth = 1;
+    let end = html.length;
+    let innerEnd = html.length;
+    const innerRe = new RegExp(`<!--[\\s\\S]*?-->|<(\\/?)${name}\\b(?:"[^"]*"|'[^']*'|[^'">])*>`, "gi");
+    innerRe.lastIndex = start + full.length;
+    let n: RegExpExecArray | null;
+    while ((n = innerRe.exec(html))) {
+      if (n[0].startsWith("<!--")) continue;
+      if (n[1]) {
+        depth--;
+        if (depth === 0) {
+          innerEnd = n.index;
+          end = n.index + n[0].length;
+          break;
+        }
+      } else if (!/\/\s*>$/.test(n[0])) {
+        depth++;
+      }
+    }
+    nodes.push({
+      kind: "element",
+      tag,
+      html: html.slice(start, end),
+      inner: html.slice(start + full.length, innerEnd),
+      selfClosing: false,
+    });
+    pos = end;
+    tagRe.lastIndex = end;
+  }
+  pushText(html.slice(pos));
+  return nodes;
+}
+
+function decodeBasicEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, "\u00a0")
+    .replace(/&#160;/g, "\u00a0")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+}
+
+function isVisuallyEmptyHtml(inner: string): boolean {
+  const text = decodeBasicEntities(inner.replace(/<[^>]*>/g, "")).replace(/[\s\u00a0]/g, "");
+  if (text) return false;
+  if (/<(?:img|video|iframe|input|canvas)\b|data-macro-run-id|data-prompt-id/i.test(inner)) return false;
+  return true;
+}
+
+function normalizeEditorBlocksServer(source: string): string {
+  const isBlockTag = (tag: string) => /^(P|DIV|H[1-6]|BLOCKQUOTE|PRE|SECTION|ARTICLE)$/.test(tag);
+  const cleaned: string[] = [];
+  let lastWasEmpty = false;
+  let inlineBuffer: string[] = [];
+
+  const flushInlineBuffer = () => {
+    if (inlineBuffer.length === 0) return;
+    const joined = inlineBuffer.join("");
+    inlineBuffer = [];
+    if (isVisuallyEmptyHtml(joined)) return;
+    cleaned.push(`<p>${joined}</p>`);
+    lastWasEmpty = false;
+  };
+  const pushCanonicalEmpty = () => {
+    flushInlineBuffer();
+    if (lastWasEmpty || cleaned.length === 0) return;
+    cleaned.push("<p><br></p>");
+    lastWasEmpty = true;
+  };
+
+  for (const node of splitTopLevelNodes(source)) {
+    if (node.kind === "text") {
+      if (!node.raw.trim() && inlineBuffer.length === 0) continue;
+      inlineBuffer.push(node.raw);
+      continue;
+    }
+    if (node.tag === "BR") {
+      pushCanonicalEmpty();
+      continue;
+    }
+    if (isBlockTag(node.tag) && !node.selfClosing) {
+      flushInlineBuffer();
+      if (isVisuallyEmptyHtml(node.inner)) {
+        pushCanonicalEmpty();
+      } else {
+        cleaned.push(node.html);
+        lastWasEmpty = false;
+      }
+      continue;
+    }
+    inlineBuffer.push(node.html);
+  }
+  flushInlineBuffer();
+
+  while (cleaned.length > 0) {
+    const last = cleaned[cleaned.length - 1];
+    const open = /^<(p|div|h[1-6]|blockquote|pre|section|article)\b[^>]*>/i.exec(last);
+    if (open) {
+      const inner = last.slice(open[0].length).replace(new RegExp(`</${open[1]}\\s*>$`, "i"), "");
+      if (isVisuallyEmptyHtml(inner)) {
+        cleaned.pop();
+        continue;
+      }
+    }
+    break;
+  }
+  return cleaned.join("");
 }
