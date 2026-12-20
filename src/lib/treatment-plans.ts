@@ -464,3 +464,37 @@ export function cloneTreatmentPlanContent(
       : {}),
   };
 }
+
+/** US MM/DD/YYYY or ISO YYYY-MM-DD → sortable YYYYMMDD number, or null if malformed. */
+function planDateStamp(value: string | undefined | null): number | null {
+  const v = (value ?? "").trim();
+  let m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (m) return Number(m[3]) * 10000 + Number(m[1]) * 100 + Number(m[2]);
+  m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return Number(m[1]) * 10000 + Number(m[2]) * 100 + Number(m[3]);
+  return null;
+}
+
+/**
+ * How many of this patient's appointments fall inside a Treatment Plan's date
+ * range (start and end dates inclusive). Canceled and No Show appointments are
+ * not counted; Scheduled, Checked In, Checked Out and Reschedule are.
+ * Returns null when the plan's start or end date is malformed.
+ */
+export function countScheduledVisitsInRange(
+  appointments: { date: string; status?: string }[],
+  startDate: string,
+  endDate: string,
+): number | null {
+  const startStamp = planDateStamp(startDate);
+  const endStamp = planDateStamp(endDate);
+  if (startStamp === null || endStamp === null) return null;
+  let count = 0;
+  for (const a of appointments) {
+    const status = String(a.status ?? "").trim().toLowerCase();
+    if (status === "canceled" || status === "cancelled" || status === "no show" || status === "noshow" || status === "no-show") continue;
+    const s = planDateStamp(a.date);
+    if (s !== null && s >= startStamp && s <= endStamp) count += 1;
+  }
+  return count;
+}
