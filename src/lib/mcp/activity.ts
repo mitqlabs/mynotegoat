@@ -86,11 +86,23 @@ export function activityRow(caller: McpCaller, facts: ActivityFacts) {
   };
 }
 
-/** Best effort, at most ~1.5s; a failed log never blocks or changes the answer. */
+/**
+ * Best effort: the log write never blocks or changes the answer. Inside a Next.js
+ * request it runs after the response is sent (after()); outside one (tests,
+ * scripts) it runs in the background. Failures are swallowed.
+ */
 export async function recordActivity(caller: McpCaller, facts: ActivityFacts): Promise<void> {
+  const write = async () => {
+    try {
+      await Promise.race([caller.audit.append(activityRow(caller, facts)), new Promise((r) => setTimeout(r, 1500))]);
+    } catch {
+      // never surface
+    }
+  };
   try {
-    await Promise.race([caller.audit.append(activityRow(caller, facts)), new Promise((r) => setTimeout(r, 1500))]);
+    const { after } = await import("next/server");
+    after(write);
   } catch {
-    // never surface
+    void write();
   }
 }
