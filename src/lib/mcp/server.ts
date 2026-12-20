@@ -21,6 +21,7 @@ import { REFERRAL_STATUS_DATE_TOOLS } from "@/lib/mcp/tools/referral-status-date
 import { FILES_AND_FINDINGS_WRITE_TOOLS } from "@/lib/mcp/tools/files-and-findings-tools";
 import { SPECIALIST_SUGGESTION_WRITE_TOOLS } from "@/lib/mcp/tools/specialist-suggestion-tools";
 import { REPORT_PDF_WRITE_TOOLS, reportPdfOptionsTool } from "@/lib/mcp/tools/report-pdf-tools";
+import { REPORT_FAST_PATH_READ_TOOLS, REPORT_FAST_PATH_WRITE_TOOLS } from "@/lib/mcp/tools/report-fast-path-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -60,7 +61,9 @@ export function mcpInstructions(writesEnabled: boolean, referralWrites = false):
   const text = writesEnabled ? base : base.replace("G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat,", "Apart from referrals (below), G.O.A.T.+ cannot create, change, delete, or send anything in NoteGoat,");
   const filesAndFindings =
     "G.O.A.T.+ can also upload a file into Patient Files (goat_upload_patient_file → goat_confirm_upload_patient_file), update Referral Findings (MRI / CT or X-Ray) or Specialist Recommendations (goat_update_referral_findings → goat_confirm_update_referral_findings), and apply NoteGoat's built-in G.O.A.T. Suggestion from an uploaded specialist report PDF directly to Specialist Recommendations (goat_apply_specialist_suggestion → goat_confirm_apply_specialist_suggestion), each in two steps after a clear yes.";
-  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_REPORT_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + filesAndFindings;
+  const reportFastPath =
+    "For report-writing sessions (e.g. \"today we're working on John Smith's report, you do your end\"), call goat_report_session_plan first to inspect the patient's timeline, carry-forward settings, per-re-exam ROM, Musculature and Orthopedic test baselines, MRI dates, MRIs Reviewed macro, and MRI evaluation charge. For each re-exam, show the orthopedic tests from the patient's Initial Exam (only the ones Mike actually put there, never others) alongside ROM and musculature, and update them with orthopedic_updates on goat_update_reexam_findings. If Mike gives Final Exam ROM targets, pass them as rom_targets to goat_report_session_plan and offer the returned suggested_rom_progression as optional, editable suggestions (he can accept them with one yes or change any individual number); suggestions are never saved by themselves. Then work one step at a time with human confirmation on every step: goat_copy_forward_reexam → goat_confirm_copy_forward_reexam (copy forward each re-exam per NoteGoat's exact Copy SOAP rules and show previous ROM & Musculature), goat_update_reexam_findings → goat_confirm_update_reexam_findings (side-by-side ROM previous vs new and Musculature keep/mark off/modify/add), goat_apply_mri_reviewed → goat_confirm_apply_mri_reviewed (auto-apply NoteGoat's MRIs Reviewed macro + effective-date MRI evaluation charge with duplicate protection), and goat_apply_specialist_sent_macro → goat_confirm_apply_specialist_sent_macro (whenever a specialist referral is marked Sent on a date, apply NoteGoat's exact specialist-referral macro into the encounter on that date).";
+  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + MCP_REPORT_PDF_INSTRUCTIONS + " " + filesAndFindings + " " + reportFastPath;
 }
 
 /** Adding a General Note to a case's Notes (preview + confirm). */
@@ -82,10 +85,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, reportPdfOptionsTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...REPORT_FAST_PATH_READ_TOOLS, reportPdfOptionsTool as unknown as ToolDef, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS, ...REPORT_FAST_PATH_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t) || REPORT_FAST_PATH_WRITE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
