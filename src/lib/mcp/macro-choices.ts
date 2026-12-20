@@ -1,32 +1,60 @@
 /**
- * Live NoteGoat macro pop-up choices (questions / options) for the orthopedic
- * tests and musculature fields written on an exam's Objective.
+ * Live NoteGoat macro pop-up choices (questions / options) for EVERY macro
+ * prompt present on an exam, across Subjective, Objective, Assessment and Plan.
  *
  * Used by goat_report_session_plan and goat_copy_forward_reexam so G.O.A.T.+
- * can show Mike the exact choices NoteGoat's macro pop-up offers. Options are
- * read from the office's macro library (workspace custom / edited macros),
- * which falls back to NoteGoat's built-in macros when the office has none.
+ * can show Mike the exact choices NoteGoat's macro pop-up offers (e.g.
+ * Headaches Duration = "0-30 mins" / "30-60 mins" / "60-120 mins" /
+ * "More than 2 hours", Frequency = "Intermittent" / "Constant") instead of
+ * guessing. Options are read from the office's macro library (workspace
+ * custom / edited macros), which falls back to NoteGoat's built-in macros
+ * when the office has none.
+ *
+ * Each inserted macro leaves chips: <span class="macro-prompt"
+ * data-macro-run-id="emr-..." data-prompt-id="frequency">Constant</span>.
+ * The encounter's macro_runs map each run id to the macro it came from, so
+ * repeated prompt ids (frequency, pain_scale, ...) resolve to the right
+ * region macro.
  *
  * Pure, zero I/O.
  */
-import type { MacroLibraryConfig, MacroQuestion, MacroTemplate } from "@/lib/macro-templates";
+import { formatMacroAnswerValue, type MacroLibraryConfig, type MacroQuestion, type MacroTemplate } from "@/lib/macro-templates";
 import { indexHtmlText } from "@/lib/objective-rom-html";
+
+export type MacroChoiceSection = "subjective" | "objective" | "assessment" | "plan";
+
+export type MacroChoiceKind =
+  | "subjective"
+  | "orthopedic"
+  | "musculature"
+  | "neurological"
+  | "side"
+  | "rom"
+  | "history"
+  | "assessment"
+  | "plan"
+  | "other";
 
 export interface MacroChoiceField {
   /** Macro question id (same as the data-prompt-id chip in the note). */
   id: string;
   label: string;
-  kind: "orthopedic" | "musculature";
-  /** Exact pop-up choices, in NoteGoat's order. */
+  section: MacroChoiceSection;
+  kind: MacroChoiceKind;
+  /** Exact pop-up choices, in NoteGoat's order ([] = free-text / typed prompt). */
   options: string[];
   multi_select: boolean;
   /** Answer currently written in the note, when it can be read. */
   current?: string | string[];
+  /** Macro run (chip group) id, used to target updates to this exact prompt. */
+  run_id?: string;
 }
 
 export interface MacroChoiceRegion {
+  section: MacroChoiceSection;
   region: string;
   macro_id: string;
+  run_id?: string;
   fields: MacroChoiceField[];
 }
 
@@ -36,15 +64,46 @@ export interface MacroChoicesCatalog {
   regions: MacroChoiceRegion[];
 }
 
-const MUSC_FIELD = /\b(?:muscle|muscles|musculature|tenderness|trigger|spasm|spasms)\b/i;
-const NOT_FIELD = /\b(?:dermatome|which|flexion|extension|rotation|abduction|adduction|norm)\b/i;
+export interface MacroRunLite {
+  id: string;
+  section?: string;
+  macroId?: string;
+  macroName?: string;
+}
 
-function fieldKind(q: MacroQuestion): MacroChoiceField["kind"] | null {
-  if (!q.options || !q.options.length) return null;
+export interface ExamSoapLite {
+  subjective?: string;
+  objective?: string;
+  assessment?: string;
+  plan?: string;
+}
+
+const SECTIONS: MacroChoiceSection[] = ["subjective", "objective", "assessment", "plan"];
+
+const MUSC_FIELD = /\b(?:muscle|muscles|musculature|tenderness|trigger|spasm|spasms)\b/i;
+const ROM_FIELD = /\bnorm\b/i;
+const NEURO_FIELD = /\b(?:dermatome|reflex|reflexes|motor|sensory)\b/i;
+const SIDE_FIELD = /^(?:left_right|which_)/i;
+
+function objectiveKind(q: MacroQuestion): MacroChoiceKind {
   const text = q.id.replace(/_/g, " ") + " " + q.label;
+  if (SIDE_FIELD.test(q.id) || /^which\b/i.test(q.label)) return "side";
   if (MUSC_FIELD.test(text)) return "musculature";
-  if (NOT_FIELD.test(text)) return null;
-  return "orthopedic";
+  if (NEURO_FIELD.test(text)) return "neurological";
+  if (ROM_FIELD.test(text) || /\b(?:flexion|extension|rotation|abduction|adduction|dorsiflexion)\b/i.test(text)) return "rom";
+  if (/\b(?:test|compression|distraction|spurling|drawer|stability|depression|scratch|sign)\b/i.test(text)) return "orthopedic";
+  return "other";
+}
+
+function kindFor(section: MacroChoiceSection, q: MacroQuestion, macro: MacroTemplate): MacroChoiceKind {
+  if (section === "subjective") return "subjective";
+  if (section === "assessment") return "assessment";
+  if (section === "plan") return "plan";
+  if (/hx|history|vitals|complaints|limitation|gap in care/i.test(macro.buttonName)) {
+    const k = objectiveKind(q);
+    return k === "other" || k === "rom" ? "history" : k;
+  }
+  return objectiveKind(q);
 }
 
 function decode(s: string): string {
@@ -59,13 +118,28 @@ function decode(s: string): string {
     .trim();
 }
 
-/** Answers written inside macro chips, keyed by prompt id. */
-function chipAnswers(html: string): Map<string, string> {
-  const out = new Map<string, string>();
-  const re = /<span\b[^>]*\bdata-prompt-id="([^"]+)"[^>]*>([\s\S]*?)<\/span>/gi;
+export interface PromptChip {
+  section: MacroChoiceSection;
+  runId: string;
+  promptId: string;
+  text: string;
+  /** Offset of the chip's inner text start in the section HTML. */
+  innerStart: number;
+  innerEnd: number;
+}
+
+/** Every macro prompt chip in one section's HTML, in document order. */
+export function findPromptChips(html: string, section: MacroChoiceSection): PromptChip[] {
+  const out: PromptChip[] = [];
+  const re = /<span\b([^>]*\bmacro-prompt\b[^>]*)>([\s\S]*?)<\/span>/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(html))) {
-    if (!out.has(m[1])) out.set(m[1], decode(m[2].replace(/<[^>]*>/g, "")));
+  while ((m = re.exec(html ?? ""))) {
+    const attrs = m[1];
+    const promptId = /\bdata-prompt-id="([^"]*)"/i.exec(attrs)?.[1] ?? "";
+    const runId = /\bdata-macro-run-id="([^"]*)"/i.exec(attrs)?.[1] ?? "";
+    if (!promptId) continue;
+    const innerStart = m.index + m[0].indexOf(">") + 1;
+    out.push({ section, runId, promptId, text: decode(m[2].replace(/<[^>]*>/g, "")), innerStart, innerEnd: innerStart + m[2].length });
   }
   return out;
 }
@@ -74,7 +148,6 @@ function escapeRegExp(v: string): string {
   return v.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&");
 }
 
-/** Label words of a question, e.g. "cervical_distraction" / "Cervical Distraction" -> "distraction". */
 function labelPattern(q: MacroQuestion): RegExp | null {
   const words = q.label
     .replace(/\(.*?\)/g, " ")
@@ -89,55 +162,372 @@ function labelPattern(q: MacroQuestion): RegExp | null {
 function splitCurrent(value: string): string[] {
   return value
     .split(/\s*,\s*|\s+and\s+/i)
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/^and\s+/i, "").trim())
     .filter(Boolean);
 }
 
+function sidePrefix(fields: MacroChoiceField[], region: string): string {
+  const side = fields.find((f) => (f.kind === "side" || SIDE_FIELD.test(f.id)) && typeof f.current === "string");
+  const v = typeof side?.current === "string" ? side.current.trim().toLowerCase() : "";
+  if ((v === "left" || v === "right") && !new RegExp("\\b" + v + "\\b", "i").test(region)) {
+    return v.charAt(0).toUpperCase() + v.slice(1) + " " + region;
+  }
+  return region;
+}
+
+function makeField(
+  section: MacroChoiceSection,
+  macro: MacroTemplate,
+  q: MacroQuestion,
+  current: string | undefined,
+  runId?: string,
+): MacroChoiceField {
+  const multi = q.multiSelect === true;
+  const f: MacroChoiceField = {
+    id: q.id,
+    label: q.label,
+    section,
+    kind: kindFor(section, q, macro),
+    options: [...(q.options ?? [])],
+    multi_select: multi,
+  };
+  if (current) f.current = multi ? splitCurrent(current) : current;
+  if (runId) f.run_id = runId;
+  return f;
+}
+
 /**
- * Build the catalog for one exam Objective. Only fields present on that exam
- * are returned: either the field's macro chip is in the HTML, or (when the
- * chips were lost by later editing) the field's test / musculature label is
- * written in the text.
+ * Build the catalog for an exam. Pass every SOAP section of the exam(s) whose
+ * prompts should be listed (e.g. the baseline exam and the re-exam itself) and
+ * their macro_runs. Objective orthopedic / musculature fields whose chips were
+ * lost by later editing are still matched by their written label.
  */
+export function buildMacroChoicesForExam(
+  exams: ReadonlyArray<{ soap: ExamSoapLite; macroRuns?: readonly MacroRunLite[] | null }>,
+  library: MacroLibraryConfig,
+  source: "office" | "built_in",
+): MacroChoicesCatalog {
+  const templates = (library.templates ?? []).filter((t) => t.active !== false);
+  const byId = new Map(templates.map((t) => [t.id, t]));
+  const runMacro = new Map<string, MacroRunLite>();
+  for (const ex of exams) for (const r of ex.macroRuns ?? []) if (r && r.id) runMacro.set(r.id, r);
+
+  const groups = new Map<string, { section: MacroChoiceSection; macro: MacroTemplate; runId: string; chips: Map<string, string>; order: number }>();
+  let order = 0;
+  const sectionHtml: Record<MacroChoiceSection, string[]> = { subjective: [], objective: [], assessment: [], plan: [] };
+
+  for (const ex of exams) {
+    for (const section of SECTIONS) {
+      const html = ex.soap?.[section] ?? "";
+      if (!html) continue;
+      sectionHtml[section].push(html);
+      for (const chip of findPromptChips(html, section)) {
+        const run = runMacro.get(chip.runId);
+        let macro = run?.macroId ? byId.get(run.macroId) : undefined;
+        if (!macro) {
+          // Unknown run: pick the macro in this section that owns the prompt id (only if unambiguous).
+          const owners = templates.filter((t) => t.section === section && (t.questions ?? []).some((q) => q.id === chip.promptId));
+          if (owners.length === 1) macro = owners[0];
+          else if (owners.length > 1) {
+            // Prefer the owner whose button name appears right before the chip.
+            const before = indexHtmlText(html.slice(0, chip.innerStart)).plain.slice(-200).toLowerCase();
+            const named = owners.filter((t) => before.includes(t.buttonName.toLowerCase()));
+            macro = named.length ? named[named.length - 1] : undefined;
+          }
+        }
+        if (!macro) continue;
+        const key = section + "|" + (chip.runId || macro.id);
+        let g = groups.get(key);
+        if (!g) {
+          g = { section, macro, runId: chip.runId, chips: new Map(), order: order++ };
+          groups.set(key, g);
+        }
+        if (!g.chips.has(chip.promptId)) g.chips.set(chip.promptId, chip.text);
+      }
+    }
+  }
+
+  const regions: MacroChoiceRegion[] = [];
+  const sorted = [...groups.values()].sort(
+    (a, b) => SECTIONS.indexOf(a.section) - SECTIONS.indexOf(b.section) || a.order - b.order,
+  );
+  const listedObjectiveMacros = new Set<string>();
+  for (const g of sorted) {
+    const fields: MacroChoiceField[] = [];
+    for (const q of g.macro.questions ?? []) {
+      if (!g.chips.has(q.id)) continue;
+      fields.push(makeField(g.section, g.macro, q, g.chips.get(q.id), g.runId || undefined));
+    }
+    // Chips whose prompt is no longer in the macro definition: still report id + current.
+    for (const [pid, text] of g.chips) {
+      if ((g.macro.questions ?? []).some((q) => q.id === pid)) continue;
+      fields.push({ id: pid, label: pid.replace(/_/g, " "), section: g.section, kind: g.section === "objective" ? "other" : (g.section as MacroChoiceKind), options: [], multi_select: false, current: text, ...(g.runId ? { run_id: g.runId } : {}) });
+    }
+    if (!fields.length) continue;
+    if (g.section === "objective") listedObjectiveMacros.add(g.macro.id);
+    regions.push({
+      section: g.section,
+      region: sidePrefix(fields, g.macro.buttonName),
+      macro_id: g.macro.id,
+      ...(g.runId ? { run_id: g.runId } : {}),
+      fields,
+    });
+  }
+
+  // Objective fallback: macro chips lost by later editing -> match written labels.
+  const objectivePlain = sectionHtml.objective.map((h) => indexHtmlText(h).plain.replace(/\s+/g, " ")).join(" ");
+  const objectiveHasChips = sectionHtml.objective.some((h) => findPromptChips(h, "objective").length > 0);
+  if (objectivePlain.trim() && !objectiveHasChips) {
+    for (const t of templates.filter((x) => x.section === "objective")) {
+      if (listedObjectiveMacros.has(t.id)) continue;
+      const fields: MacroChoiceField[] = [];
+      for (const q of t.questions ?? []) {
+        if (!q.options || !q.options.length) continue;
+        const kind = objectiveKind(q);
+        if (kind !== "orthopedic" && kind !== "musculature") continue;
+        const lp = labelPattern(q);
+        if (!lp || !lp.test(objectivePlain)) continue;
+        let current: string | undefined;
+        if (kind === "orthopedic") {
+          const after = new RegExp(lp.source + "\\s*(?:test)?\\s*:\\s*([^.<\\n]+?)\\s*(?:\\.|$)", "i").exec(objectivePlain);
+          if (after) current = after[1].trim();
+        }
+        fields.push(makeField("objective", t, q, current));
+      }
+      if (fields.length) {
+        listedObjectiveMacros.add(t.id);
+        regions.push({ section: "objective", region: t.buttonName, macro_id: t.id, fields });
+      }
+    }
+  }
+
+  // The same macro can appear on both the re-exam and its baseline (different run ids): list it once.
+  const seen = new Set<string>();
+  const deduped = regions.filter((r) => {
+    const k = r.section + "|" + r.macro_id + "|" + r.region;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+
+  return { source, regions: deduped };
+}
+
+/** Back-compat helper: Objective-only catalog. */
 export function buildMacroChoicesForObjective(
   objectiveHtml: string,
   library: MacroLibraryConfig,
   source: "office" | "built_in",
 ): MacroChoicesCatalog {
-  const html = objectiveHtml ?? "";
-  const chips = chipAnswers(html);
-  const plain = indexHtmlText(html).plain.replace(/\s+/g, " ");
-  const regions: MacroChoiceRegion[] = [];
-  const templates: MacroTemplate[] = (library.templates ?? []).filter((t) => t.section === "objective" && t.active !== false);
-  for (const t of templates) {
-    const fields: MacroChoiceField[] = [];
-    for (const q of t.questions ?? []) {
-      const kind = fieldKind(q);
-      if (!kind) continue;
-      let present = chips.has(q.id);
-      let current: string | undefined = chips.get(q.id);
-      if (!present) {
-        const lp = labelPattern(q);
-        if (lp && lp.test(plain)) {
-          present = true;
-          if (kind === "orthopedic") {
-            const after = new RegExp(lp.source + "\\s*(?:test)?\\s*:\\s*([^.<\\n]+?)\\s*(?:\\.|$)", "i").exec(plain);
-            if (after) current = after[1].trim();
-          }
-        }
-      }
-      if (!present) continue;
-      const field: MacroChoiceField = {
-        id: q.id,
-        label: q.label,
-        kind,
-        options: [...q.options],
-        multi_select: q.multiSelect === true,
-      };
-      if (current) field.current = field.multi_select ? splitCurrent(current) : current;
-      fields.push(field);
+  return buildMacroChoicesForExam([{ soap: { objective: objectiveHtml } }], library, source);
+}
+
+// ---------------------------------------------------------------------------
+// In-place macro prompt chip updates (any section)
+// ---------------------------------------------------------------------------
+
+export interface MacroPromptUpdateInput {
+  section?: MacroChoiceSection;
+  /** Region / macro name, e.g. "Headaches", "Cervical", "Left Ankle/Foot". */
+  region?: string;
+  /** Macro question id, e.g. "duration", "frequency", "palliative". */
+  prompt_id?: string;
+  /** Macro question label, e.g. "Duration". Used when prompt_id is omitted. */
+  label?: string;
+  /** Macro run id from macro_choices (targets one exact chip group). */
+  run_id?: string;
+  /** New value: one option, or several options for a multi-select prompt. */
+  to: string | string[];
+}
+
+export interface MacroPromptChange {
+  section: MacroChoiceSection;
+  region: string;
+  prompt_id: string;
+  label: string;
+  run_id?: string;
+  before: string;
+  after: string;
+  changed: boolean;
+}
+
+export interface MacroPromptNotApplied {
+  section?: string;
+  region?: string;
+  prompt_id?: string;
+  label?: string;
+  to: string | string[];
+  reason: string;
+  /** Exact allowed options when the value was not one of them. */
+  options?: string[];
+  /** Candidate regions when the prompt was ambiguous. */
+  candidates?: string[];
+}
+
+function escapeHtml(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function normLabel(v: string): string {
+  return (v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function regionMatches(want: string, region: string, macroName: string): boolean {
+  const w = normLabel(want);
+  if (!w) return true;
+  const r = normLabel(region);
+  const m = normLabel(macroName);
+  if (w === r || w === m) return true;
+  const sideWant = /\b(left|right)\b/.exec(w)?.[1] ?? "";
+  const sideHave = /\b(left|right)\b/.exec(r)?.[1] ?? "";
+  if (sideWant && sideHave && sideWant !== sideHave) return false;
+  const strip = (s: string) => s.replace(/\b(left|right|bilateral)\b/g, " ").replace(/\s+/g, " ").trim();
+  const a = strip(w).replace(/\b(spine|foot)\b/g, "").trim();
+  const b = strip(m).replace(/\b(spine|foot)\b/g, "").trim();
+  return Boolean(a) && (a === b || b.startsWith(a) || a.startsWith(b));
+}
+
+/**
+ * Update macro prompt chips in place across SOAP sections, keeping the
+ * <span class="macro-prompt"> chip (and its ids) intact. Values for prompts
+ * with options must be one of the macro's exact options (case-insensitive;
+ * the macro's own spelling is written). Nothing is reported as changed unless
+ * the HTML really changed.
+ */
+export function applyMacroPromptUpdates(
+  soap: ExamSoapLite,
+  macroRuns: readonly MacroRunLite[] | null | undefined,
+  updates: readonly MacroPromptUpdateInput[],
+  library: MacroLibraryConfig,
+): {
+  soap: Record<MacroChoiceSection, string>;
+  macroRuns: MacroRunLite[] | null;
+  changes: MacroPromptChange[];
+  notApplied: MacroPromptNotApplied[];
+  changedCount: number;
+} {
+  const next: Record<MacroChoiceSection, string> = {
+    subjective: soap.subjective ?? "",
+    objective: soap.objective ?? "",
+    assessment: soap.assessment ?? "",
+    plan: soap.plan ?? "",
+  };
+  const runs: MacroRunLite[] | null = macroRuns ? macroRuns.map((r) => ({ ...r, answers: (r as { answers?: unknown }).answers })) as MacroRunLite[] : null;
+  const catalog = buildMacroChoicesForExam([{ soap: next, macroRuns }], library, "office");
+  const templates = new Map((library.templates ?? []).map((t) => [t.id, t]));
+  const changes: MacroPromptChange[] = [];
+  const notApplied: MacroPromptNotApplied[] = [];
+  let changedCount = 0;
+
+  for (const u of updates) {
+    const base = { section: u.section, region: u.region, prompt_id: u.prompt_id, label: u.label, to: u.to };
+    const wantId = normLabel(u.prompt_id ?? "");
+    const wantLabel = normLabel(u.label ?? "");
+    if (!wantId && !wantLabel) {
+      notApplied.push({ ...base, reason: "Say which prompt to change (prompt_id or label)." });
+      continue;
     }
-    if (fields.length) regions.push({ region: t.buttonName, macro_id: t.id, fields });
+    type Cand = { region: MacroChoiceRegion; field: MacroChoiceField };
+    const cands: Cand[] = [];
+    for (const region of catalog.regions) {
+      if (u.section && region.section !== u.section) continue;
+      if (u.run_id && region.run_id !== u.run_id) continue;
+      const macroName = templates.get(region.macro_id)?.buttonName ?? region.region;
+      if (u.region && !regionMatches(u.region, region.region, macroName)) continue;
+      for (const field of region.fields) {
+        const idHit = wantId && normLabel(field.id) === wantId;
+        const labelHit = wantLabel && normLabel(field.label) === wantLabel;
+        const idAsLabel = wantLabel && normLabel(field.id) === wantLabel;
+        const labelAsId = wantId && normLabel(field.label) === wantId;
+        // "Pain" means the Pain Scale prompt.
+        const painAlias = (wantLabel === "pain" || wantId === "pain") && field.id === "pain_scale";
+        if (idHit || labelHit || idAsLabel || labelAsId || painAlias) cands.push({ region, field });
+      }
+    }
+    if (!cands.length) {
+      notApplied.push({ ...base, reason: "That macro prompt is not on this exam." });
+      continue;
+    }
+    const distinct = new Set(cands.map((c) => (c.region.run_id ?? c.region.macro_id) + "|" + c.field.id));
+    if (distinct.size > 1) {
+      notApplied.push({
+        ...base,
+        reason: "More than one matching prompt is on this exam. Say which region (and section) to change.",
+        candidates: [...new Set(cands.map((c) => c.region.section + ": " + c.region.region + " / " + c.field.label))],
+      });
+      continue;
+    }
+    const { region, field } = cands[0];
+    const section = region.section;
+    const html = next[section];
+    const chips = findPromptChips(html, section).filter(
+      (c) => c.promptId === field.id && (!region.run_id || c.runId === region.run_id),
+    );
+    if (chips.length !== 1) {
+      notApplied.push({ ...base, reason: chips.length ? "That prompt appears more than once in the note." : "That prompt's macro chip is no longer in the note, so it was not changed." });
+      continue;
+    }
+    const chip = chips[0];
+
+    // Resolve the new value.
+    let values: string[] = Array.isArray(u.to) ? u.to.map((v) => String(v).trim()).filter(Boolean) : [String(u.to ?? "").trim()];
+    if (!values.length || (values.length === 1 && !values[0])) {
+      notApplied.push({ ...base, reason: "No new value was given." });
+      continue;
+    }
+    if (field.options.length) {
+      const resolved: string[] = [];
+      let bad: string | null = null;
+      for (const v of values) {
+        const hit = field.options.find((o) => o.trim().toLowerCase() === v.toLowerCase());
+        if (!hit) {
+          bad = v;
+          break;
+        }
+        resolved.push(hit);
+      }
+      if (bad !== null && !field.multi_select) {
+        notApplied.push({ ...base, reason: '"' + bad + '" is not one of NoteGoat\'s choices for ' + field.label + ".", options: [...field.options] });
+        continue;
+      }
+      if (bad !== null && field.multi_select && values.length === 1) {
+        // A joined multi-select answer such as "ADL's and Work".
+        const parts = splitCurrent(values[0]);
+        const mapped = parts.map((p) => field.options.find((o) => o.trim().toLowerCase() === p.toLowerCase()));
+        if (parts.length > 1 && mapped.every(Boolean)) {
+          values = mapped as string[];
+        } else {
+          notApplied.push({ ...base, reason: '"' + bad + '" is not one of NoteGoat\'s choices for ' + field.label + ".", options: [...field.options] });
+          continue;
+        }
+      } else if (bad !== null) {
+        notApplied.push({ ...base, reason: '"' + bad + '" is not one of NoteGoat\'s choices for ' + field.label + ".", options: [...field.options] });
+        continue;
+      } else {
+        values = resolved;
+      }
+      if (!field.multi_select && values.length > 1) {
+        notApplied.push({ ...base, reason: field.label + " takes only one choice.", options: [...field.options] });
+        continue;
+      }
+    }
+    const after = field.multi_select || values.length > 1 ? formatMacroAnswerValue(values) : values[0];
+    const before = chip.text;
+    if (before === after) {
+      changes.push({ section, region: region.region, prompt_id: field.id, label: field.label, ...(region.run_id ? { run_id: region.run_id } : {}), before, after, changed: false });
+      continue;
+    }
+    next[section] = html.slice(0, chip.innerStart) + escapeHtml(after) + html.slice(chip.innerEnd);
+    changedCount += 1;
+    field.current = field.multi_select ? values : after;
+    if (runs && region.run_id) {
+      const run = runs.find((r) => r.id === region.run_id) as (MacroRunLite & { answers?: Record<string, unknown> }) | undefined;
+      if (run && run.answers && typeof run.answers === "object") {
+        run.answers = { ...run.answers, [field.id]: field.multi_select || values.length > 1 ? values : after };
+      }
+    }
+    changes.push({ section, region: region.region, prompt_id: field.id, label: field.label, ...(region.run_id ? { run_id: region.run_id } : {}), before, after, changed: true });
   }
-  return { source, regions };
+
+  return { soap: next, macroRuns: runs, changes, notApplied, changedCount };
 }

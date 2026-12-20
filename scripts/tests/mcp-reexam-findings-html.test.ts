@@ -43,7 +43,21 @@ const SECRET = "test-confirm-secret-for-reexam-findings-html";
 const WORKSPACE = "owner-1:main-office";
 const FIXTURES = join(__dirname, "fixtures");
 const MACRO_OBJECTIVE = readFileSync(join(FIXTURES, "reexam-objective-macro-chips.html"), "utf8");
-const OFFICE_MACROS = JSON.parse(readFileSync(join(FIXTURES, "office-objective-macros.json"), "utf8")) as unknown[];
+const OFFICE_MACROS = JSON.parse(readFileSync(join(FIXTURES, "office-macro-library-all.json"), "utf8")) as unknown[];
+const MACRO_SUBJECTIVE = readFileSync(join(FIXTURES, "reexam-subjective-macro-chips.html"), "utf8");
+const MACRO_ASSESSMENT = readFileSync(join(FIXTURES, "reexam-assessment-macro-chips.html"), "utf8");
+const MACRO_PLAN = readFileSync(join(FIXTURES, "reexam-plan-macro-chips.html"), "utf8");
+const MACRO_RUNS = [
+  { id: "emr-1785261456760-rs11os", section: "subjective", macroId: "macro-subjective-1775163765181", macroName: "Headaches", body: "", answers: { duration: "More than 2 hours" }, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1785261479986-llwto3", section: "subjective", macroId: "macro-subjective-1775166714251", macroName: "Cervical", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1785261491980-dnjngm", section: "subjective", macroId: "macro-subjective-1775167340499", macroName: "Thoracic", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1785261505593-ofpfrw", section: "subjective", macroId: "macro-subjective-1775168843161", macroName: "Ankle/Foot", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1785261338712-hkny26", section: "objective", macroId: "macro-objective-1775356237116", macroName: "Cervical", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1785261348898-v3j7zb", section: "objective", macroId: "macro-objective-1775361347524", macroName: "Thoracic", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1785261410973-r4srph", section: "objective", macroId: "macro-objective-1775502027511", macroName: "Ankle/Foot", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1797732122424-9hhxfp", section: "plan", macroId: "macro-plan-followup", macroName: "Evaluation", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+  { id: "emr-1797732590134-0yr9vb", section: "assessment", macroId: "macro-assessment-1775507705479", macroName: "MRI Necessary", body: "", answers: {}, generatedText: "", createdAt: "", updatedAt: "" },
+];
 
 const chip = (id: string, v: string) =>
   '<span class="macro-prompt" contenteditable="false" data-macro-run-id="emr-test" data-prompt-id="' + id + '">' + v + "</span>";
@@ -94,8 +108,8 @@ function enc(id: string, type: string, date: string, signed: boolean, objective:
     appointment_type: type,
     encounter_date: date,
     start_time: "09:00",
-    soap: { subjective: "<p>Neck pain.</p>", objective, assessment: "<p>Sprain.</p>", plan: "<p>CMT.</p>" },
-    macro_runs: [],
+    soap: { subjective: MACRO_SUBJECTIVE, objective, assessment: MACRO_ASSESSMENT, plan: MACRO_PLAN },
+    macro_runs: structuredClone(MACRO_RUNS),
     diagnoses: [],
     charges: [],
     signed,
@@ -166,7 +180,8 @@ function makeCaller(store: Store): McpCaller {
       store.updateCalls += 1;
       const i = store.encounters.findIndex((e) => e.id === id);
       if (i < 0 || store.encounters[i].updated_at !== expected) return { ok: false, error: "changed", conflict: true };
-      store.encounters[i] = { ...store.encounters[i], ...(patch.soap ? { soap: structuredClone(patch.soap) } : {}), updated_at: store.encounters[i].updated_at + "-n" };
+      store.encounters[i] = { ...store.encounters[i], ...(patch.soap ? { soap: structuredClone(patch.soap) } : {}),
+        ...(patch.macro_runs ? { macro_runs: structuredClone(patch.macro_runs) } : {}), updated_at: store.encounters[i].updated_at + "-n" };
       return { ok: true };
     },
   };
@@ -377,7 +392,7 @@ type Catalog = { source: string; regions: Array<{ region: string; fields: Array<
 
 function assertCatalog(cat: Catalog, source: string) {
   assert.equal(cat.source, source);
-  const cerv = cat.regions.find((r) => r.region === "Cervical")!;
+  const cerv = cat.regions.find((r) => r.region === "Cervical" && (r as { section?: string }).section !== "subjective")!;
   const distr = cerv.fields.find((f) => f.id === "cervical_distraction")!;
   assert.deepEqual(distr.options, ["Increase of cervical pain", "Relief of cervical pain", "Negative", "Did Not Perform"]);
   assert.equal(distr.kind, "orthopedic");
@@ -386,10 +401,11 @@ function assertCatalog(cat: Catalog, source: string) {
   assert.equal(spasms.kind, "musculature");
   assert.equal(spasms.multi_select, true);
   assert.deepEqual(spasms.options, ["suboccipital", "sternocleidomastoid", "levator scapulae", "cervical paraspinal"]);
-  assert.ok(!cerv.fields.some((f) => /flexion|dermatome/.test(f.id)), "ROM and dermatome prompts are not listed");
-  const ankle = cat.regions.find((r) => r.region === "Ankle/Foot")!;
+  assert.ok(cerv.fields.some((f) => f.id === "cervical_flexion_60_norm"), "every objective macro question present is listed, ROM included");
+  assert.ok(cerv.fields.some((f) => f.id === "cervical_dermatome"));
+  const ankle = cat.regions.find((r) => /Ankle\/Foot$/.test(r.region) && (r as { section?: string }).section !== "subjective")!;
   assert.deepEqual(ankle.fields.find((f) => f.id === "medial_stability_test")!.options, ["Positive", "Negative", "Did Not Perform"]);
-  const thor = cat.regions.find((r) => r.region === "Thoracic")!;
+  const thor = cat.regions.find((r) => r.region === "Thoracic" && (r as { section?: string }).section !== "subjective")!;
   assert.ok(thor.fields.every((f) => f.kind === "musculature"));
   assert.ok(!cat.regions.some((r) => r.region === "Lumbar"), "regions not on this exam are not listed");
 }
@@ -423,8 +439,139 @@ test("bonus: fields whose macro chips were lost by later editing are still match
   const res = await run(reportSessionPlanTool, makeCaller(store), { patient_id: "pt-test" });
   const re = (res.data as Record<string, unknown>).re_exams as Array<Record<string, unknown>>;
   const cat = re[0].macro_choices as Catalog;
-  const distr = cat.regions.find((r) => r.region === "Cervical")!.fields.find((f) => f.id === "cervical_distraction")!;
+  const distr = cat.regions.find((r) => r.region === "Cervical" && (r as { section?: string }).section !== "subjective")!.fields.find((f) => f.id === "cervical_distraction")!;
   assert.deepEqual(distr.options, ["Increase of cervical pain", "Relief of cervical pain", "Negative", "Did Not Perform"]);
+});
+
+// ---- Subjective + all-section macro choices, and prompt_updates -------------
+type FullCatalog = { source: string; regions: Array<{ section: string; region: string; run_id?: string; fields: Array<{ id: string; label: string; section: string; kind: string; options: string[]; multi_select: boolean; current?: unknown; run_id?: string }> }> };
+
+function assertFullCatalog(cat: FullCatalog) {
+  const subj = (region: string) => cat.regions.find((r) => r.section === "subjective" && r.region === region)!;
+  const head = subj("Headaches");
+  assert.ok(head, "Headaches subjective macro listed");
+  assert.deepEqual(head.fields.map((f) => f.id), ["pain_scale", "duration", "frequency", "location", "provocative", "palliative"], "exact macro question order");
+  const f = (id: string) => head.fields.find((x) => x.id === id)!;
+  assert.deepEqual(f("duration").options, ["0-30 mins", "30-60 mins", "60-120 mins", "More than 2 hours"]);
+  assert.equal(f("duration").current, "More than 2 hours");
+  assert.deepEqual(f("frequency").options, ["Intermittent", "Constant"]);
+  assert.equal(f("frequency").current, "Constant");
+  assert.deepEqual(f("pain_scale").options, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "Resolved"]);
+  assert.deepEqual(f("location").options, ["Occipital", "Right Temporal", "Left Temporal", "Bilateral Temporal", "Frontal"]);
+  assert.equal(f("location").multi_select, true);
+  assert.deepEqual(f("provocative").options, ["ADL's", "Work", "School/Study"]);
+  assert.deepEqual(f("provocative").current, ["ADL's", "Work"]);
+  assert.deepEqual(f("palliative").options, ["Resting", "OTC Meds"]);
+  assert.ok(head.fields.every((x) => x.section === "subjective"));
+  for (const region of ["Cervical", "Thoracic"]) {
+    const r = subj(region);
+    assert.deepEqual(r.fields.map((x) => x.id), ["pain_scale", "frequency", "provocative", "palliative"], region);
+    assert.deepEqual(r.fields.find((x) => x.id === "frequency")!.options, ["Intermittent", "Constant"]);
+    assert.deepEqual(r.fields.find((x) => x.id === "palliative")!.options, ["Ice/Heat", "OTC Meds", "Positional", "Resting"]);
+    assert.deepEqual(r.fields.find((x) => x.id === "palliative")!.current, ["Ice/Heat", "OTC Meds", "Positional", "Resting"]);
+  }
+  const ankle = subj("Left Ankle/Foot");
+  assert.deepEqual(ankle.fields.map((x) => x.id), ["pain_scale", "left_right", "frequency", "provocative", "palliative"]);
+  assert.deepEqual(ankle.fields.find((x) => x.id === "left_right")!.options, ["Right", "Left"]);
+  // Objective still lists orthopedic + musculature (plus its other prompts).
+  const oc = cat.regions.find((r) => r.section === "objective" && r.region === "Cervical")!;
+  assert.deepEqual(oc.fields.find((x) => x.id === "cervical_distraction")!.options, ["Increase of cervical pain", "Relief of cervical pain", "Negative", "Did Not Perform"]);
+  assert.ok(oc.fields.some((x) => x.id === "cervical_muscle_tenderness"));
+  // Assessment / Plan chips.
+  const mri = cat.regions.find((r) => r.section === "assessment" && r.region === "MRI Necessary")!;
+  assert.ok(mri.fields.find((x) => x.id === "mri_s")!.options.includes("left ankle"));
+  const plan = cat.regions.find((r) => r.section === "plan" && r.region === "Evaluation")!;
+  assert.deepEqual(plan.fields.find((x) => x.id === "treatment_frequency")!.options, ["1-2", "2-3"]);
+  assert.ok(!JSON.stringify(cat).includes("<span"), "no raw HTML in macro_choices");
+}
+
+test("macro_choices lists every Subjective macro question (Pain, Duration, Frequency, Location, Provocative, Palliative) on goat_report_session_plan and goat_copy_forward_reexam", async () => {
+  const store = makeStore();
+  const res = await run(reportSessionPlanTool, makeCaller(store), { patient_id: "pt-test" });
+  assert.equal(res.ok, true);
+  const re = (res.data as Record<string, unknown>).re_exams as Array<Record<string, unknown>>;
+  assertFullCatalog(re[0].macro_choices as FullCatalog);
+
+  const store2 = makeStore({ reexamObjective: "" });
+  store2.encounters[1].soap.subjective = "";
+  const cp = await run(copyForwardReexamTool, makeCaller(store2), { patient_id: "pt-test", visit_date: "08/20/2026" });
+  assert.equal(cp.ok, true, JSON.stringify(cp));
+  assertFullCatalog((cp.data as Record<string, unknown>).macro_choices as FullCatalog);
+});
+
+test("prompt_updates: Subjective Duration / Frequency / Palliative / Pain change in place, chips kept, saved on confirm", async () => {
+  const store = makeStore();
+  const caller = makeCaller(store);
+  const prev = await run(updateReexamFindingsTool, caller, {
+    patient_id: "pt-test",
+    encounter_id: "enc-re",
+    prompt_updates: [
+      { region: "Headaches", label: "Duration", to: "Less than 1 hour" },
+      { region: "Headaches", label: "Duration", to: "60-120 mins" },
+      { region: "Cervical", section: "subjective", label: "Frequency", to: "Intermittent" },
+      { region: "Thoracic", section: "subjective", label: "Palliative", to: ["Ice/Heat", "Resting"] },
+      { region: "Left Ankle/Foot", section: "subjective", label: "Pain", to: "5" },
+      { region: "Headaches", label: "Frequency", to: "Frequent" },
+      { label: "Frequency", to: "Intermittent" },
+    ],
+  });
+  assert.equal(prev.ok, true, JSON.stringify(prev));
+  assert.equal(store.updateCalls, 0);
+  const d = prev.data as Record<string, unknown>;
+  const changes = d.prompt_changes as Array<Record<string, unknown>>;
+  const notApplied = d.prompt_not_applied as Array<Record<string, unknown>>;
+  assert.deepEqual(changes.map((c) => [c.region, c.prompt_id, c.before, c.after]), [
+    ["Headaches", "duration", "More than 2 hours", "60-120 mins"],
+    ["Cervical", "frequency", "Constant", "Intermittent"],
+    ["Thoracic", "palliative", "Ice/Heat, OTC Meds, Positional, and Resting", "Ice/Heat and Resting"],
+    ["Left Ankle/Foot", "pain_scale", "7", "5"],
+  ]);
+  assert.equal(notApplied.length, 3);
+  assert.deepEqual(notApplied[0].options, ["0-30 mins", "30-60 mins", "60-120 mins", "More than 2 hours"]);
+  assert.deepEqual(notApplied[1].options, ["Intermittent", "Constant"]);
+  assert.match(String(notApplied[2].reason), /More than one/);
+
+  const conf = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: String(d.confirm_token) });
+  assert.equal(conf.ok, true, JSON.stringify(conf));
+  assert.equal((conf.data as Record<string, unknown>).prompt_changed, 4);
+  const saved = store.encounters.find((e) => e.id === "enc-re")!;
+  const subj = saved.soap.subjective;
+  assert.match(subj, /data-prompt-id="duration">60-120 mins<\/span>/);
+  assert.match(subj, /data-macro-run-id="emr-1785261479986-llwto3" data-prompt-id="frequency">Intermittent<\/span>/);
+  assert.match(subj, /data-prompt-id="palliative">Ice\/Heat and Resting<\/span>/);
+  assert.match(subj, /data-prompt-id="pain_scale">5<\/span>\/10/);
+  assert.equal((subj.match(/class="macro-prompt"/g) ?? []).length, (MACRO_SUBJECTIVE.match(/class="macro-prompt"/g) ?? []).length, "all chips kept");
+  assert.doesNotMatch(subj, /Frequent/);
+  const runs = saved.macro_runs as Array<{ id: string; answers: Record<string, unknown> }>;
+  assert.equal(runs.find((r) => r.id === "emr-1785261456760-rs11os")!.answers.duration, "60-120 mins", "macro run answer kept in sync");
+  assert.equal(store.encounters.find((e) => e.id === "enc-ie")!.soap.subjective, MACRO_SUBJECTIVE, "initial exam untouched");
+
+  const again = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: String(d.confirm_token) });
+  assert.equal(again.ok, true);
+  assert.equal((again.data as Record<string, unknown>).already_saved, true);
+});
+
+test("prompt_updates: Objective orthopedic chip and Plan prompt update in place; ROM + prompt updates together", async () => {
+  const store = makeStore();
+  const caller = makeCaller(store);
+  const prev = await run(updateReexamFindingsTool, caller, {
+    patient_id: "pt-test",
+    encounter_id: "enc-re",
+    rom_updates: [{ region: "Cervical", movement: "Flexion", degrees: 30 }],
+    prompt_updates: [
+      { section: "objective", region: "Cervical", prompt_id: "cervical_distraction", to: "Relief of cervical pain" },
+      { section: "plan", prompt_id: "treatment_frequency", to: "1-2" },
+    ],
+  });
+  assert.equal(prev.ok, true, JSON.stringify(prev));
+  const d = prev.data as Record<string, unknown>;
+  assert.equal((d.prompt_changes as unknown[]).length, 2);
+  const conf = await run(confirmUpdateReexamFindingsTool, caller, { confirm_token: String(d.confirm_token) });
+  assert.equal(conf.ok, true, JSON.stringify(conf));
+  const saved = store.encounters.find((e) => e.id === "enc-re")!;
+  assert.match(saved.soap.objective, /data-prompt-id="cervical_distraction">Relief of cervical pain<\/span>/);
+  assert.match(saved.soap.objective, /data-prompt-id="cervical_flexion_60_norm">30<\/span>\/60/);
+  assert.match(saved.soap.plan, /data-prompt-id="treatment_frequency">1-2<\/span>/);
 });
 
 (async () => {
