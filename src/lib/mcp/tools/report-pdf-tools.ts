@@ -57,8 +57,11 @@ import {
   applyNarrativeAnswers,
   correctNarrativeAmountTypos,
   FUTURE_CARE_AMOUNT_TOKEN,
+  futureCareAutoFillApplies,
   HOW_MANY_TREATMENTS_TOKEN,
   mergeNarrativeInputDefaults,
+  resolveAutoFutureCareAmount,
+  resolveAutoFutureCareAmountForPrompts,
   narrativePromptVisible,
   promptInputKind,
   RECOMMEND_DECOMPRESSION_TOKEN,
@@ -425,7 +428,58 @@ function resolvePromptValues(
   if (typeof input.spine_region === "string" && input.spine_region.trim()) {
     values[SPINE_REGION_TOKEN] = input.spine_region.trim();
   }
+  // Future Care Amount auto-link: when Recommend Decompression is Yes and the
+  // caller did not give an amount, fill it from Region + Treatments using the
+  // office's saved amount choices. An explicit caller amount always wins.
+  const amountPrompt = template.prompts.find((p) => p.token === FUTURE_CARE_AMOUNT_TOKEN);
+  const explicitAmount = Boolean((values[FUTURE_CARE_AMOUNT_TOKEN] ?? "").trim());
+  const decompressionYes =
+    (values[RECOMMEND_DECOMPRESSION_TOKEN] ?? "").trim().toLowerCase() === "yes";
+  if (
+    amountPrompt &&
+    !explicitAmount &&
+    decompressionYes &&
+    futureCareAutoFillApplies(template.prompts, values)
+  ) {
+    const auto = resolveAutoFutureCareAmountForPrompts(template.prompts, values);
+    if (auto) values[FUTURE_CARE_AMOUNT_TOKEN] = auto;
+  }
   return values;
+}
+
+/** Metadata telling G.O.A.T.+ that Future Care Amount is auto-filled from Region + Treatments. */
+function futureCareAutoAmountInfo(template: NarrativeReportTemplate) {
+  const amount = template.prompts.find((p) => p.token === FUTURE_CARE_AMOUNT_TOKEN);
+  const region = template.prompts.find((p) => p.token === SPINE_REGION_TOKEN);
+  const treatments = template.prompts.find((p) => p.token === HOW_MANY_TREATMENTS_TOKEN);
+  if (!amount || !region || !treatments) return null;
+  const mapping: Array<Record<string, string | number | null>> = [];
+  for (const regionCount of [1, 2] as const) {
+    for (let tier = 0; tier < 3; tier++) {
+      const regionAnswer = regionCount === 1 ? "cervical" : "cervical and lumbar";
+      const treatmentAnswer = treatments.options[tier] ?? ["six to eight", "ten to twelve", "fifteen to twenty"][tier];
+      mapping.push({
+        regions: regionCount,
+        tier,
+        treatments: treatmentAnswer,
+        future_care_amount: resolveAutoFutureCareAmount({
+          region: regionAnswer,
+          treatments: treatmentAnswer,
+          amountChoices: amount.options,
+          treatmentChoices: treatments.options,
+        }),
+      });
+    }
+  }
+  return {
+    auto_filled_from: [SPINE_REGION_TOKEN, HOW_MANY_TREATMENTS_TOKEN],
+    auto_fill_when: "Recommend Decompression = Yes and no Future Care Amount was given",
+    explicit_value_wins: true,
+    ask_user: false,
+    note:
+      "Do not ask Mike for Future Care Amount when Region is one or two spine regions and Treatments matches a saved tier; it is filled automatically from the office's saved amounts. Ask only if he wants a custom amount or the Region/Treatments are custom.",
+    auto_amount_mapping: mapping,
+  };
 }
 
 function serializePrompt(
@@ -1001,9 +1055,11 @@ async function runReportPdfOptions(
   const loaded = res.loaded;
 
   const currentValues = resolvePromptValues(loaded.template, { prompt_answers: a.prompt_answers });
-  const serializedPrompts = loaded.template.prompts.map((p) =>
-    serializePrompt(p, loaded.template.prompts, currentValues),
-  );
+  const futureCareAuto = futureCareAutoAmountInfo(loaded.template);
+  const serializedPrompts = loaded.template.prompts.map((p) => ({
+    ...serializePrompt(p, loaded.template.prompts, currentValues),
+    ...(futureCareAuto && p.token === FUTURE_CARE_AMOUNT_TOKEN ? { future_care_auto_amount: futureCareAuto } : {}),
+  }));
   const chargeCount = loaded.encounters.reduce((sum, e) => sum + e.charges.length, 0);
   const defaultTitle =
     (loaded.caseNumber ? loaded.caseNumber + " - " : "") +
@@ -1074,7 +1130,9 @@ async function runReportPdfOptions(
       },
       next_step:
         (hasDecompPrompt
-          ? "Ask Mike whether to recommend Spinal Decompression (and if Yes, which follow-up options such as Future Care Amount, treatments, and spine region to include)"
+          ? (futureCareAuto
+              ? "Ask Mike whether to recommend Spinal Decompression (and if Yes, which spine region and how many treatments; Future Care Amount is filled automatically from those two answers unless Mike wants a custom amount)"
+              : "Ask Mike whether to recommend Spinal Decompression (and if Yes, which follow-up options such as Future Care Amount, treatments, and spine region to include)")
           : "Ask Mike for any Narrative Input prompt answers on this template") +
         ", whether to attach the Billing Statement or any encounter notes, and then call goat_generate_report_pdf to preview the PDF and Outlook draft.",
       nothing_sent: NOTHING_SENT,

@@ -272,3 +272,113 @@ export function omitInactivePromptSentences(
   flush();
   return out;
 }
+
+// ---- Future Care Amount auto-link (GOA-148) ---------------------------------
+
+const SPINE_REGION_WORDS = ["cervical", "thoracic", "lumbar", "lumbosacral", "sacral", "cervicothoracic"];
+
+function regionMentions(text: string): string[] {
+  const lower = text.toLowerCase();
+  return SPINE_REGION_WORDS.filter((word) => new RegExp("\\b" + word + "\\b").test(lower));
+}
+
+/**
+ * 1 = one spine region (e.g. "cervical"), 2 = two regions joined by
+ * "and" / "&" / "," / "+" (e.g. "cervical and lumbar"). Anything else
+ * (blank, 3+ regions, custom text) returns null so nothing is guessed.
+ */
+export function futureCareRegionCount(region: string): 1 | 2 | null {
+  const text = (region ?? "").trim().toLowerCase();
+  if (!text) return null;
+  const joined = /\band\b|&|,|\+|\//.test(text);
+  const parts = text.split(/\s*(?:\band\b|&|,|\+|\/)\s*/).filter((part) => part.length > 0);
+  if (parts.length === 1 && !joined) {
+    return regionMentions(parts[0]).length === 1 ? 1 : null;
+  }
+  if (parts.length === 2) {
+    const a = regionMentions(parts[0]);
+    const b = regionMentions(parts[1]);
+    if (a.length === 1 && b.length === 1 && a[0] !== b[0]) return 2;
+  }
+  return null;
+}
+
+const TREATMENT_TIER_PATTERNS: RegExp[] = [
+  /\b(?:six|6)\s*(?:to|-|–|—)\s*(?:eight|8)\b/,
+  /\b(?:ten|10|nine|9)\s*(?:to|-|–|—)\s*(?:twelve|12)\b/,
+  /\b(?:fifteen|15)\s*(?:to|-|–|—)\s*(?:twenty|20)\b/,
+];
+
+function tierFromWording(value: string): 0 | 1 | 2 | null {
+  const text = value.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!text) return null;
+  const hits = TREATMENT_TIER_PATTERNS.map((re, i) => (re.test(text) ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? (hits[0] as 0 | 1 | 2) : null;
+}
+
+/**
+ * Treatment tier: 0 = six to eight, 1 = ten to twelve, 2 = fifteen to twenty.
+ * Matches by wording first; otherwise, when the answer is one of the office's
+ * saved treatment choices and there are exactly three, uses its position.
+ */
+export function futureCareTreatmentTier(treatments: string, treatmentChoices: string[] = []): 0 | 1 | 2 | null {
+  const byWords = tierFromWording(treatments ?? "");
+  if (byWords !== null) return byWords;
+  const text = (treatments ?? "").trim().toLowerCase();
+  if (!text || treatmentChoices.length !== 3) return null;
+  const index = treatmentChoices.findIndex((choice) => choice.trim().toLowerCase() === text);
+  return index === 0 || index === 1 || index === 2 ? (index as 0 | 1 | 2) : null;
+}
+
+/**
+ * Auto-pick the Future Care Amount from the office's saved choices:
+ * choices without "per region" are the single-region tiers, choices with
+ * "per region" are the two-region tiers, each in saved order. Because it
+ * reads the saved list by position, later price edits in
+ * Settings → Narrative Reports keep working. Returns the typo-corrected
+ * choice (what NoteGoat shows/prints), or null when it can't be sure.
+ */
+export function resolveAutoFutureCareAmount(input: {
+  region: string;
+  treatments: string;
+  amountChoices: string[];
+  treatmentChoices?: string[];
+}): string | null {
+  const count = futureCareRegionCount(input.region);
+  if (count === null) return null;
+  const tier = futureCareTreatmentTier(input.treatments, input.treatmentChoices ?? []);
+  if (tier === null) return null;
+  const choices = (input.amountChoices ?? []).map((choice) => choice.trim()).filter(Boolean);
+  const single = choices.filter((choice) => !/per region/i.test(choice));
+  const two = choices.filter((choice) => /per region/i.test(choice));
+  const picked = (count === 1 ? single : two)[tier];
+  if (!picked) return null;
+  return correctNarrativeAmountTypos(picked);
+}
+
+/** True when the template's Future Care Amount question is showing (Recommend Decompression = Yes, or no gate). */
+export function futureCareAutoFillApplies(
+  prompts: NarrativeReportPrompt[],
+  values: Record<string, string>,
+): boolean {
+  const amount = prompts.find((prompt) => prompt.token === FUTURE_CARE_AMOUNT_TOKEN);
+  if (!amount) return false;
+  if (!prompts.some((prompt) => prompt.token === SPINE_REGION_TOKEN)) return false;
+  if (!prompts.some((prompt) => prompt.token === HOW_MANY_TREATMENTS_TOKEN)) return false;
+  return narrativePromptVisible(amount, prompts, values);
+}
+
+export function resolveAutoFutureCareAmountForPrompts(
+  prompts: NarrativeReportPrompt[],
+  values: Record<string, string>,
+): string | null {
+  const amount = prompts.find((prompt) => prompt.token === FUTURE_CARE_AMOUNT_TOKEN);
+  const treatments = prompts.find((prompt) => prompt.token === HOW_MANY_TREATMENTS_TOKEN);
+  if (!amount) return null;
+  return resolveAutoFutureCareAmount({
+    region: values[SPINE_REGION_TOKEN] ?? "",
+    treatments: values[HOW_MANY_TREATMENTS_TOKEN] ?? "",
+    amountChoices: amount.options ?? [],
+    treatmentChoices: treatments?.options ?? [],
+  });
+}

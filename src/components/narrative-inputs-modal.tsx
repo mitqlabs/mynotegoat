@@ -1,9 +1,16 @@
 "use client";
 
+import { useRef } from "react";
 import { ScrollLock } from "@/components/scroll-lock";
 import {
   applyNarrativeAnswers,
   correctNarrativeAmountTypos,
+  FUTURE_CARE_AMOUNT_TOKEN,
+  futureCareAutoFillApplies,
+  HOW_MANY_TREATMENTS_TOKEN,
+  RECOMMEND_DECOMPRESSION_TOKEN,
+  resolveAutoFutureCareAmountForPrompts,
+  SPINE_REGION_TOKEN,
   narrativeAnswerSkipsToReport,
   promptInputKind,
   visibleNarrativePrompts,
@@ -33,13 +40,51 @@ export function NarrativeInputsModal({
   onClose: () => void;
 }) {
   const visible = visibleNarrativePrompts(prompts, values);
+  // True once Mike picks or types a Future Care Amount himself; auto-fill
+  // never overwrites that. Clearing the amount turns auto-fill back on.
+  const amountManuallyEdited = useRef(false);
+
+  const withAutoAmount = (next: Record<string, string>): Record<string, string> => {
+    if (amountManuallyEdited.current) return next;
+    if (!prompts.some((prompt) => prompt.token === FUTURE_CARE_AMOUNT_TOKEN)) return next;
+    if (!futureCareAutoFillApplies(prompts, next)) {
+      // Recommend Decompression is No: leave Future Care as it is (it stays hidden).
+      return next;
+    }
+    const resolved = resolveAutoFutureCareAmountForPrompts(prompts, next);
+    const current = (next[FUTURE_CARE_AMOUNT_TOKEN] ?? "").trim();
+    if (resolved) return current === resolved ? next : { ...next, [FUTURE_CARE_AMOUNT_TOKEN]: resolved };
+    // Region/Treatments no longer match a saved tier: drop the old auto amount instead of keeping a wrong one.
+    return current ? { ...next, [FUTURE_CARE_AMOUNT_TOKEN]: "" } : next;
+  };
+
+  const affectsAmount = (prompt: NarrativeReportPrompt) =>
+    prompt.token === SPINE_REGION_TOKEN ||
+    prompt.token === HOW_MANY_TREATMENTS_TOKEN ||
+    prompt.token === RECOMMEND_DECOMPRESSION_TOKEN;
+
+  const noteAmountEdit = (prompt: NarrativeReportPrompt, value: string) => {
+    if (prompt.token !== FUTURE_CARE_AMOUNT_TOKEN) return false;
+    amountManuallyEdited.current = value.trim().length > 0;
+    return true;
+  };
+
   const choose = (prompt: NarrativeReportPrompt, option: string) => {
-    const next = applyNarrativeAnswers(prompts, {
-      ...values,
-      [prompt.token]: correctNarrativeAmountTypos(option),
-    });
+    const chosen = correctNarrativeAmountTypos(option);
+    const editedAmount = noteAmountEdit(prompt, chosen);
+    let merged: Record<string, string> = { ...values, [prompt.token]: chosen };
+    if (!editedAmount && affectsAmount(prompt)) merged = withAutoAmount(merged);
+    const next = applyNarrativeAnswers(prompts, merged);
     onChange(next);
     if (narrativeAnswerSkipsToReport(prompts, next, prompt.id)) onContinue(next);
+  };
+
+  const type = (prompt: NarrativeReportPrompt, text: string) => {
+    const editedAmount = noteAmountEdit(prompt, text);
+    let next: Record<string, string> = { ...values, [prompt.token]: text };
+    if (editedAmount && !text.trim()) next = withAutoAmount(next);
+    else if (!editedAmount && affectsAmount(prompt)) next = withAutoAmount(next);
+    onChange(next);
   };
 
   return (
@@ -61,7 +106,7 @@ export function NarrativeInputsModal({
             <NarrativePromptField
               key={prompt.id}
               onChoose={(option) => choose(prompt, option)}
-              onType={(text) => onChange({ ...values, [prompt.token]: text })}
+              onType={(text) => type(prompt, text)}
               prompt={prompt}
               value={values[prompt.token] ?? ""}
             />
