@@ -8,6 +8,12 @@
 import type { BillingMacroLibraryConfig } from "@/lib/billing-macros";
 import { classifyVisitKind, rewriteMacroRunIds } from "@/lib/encounter-copy-forward";
 import {
+  normalizeCarriedObjective,
+  shouldTrimExamObjective,
+  trimNpObjective,
+  type NpObjectiveTrimConfig,
+} from "@/lib/np-objective-trim";
+import {
   createEncounterChargeId,
   createEncounterMacroRunId,
   type EncounterChargeEntry,
@@ -449,9 +455,47 @@ export function reconcileLinkedChargesPure(input: {
  * data-macro-run-id attributes and cloned macro runs (exact parity with
  * encounter-workspace.tsx fillTreatmentPlan).
  */
+/**
+ * NoteGoat's exact Copy SOAP Objective filter for carrying an exam (New
+ * Patient / Initial Exam or Re-Exam) into a regular Office Visit: keeps each
+ * region's Musculature, plus a region's Range of Motion only when that region
+ * has no Musculature (e.g. Ankle Range of Motion), and leaves out Neuro, ROM
+ * of regions with Musculature, Orthopedic Assessment, Exam and Vitals —
+ * exactly as Copy SOAP / copyForwardSoap do, using the office's
+ * npObjectiveTrim setting. Returns the source Objective unchanged for every
+ * other case (setting off, non-exam source, exam target, or nothing matched).
+ */
+export function filterObjectiveForFillTarget(
+  objectiveHtml: string,
+  sourceAppointmentType: string | null | undefined,
+  targetAppointmentType: string | null | undefined,
+  npObjectiveTrim: NpObjectiveTrimConfig | null | undefined,
+): { html: string; trimmed: boolean } {
+  const npTrim = npObjectiveTrim ?? null;
+  if (
+    !npTrim ||
+    !shouldTrimExamObjective(sourceAppointmentType ?? "", targetAppointmentType ?? "", npTrim)
+  ) {
+    return { html: objectiveHtml, trimmed: false };
+  }
+  const trimmed = trimNpObjective(objectiveHtml, npTrim);
+  if (!trimmed) return { html: objectiveHtml, trimmed: false };
+  return { html: trimmed, trimmed: true };
+}
+
+export interface CopySourceSoaOptions {
+  /** Source encounter's appointment type (exam vs regular visit). */
+  sourceAppointmentType?: string | null;
+  /** Target Office Visit's appointment type. */
+  targetAppointmentType?: string | null;
+  /** Office setting macroLibrary.saltDefaults.npObjectiveTrim. */
+  npObjectiveTrim?: NpObjectiveTrimConfig | null;
+}
+
 export function copySourceSoaSections(
   sourceSoap: Record<EncounterSection, string>,
   sourceMacroRuns: readonly EncounterMacroRunRecord[],
+  options?: CopySourceSoaOptions,
 ): {
   soap: Pick<Record<EncounterSection, string>, "subjective" | "objective" | "assessment">;
   macroRuns: EncounterMacroRunRecord[];
@@ -459,9 +503,23 @@ export function copySourceSoaSections(
   const soap = { subjective: "", objective: "", assessment: "" };
   const macroRuns: EncounterMacroRunRecord[] = [];
   for (const section of ["subjective", "objective", "assessment"] as const) {
-    const sourceText = (sourceSoap[section] ?? "").trim();
+    let sourceText = (sourceSoap[section] ?? "").trim();
     if (!sourceText) continue;
-    const { html, idMap } = rewriteMacroRunIds(sourceText);
+    let trimmedObjective = false;
+    if (section === "objective" && options) {
+      const filtered = filterObjectiveForFillTarget(
+        sourceText,
+        options.sourceAppointmentType,
+        options.targetAppointmentType,
+        options.npObjectiveTrim,
+      );
+      sourceText = filtered.html;
+      trimmedObjective = filtered.trimmed;
+    }
+    const rewritten = rewriteMacroRunIds(sourceText);
+    // Same final pass Copy SOAP runs on a trimmed Objective.
+    const html = trimmedObjective ? normalizeCarriedObjective(rewritten.html) : rewritten.html;
+    const idMap = rewritten.idMap;
     soap[section] = html;
     idMap.forEach((newRunId, oldRunId) => {
       const run = sourceMacroRuns.find((entry) => entry.id === oldRunId);

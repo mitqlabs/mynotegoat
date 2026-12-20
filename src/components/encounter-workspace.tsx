@@ -53,6 +53,7 @@ import { maybePluralizeForLaterality } from "@/lib/plan-region-lines";
 import {
   FILL_OPTIONAL_TYPE,
   buildPlanSnippetsFromCoverage,
+  copySourceSoaSections,
   findActivePlanForDate as findActivePlanInList,
   planRegionsForWeekday,
   resolvePlanCoverageForDate,
@@ -2258,27 +2259,20 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         if (!newId) continue;
 
         // S, O, A from the source, macro runs re-keyed so each copy stays editable.
-        for (const section of ["subjective", "objective", "assessment"] as const) {
-          const sourceText = source.soap[section].trim();
-          if (!sourceText) continue;
-          const { html, idMap } = rewriteMacroRunIds(sourceText);
-          setSoapSection(newId, section, html);
-          idMap.forEach((newRunId, oldRunId) => {
-            const run = source.macroRuns.find((entry) => entry.id === oldRunId);
-            if (!run) return;
-            addMacroRun(newId, {
-              id: newRunId,
-              section,
-              macroId: run.macroId,
-              macroName: run.macroName,
-              body: run.body,
-              answers: { ...run.answers },
-              generatedText: run.generatedText.replace(
-                new RegExp(`data-macro-run-id=["']${oldRunId}["']`, "g"),
-                `data-macro-run-id="${newRunId}"`,
-              ),
-            });
+        // Shared with G.O.A.T.+ goat_apply_treatment_plan: when the source is an
+        // exam (New Patient / Re-Exam), Objective gets NoteGoat's Copy SOAP
+        // Objective filter (Musculature, plus ROM only for regions without it).
+        {
+          const copied = copySourceSoaSections(source.soap, source.macroRuns, {
+            sourceAppointmentType: source.appointmentType,
+            targetAppointmentType: appointment.appointmentType,
+            npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
           });
+          for (const section of ["subjective", "objective", "assessment"] as const) {
+            if (!copied.soap[section]) continue;
+            setSoapSection(newId, section, copied.soap[section]);
+          }
+          copied.macroRuns.forEach((run) => addMacroRun(newId, run));
         }
 
         // P and charges from the plan; decompression steps per visit, counting
@@ -2343,35 +2337,23 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
               refreshBlocked += 1;
               continue;
             }
-            for (const section of ["subjective", "objective", "assessment"] as const) {
-              // Drop the old runs for this section first, or the Inserted
-              // Macro Inputs list keeps pills that no longer exist in the text.
-              target.macroRuns
-                .filter((run) => run.section === section)
-                .forEach((run) => removeMacroRun(target.id, run.id));
-              const sourceText = source.soap[section].trim();
-              if (!sourceText) {
-                setSoapSection(target.id, section, "");
-                continue;
-              }
-              const { html, idMap } = rewriteMacroRunIds(sourceText);
-              setSoapSection(target.id, section, html);
-              idMap.forEach((newRunId, oldRunId) => {
-                const run = source.macroRuns.find((entry) => entry.id === oldRunId);
-                if (!run) return;
-                addMacroRun(target.id, {
-                  id: newRunId,
-                  section,
-                  macroId: run.macroId,
-                  macroName: run.macroName,
-                  body: run.body,
-                  answers: { ...run.answers },
-                  generatedText: run.generatedText.replace(
-                    new RegExp(`data-macro-run-id=["']${oldRunId}["']`, "g"),
-                    `data-macro-run-id="${newRunId}"`,
-                  ),
-                });
+            {
+              // Same shared copy as new notes (and G.O.A.T.+): exam source ->
+              // regular visit applies NoteGoat's Copy SOAP Objective filter.
+              const copied = copySourceSoaSections(source.soap, source.macroRuns, {
+                sourceAppointmentType: source.appointmentType,
+                targetAppointmentType: target.appointmentType,
+                npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
               });
+              for (const section of ["subjective", "objective", "assessment"] as const) {
+                // Drop the old runs for this section first, or the Inserted
+                // Macro Inputs list keeps pills that no longer exist in the text.
+                target.macroRuns
+                  .filter((run) => run.section === section)
+                  .forEach((run) => removeMacroRun(target.id, run.id));
+                setSoapSection(target.id, section, copied.soap[section] ?? "");
+              }
+              copied.macroRuns.forEach((run) => addMacroRun(target.id, run));
             }
             refreshed += 1;
           }
