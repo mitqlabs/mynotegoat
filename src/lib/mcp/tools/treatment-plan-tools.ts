@@ -976,7 +976,11 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
           continue;
         }
 
-        const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs);
+        const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs, {
+          sourceAppointmentType: sourceEncounter.appointment_type,
+          targetAppointmentType: target.appointment_type,
+          npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+        });
         const decompIndex = countPriorEncountersInPlanRange(
           knownForDecomp,
           coverage.plan,
@@ -1069,7 +1073,11 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
             break;
           }
 
-          const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs);
+          const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs, {
+            sourceAppointmentType: sourceEncounter.appointment_type,
+            targetAppointmentType: enc.appointment_type,
+            npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+          });
           const dateUs = toUsDateString(enc.encounter_date) || enc.encounter_date;
           const coverage = resolvePlanCoverageForDate(allPlansForFill, dateUs);
           const existingPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");

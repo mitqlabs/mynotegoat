@@ -37,6 +37,9 @@ const NOW = new Date("2026-10-28T18:00:00Z"); // 11:00 AM America/Los_Angeles
 const SECRET = "test-confirm-secret-treatment-plan-only";
 const WORKSPACE = "owner-1:main-office";
 
+// Real Re-Exam Objective structure (no patient identifiers).
+const REEXAM_OBJECTIVE_HTML = "<blockquote><b><u>Cervical Exam</u></b></blockquote><blockquote><blockquote><strong><u>Neurological Assessment</u></strong></blockquote><blockquote><i>Sensory</i>: evaluations performed bilaterally with&nbsp;<span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"cervical_dermatome\">normal dermatomal findings</span>.<strong><u></u></strong></blockquote><blockquote><blockquote><i>Deep Tendon Reflexes</i><strong>&nbsp;</strong>(normal 2+):<br>Biceps: Left 2+, Right 2+&nbsp; | &nbsp;Triceps: Left&nbsp;2+, Right&nbsp;2+&nbsp; | &nbsp;Brachioradialis: Left&nbsp;2+, Right&nbsp;2+</blockquote><blockquote><br></blockquote><blockquote><p><i>Upper extremity resistive isometric motor testing<strong>&nbsp;</strong></i>(normal 5/5):</p></blockquote></blockquote><blockquote><blockquote>Shoulder Elevation:<i>&nbsp;</i>Left:&nbsp;5/5&nbsp;Right:&nbsp;5/5 | Deltoid:<i> </i>Left: &nbsp;5/5&nbsp;Right:&nbsp;5/5 | Biceps: Left:&nbsp;5/5 Right:&nbsp;&nbsp;5/5<br>Triceps: Left: 5/5&nbsp;Right: 5/5 | Wrist Flexors: Left:&nbsp;5/5&nbsp;Right: 5/5 | Wrist Extensors: Left:&nbsp;5/5&nbsp;Right: 5/5</blockquote><blockquote><br></blockquote><blockquote><blockquote><strong><u>Cervical Range of Motion</u></strong></blockquote><blockquote>Flexion: 30/60 Degrees | Extension: 20/50 Degrees</blockquote><blockquote>Right Lat. Flexion: 20/45 Degrees | Left Lat. Flexion: 20/45 Degrees</blockquote><blockquote>Right Rotation: 40/80 Degrees | Left Rotation: 40/80 Degrees</blockquote><blockquote><p><i>Cervical Spine: Palpation of the cervical spine elicited pain along multiple levels. Range of motion testing further provoked the symptoms, causing a radiating pain.</i></p><blockquote><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Foraminal Compression Test:</strong></i>&nbsp;<span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"foraminal_compression\">Positive w/radiation</span>. Positive findings may indicate cervical fracture and/or nerve root encroachment.</blockquote><strong><i>Cervical Distraction Test: Relief of cervical pain. Positive findings (such as relief of pain/radiating pain) may indicate nerve root encroachment.</i></strong><br><blockquote>Spurling's Test: Positive w/radiation. Positive findings may indicate cervical fracture and/or nerve root encroachment.</blockquote><blockquote><i><strong>Soto Hall Test:</strong></i>&nbsp;<span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"soto_hall_test\">Positive w/radiation</span>. Positive findings indicate cervical strain, sprain or fracture.</blockquote><blockquote><i><strong>Shoulder Depression:&nbsp;</strong></i><span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"shoulder_depression\">Positive- equally bilateral</span>. Positive findings indicate adhesions of the dural sleeve or nerve roots.&nbsp;</blockquote><blockquote><i><strong>Max Foraminal Compression: </strong></i><span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"max_foraminal_compression\">Positive- equally bilateral</span>. Positive findings may indicate cervical nerve root encroachment.&nbsp;</blockquote><blockquote><br></blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the cervical musculature revealed tenderness of the <span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"cervical_muscle_tenderness\">suboccipital, sternocleidomastoid, levator scapulae, and cervical paraspinal</span> muscles. Trigger points were identified in the <span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"cervical_muscle_trigger_points\">suboccipital, sternocleidomastoid, levator scapulae, and cervical paraspinal</span> muscles. Spasms were felt in the <span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-wtq2px\" data-prompt-id=\"cervical_muscle_spasms\">suboccipital, sternocleidomastoid, levator scapulae, and cervical paraspinal</span> muscles.</blockquote><blockquote><br></blockquote><blockquote><blockquote><b><u>Thoracic Exam</u></b></blockquote><blockquote><blockquote><blockquote><blockquote><span style=\"font-weight: bolder;\"><u>Musculature</u></span></blockquote><blockquote>Palpation of the thoracic musculature revealed tenderness of the <span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-4t1mkf\" data-prompt-id=\"thoracic_muscle_tenderness\">upper trapezius, rhomboid, and thoracic paraspinal</span> muscles. Trigger points were identified in the <span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-4t1mkf\" data-prompt-id=\"thoracic_muscle_trigger_points\">upper trapezius, rhomboid, and thoracic paraspinal</span> muscles. Spasms were felt in the <span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-4t1mkf\" data-prompt-id=\"thoracic_muscle_spasms\">upper trapezius, rhomboid, and thoracic paraspinal</span> muscles.</blockquote><blockquote><br></blockquote><blockquote><blockquote><blockquote><blockquote><blockquote><b><u>Ankle/Foot Exam-<span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-5znm7g\" data-prompt-id=\"which_ankle_foot\">left</span> </u></b><strong><u><br></u></strong><br>&nbsp;<br><strong><u>Ankle Range of Motion<br></u></strong>Flexion: 20/50 degrees  |  Extension: 20/20 degrees</blockquote><blockquote>&nbsp;<br><strong><u>Orthopedic Assessment<br></u></strong><i><strong>Anterior Drawer Test:&nbsp;</strong></i><span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-5znm7g\" data-prompt-id=\"anterior_drawer_test_ankle\">Positive</span>. Positive findings indicate an anterior talofibular problem.</blockquote><blockquote><i><strong>Posterior Drawer Test:&nbsp;</strong></i><span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-5znm7g\" data-prompt-id=\"posterior_drawer_test_ankle\">Positive</span>. Positive findings indicate a posterior talofibular problem.</blockquote><blockquote><i><strong>Medial Stability Test Test:&nbsp;</strong></i><span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-5znm7g\" data-prompt-id=\"medial_stability_test\">Negative</span>. Positive findings indicate a possible deltoid ligament injury.</blockquote><blockquote><i><strong>Lateral Stability Test:&nbsp;</strong></i><span class=\"macro-prompt\" contenteditable=\"false\" data-macro-run-id=\"emr-1797732122424-5znm7g\" data-prompt-id=\"lateral_stability_test\">Negative</span>. Positive findings indicate a possible calcaneofibular ligament injury.</blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote></blockquote>";
+
 function makePatient(): PatientRowLite {
   return {
     id: "pt-jane",
@@ -185,6 +188,8 @@ interface FixtureOpts {
   extraEncounters?: EncounterFullRow[];
   extraAppointments?: AppointmentRowLite[];
   initialPlans?: TreatmentPlansByPatient;
+  npObjectiveTrim?: Record<string, unknown>;
+  reexamObjectiveHtml?: string;
 }
 
 function buildFixture(opts: FixtureOpts = {}) {
@@ -195,6 +200,11 @@ function buildFixture(opts: FixtureOpts = {}) {
     makeExamEncounter("enc-re2", "09/23/2026", "PI Re-Exam", true),
     ...(opts.extraEncounters ?? []),
   ];
+
+  if (opts.reexamObjectiveHtml) {
+    const re1 = encounters.find((e) => e.id === "enc-re1")!;
+    re1.soap = { ...re1.soap, objective: opts.reexamObjectiveHtml };
+  }
 
   // Block 1: 07/23 (Thu), 07/27 (Mon), 07/29 (Wed), 07/30 (Thu), 08/03 (Mon - Canceled), 08/19 (Wed)
   // Block 2: 08/24 (Mon), 08/26 (Wed), 09/21 (Mon)
@@ -233,7 +243,8 @@ function buildFixture(opts: FixtureOpts = {}) {
     async kv(_ws, keys) {
       const m = new Map<string, unknown>();
       for (const k of keys) {
-        if (k === "casemate.macro-library.v1") m.set(k, MACRO_LIBRARY);
+        if (k === "casemate.macro-library.v1")
+          m.set(k, opts.npObjectiveTrim ? { ...MACRO_LIBRARY, saltDefaults: { npObjectiveTrim: opts.npObjectiveTrim } } : MACRO_LIBRARY);
         if (k === "casemate.billing-macros.v1") m.set(k, BILLING_LIBRARY);
         if (k === "casemate.price-schedules.v1") m.set(k, PRICE_SCHEDULES);
         if (k === STORAGE_KEY_TREATMENT_PLANS) m.set(k, plansBlob);
@@ -746,6 +757,45 @@ async function runTests() {
     const rRole = await runTool(applyTreatmentPlanTool, fxRole.caller, baseArgs, NOW);
     assert.equal(rRole.ok, false);
     assert.match(rRole.refusal, /can't edit Encounters/);
+  });
+
+
+  await test("7. goat_confirm_apply_treatment_plan filling Office Visits from a Re-Exam applies Copy SOAP's Objective filter (Musculature + Ankle ROM, no Neuro/ROM/Ortho)", async () => {
+    const trim = {
+      enabled: true,
+      keep: { musculature: true, rom: true, ortho: false, neuro: false, exam: false, vitals: false },
+      romOnlyIfNoMusculature: true,
+      copyLeavesOutHistory: true,
+    };
+    const args = {
+      patient: "Jane Doe",
+      start_date: "08/21/2026",
+      end_date: "09/22/2026",
+      source_encounter_id: "enc-re1",
+      days: { Mon: [{ region: "Cervical", modalities: ["ADJ (3-4)"] }], Wed: [{ region: "Cervical", modalities: ["ADJ (3-4)"] }] },
+    };
+    const plain = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ");
+    const fx = buildFixture({ npObjectiveTrim: trim, reexamObjectiveHtml: REEXAM_OBJECTIVE_HTML });
+    const preview = okData(await runTool(applyTreatmentPlanTool, fx.caller, args, NOW));
+    const confirmed = okData(await runTool(confirmApplyTreatmentPlanTool, fx.caller, { confirm_token: preview.confirm_token as string }, NOW));
+    const created = confirmed.created_encounters as Array<Record<string, unknown>>;
+    assert.equal(created.length, 3, "08/24, 08/26, 09/21 created");
+    for (const c of created) {
+      const enc = fx.encounters.find((e) => e.id === c.encounter_id)!;
+      const t = plain(enc.soap.objective);
+      assert.match(t, /Cervical Musculature/, enc.encounter_date + " keeps Cervical Musculature");
+      assert.match(t, /Thoracic Musculature/, enc.encounter_date + " keeps Thoracic Musculature");
+      assert.match(t, /Ankle Range of Motion/, enc.encounter_date + " keeps Ankle ROM");
+      assert.doesNotMatch(t, /Neurological|Cervical Range of Motion|Orthopedic Assessment|Drawer/i, enc.encounter_date + " strips Neuro/ROM/Ortho");
+      assert.match(enc.soap.plan, /Cervical Spine:/, "Plan still comes from the treatment plan");
+    }
+
+    // Office setting off: full Objective copied, same as Copy SOAP with the setting off.
+    const fxOff = buildFixture({ reexamObjectiveHtml: REEXAM_OBJECTIVE_HTML });
+    const prevOff = okData(await runTool(applyTreatmentPlanTool, fxOff.caller, args, NOW));
+    const confOff = okData(await runTool(confirmApplyTreatmentPlanTool, fxOff.caller, { confirm_token: prevOff.confirm_token as string }, NOW));
+    const firstOff = fxOff.encounters.find((e) => e.id === (confOff.created_encounters as Array<Record<string, unknown>>)[0].encounter_id)!;
+    assert.match(plain(firstOff.soap.objective), /Neurological Assessment/);
   });
 
   console.log(`All ${passed} mcp-treatment-plan tests passed!`);
