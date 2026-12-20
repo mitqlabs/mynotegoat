@@ -1,3 +1,5 @@
+import { parseServerHtmlDocument } from "@/lib/server-html-dom";
+
 /**
  * Post-processing for generated narrative reports (patient page →
  * Reports → Generate Narrative).
@@ -20,8 +22,10 @@
  *    one blank line above it and none below it, and no run of blank
  *    lines is ever longer than one line.
  *
- * Runs in the browser (it needs DOMParser). Without DOMParser it only
- * strips the empty-field markers, so the output is never worse.
+ * Runs in the browser with the browser's DOMParser. On the server (no
+ * DOMParser, e.g. G.O.A.T.+ goat_generate_report_pdf) it runs the exact
+ * same cleanup on a zero-dependency server HTML document
+ * (src/lib/server-html-dom.ts), so G.O.A.T.+ PDFs match the on-site preview.
  */
 
 /** Marks the spot where an auto-field resolved empty. A private-use
@@ -330,8 +334,10 @@ function normalizeSpacing(root: Element) {
 
 /** Clean a rendered narrative report body (see the file comment). */
 export function cleanNarrativeReportHtml(html: string): string {
-  if (typeof DOMParser === "undefined") return html.split(EMPTY_TOKEN_MARK).join("");
-  const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${html}</body></html>`, "text/html");
+  const doc =
+    typeof DOMParser === "undefined"
+      ? parseServerHtmlDocument(`<!doctype html><html><body>${html}</body></html>`)
+      : new DOMParser().parseFromString(`<!doctype html><html><body>${html}</body></html>`, "text/html");
   const root = doc.body;
   removeEmptySections(root);
   stripMarks(root);
