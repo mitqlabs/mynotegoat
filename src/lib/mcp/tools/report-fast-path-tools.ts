@@ -1068,7 +1068,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
   gate: encounterWriteGate,
   description:
     "Step 2 of 2. Saves the exact re-exam copy-forward previewed by goat_copy_forward_reexam. Call ONLY after the human explicitly confirms.",
-  input: z.object({ confirm_token: z.string().trim().min(10).max(8000) }),
+  input: z.object({ confirm_token: z.string().trim().min(10).max(500_000) }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const { confirm_token } = rawArgs as { confirm_token: string };
     const opened = openConfirmToken<CopyForwardPayload>(
@@ -1587,7 +1587,7 @@ export const confirmUpdateReexamFindingsTool: ToolDef = {
   gate: encounterWriteGate,
   description:
     "Step 2 of 2. Saves the exact ROM and Musculature findings previewed by goat_update_reexam_findings. Call ONLY after the human explicitly confirms.",
-  input: z.object({ confirm_token: z.string().trim().min(10).max(64000) }),
+  input: z.object({ confirm_token: z.string().trim().min(10).max(500_000) }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const { confirm_token } = rawArgs as { confirm_token: string };
     const opened = openConfirmToken<UpdateFindingsPayload>(
@@ -1951,7 +1951,7 @@ export const confirmApplyMriReviewedTool: ToolDef = {
   gate: encounterWriteGate,
   description:
     "Step 2 of 2. Saves the exact MRIs Reviewed macro and/or MRI evaluation charge previewed by goat_apply_mri_reviewed. Call ONLY after the human explicitly confirms.",
-  input: z.object({ confirm_token: z.string().trim().min(10).max(16000) }),
+  input: z.object({ confirm_token: z.string().trim().min(10).max(500_000) }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const { confirm_token } = rawArgs as { confirm_token: string };
     const opened = openConfirmToken<ApplyMriReviewedPayload>(
@@ -2323,7 +2323,7 @@ export const confirmApplySpecialistSentMacroTool: ToolDef = {
   gate: encounterWriteGate,
   description:
     "Step 2 of 2. Saves the exact Specialist Sent macro previewed by goat_apply_specialist_sent_macro. Call ONLY after the human explicitly confirms.",
-  input: z.object({ confirm_token: z.string().trim().min(10).max(16000) }),
+  input: z.object({ confirm_token: z.string().trim().min(10).max(500_000) }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const { confirm_token } = rawArgs as { confirm_token: string };
     const opened = openConfirmToken<ApplySpecialistSentPayload>(

@@ -1306,17 +1306,19 @@ test("no write calls and no service-role key in connector code", () => {
       assert.match(src, /upsert: false/);
       assert.doesNotMatch(src, /\.remove\(|\.move\(|\.copy\(/);
     } else if (f.endsWith(join("lib", "mcp", "encounter-writer.ts"))) {
-      // Report-writing fast path: encounter_notes (one insert + one unsigned CAS update) and workspace_kv TREATMENT_PLANS_KEY only (one insert when missing + one CAS update). No delete, upsert or rpc.
-      assert.deepEqual(inserts, [".insert(", ".update(", ".insert(", ".update("], `only the encounter_notes and treatment-plans workspace_kv insert/update are allowed in ${f}`);
+      // Report-writing fast path + Bulk Close: encounter_notes (one insert + unsigned CAS update + unsigned CAS close) and workspace_kv TREATMENT_PLANS_KEY only (one insert when missing + one CAS update). No delete, upsert or rpc.
+      assert.deepEqual(inserts, [".insert(", ".update(", ".update(", ".insert(", ".update("], `only the encounter_notes and treatment-plans workspace_kv insert/update are allowed in ${f}`);
       assert.match(src, /from\("encounter_notes"\)\.insert\(row\)/);
       assert.match(src, /\.eq\("signed", false\)/);
       assert.match(src, /\.eq\("key", TREATMENT_PLANS_KEY\)/);
       assert.match(src, /\.eq\("updated_at", expectedUpdatedAt\)/);
     } else if (f.endsWith(join("lib", "mcp", "appointment-status-writer.ts"))) {
-      // Bulk check-in: ONE guarded update of schedule_appointments.status, only while it is still "Scheduled". No insert, upsert, delete or rpc.
-      assert.deepEqual(inserts, [".update("], `only the guarded status update is allowed in ${f}`);
+      // Bulk check-in & check-out: TWO guarded updates of schedule_appointments.status ("Scheduled" -> "Check In", and "Check In"/"Checked In" -> "Check Out"). No insert, upsert, delete or rpc.
+      assert.deepEqual(inserts, [".update(", ".update("], `only the guarded status updates are allowed in ${f}`);
       assert.match(src, /from\("schedule_appointments"\)\s*\.update\(\{ status: "Check In" \}\)/);
       assert.match(src, /\.eq\("status", "Scheduled"\)/);
+      assert.match(src, /from\("schedule_appointments"\)\s*\.update\(\{ status: "Check Out" \}\)/);
+      assert.match(src, /\.in\("status", \["Check In", "Checked In"\]\)/);
     } else {
       assert.deepEqual(inserts, [], `write call in ${f}`);
     }

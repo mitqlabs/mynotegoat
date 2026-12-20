@@ -22,6 +22,7 @@ const EXAM_ONLY_ASSESSMENT: RegExp[] = [
   /\bMRI(?:'s|s)?\s+Necessary\b/i,
   /advanced imaging is being ordered/i,
   /\bX-?Ray Imaging Necessary\b/i,
+  /\bX-?Ray(?:'s|s)?\s+Necessary\b/i,
   /\bMRI Review(?:ed)?\b/i,
   /I have reviewed the (?:MRI|x-ray) reports?/i,
   /need for further advanced imaging will be considered/i,
