@@ -3,17 +3,16 @@
  * case lists, billing, and encounters (never SOAP text).
  * Nothing here writes. Hidden patient-page panels stay hidden.
  */
+import { isAttended } from "@/lib/mcp/visit-summary";
+import { caseFlowAndTodosFor, detailsFor, generalNotesFor, imagingAndSpecialistsFor } from "@/lib/mcp/patient-case-parts";
 import { z } from "zod";
-import { imagingToGoat, specialistToGoat } from "@/lib/goat-context";
-import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { extraDoisFor, isoToLongUs } from "@/lib/additional-dois";
-import { normalizeReviewStatus } from "@/lib/review-status";
 import { buildDischargeIndex, patientDischargeInfo } from "@/lib/discharge-date";
 import { apptStatus } from "@/lib/goat-appointments";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { McpCaller } from "@/lib/mcp/session";
-import type { EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
-import { KEYS, dollars, encounterChargeTotal, normalizeBilling, normalizeCaseNotes, normalizeOverrides, patientMoney, round2, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
+import type { AppointmentRowLite, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
+import { KEYS, dollars, encounterChargeTotal, normalizeBilling, patientMoney, round2, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { canOpenNotes, chiefComplaintsFor, noteSectionText } from "@/lib/mcp/chief-complaints";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
@@ -21,8 +20,6 @@ import { LIST_CAP, locationArg, patientSummary, pickPatient } from "@/lib/mcp/to
 import {
   MONEY_HIDDEN,
   canSeeMoney,
-  caseFlowItems,
-  caseFlowLine,
   inIntake,
   intakeIndexOf,
   isOpenCase,
@@ -50,9 +47,6 @@ function notOnFile(v: string | undefined) {
   return has(v) ? (v ?? "").trim() : "";
 }
 
-function flagWords(f: { patientRefused: boolean; completedPriorCare: boolean; notNeeded: boolean }, noLabel: string): string[] {
-  return [f.patientRefused ? "Patient Refused" : "", f.completedPriorCare ? "Completed Prior Care" : "", f.notNeeded ? noLabel : ""].filter(Boolean);
-}
 
 // ---------------------------------------------------------------------------
 
@@ -67,81 +61,51 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
   area: "patients",
   input: caseInput,
   async run(caller, args) {
-    const world = await loadCaseWorld(caller, { appointments: true });
-    if (!world) return { ok: false, refusal: CANT_VERIFY };
     const who = patientArgOf(args);
     if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+    // Read the patient list first, then only THIS patient's visits (plus visits saved
+    // without a patient id, which are matched by name) instead of the whole schedule.
+    const world = await loadCaseWorld(caller, { appointments: false });
+    if (!world) return { ok: false, refusal: CANT_VERIFY };
     const pick = pickPatient(caller, world.patients, who);
     if (!("patient" in pick)) return pick;
     const p = pick.patient;
     const hidden = caller.access.sectionHidden;
     const m = p.matrix ?? {};
-    const mine = (world.appts ?? []).filter((a) => a.patient_id === p.id);
+    let mine: AppointmentRowLite[] = [];
+    let scheduleKnown = false;
+    if (caller.access.canView("appointments")) {
+      const apptRes = await caller.reader.appointments(caller.workspaceId, { patientIds: [p.id], includeUnlinked: true });
+      if (apptRes.ok) {
+        scheduleKnown = true;
+        const name = (p.full_name || "").trim().toLowerCase();
+        mine = apptRes.data.filter((a) => a.patient_id === p.id || (!a.patient_id && name && (a.patient_name || "").trim().toLowerCase() === name));
+      }
+    }
+    // Case Flow for this one patient uses the same visits.
+    world.appts = scheduleKnown ? mine : null;
     const hiddenPanels: string[] = [];
 
     let notes: unknown = null;
     if (hidden("notes")) hiddenPanels.push("General Notes");
-    else {
-      const entries = normalizeCaseNotes(world.kv.get(KEYS.caseNotes)).filter((n) => n.patientId === p.id);
-      const folderId = world.data.folderOf.get(p.id);
-      const folderNotes = folderId ? world.data.folders.notes.filter((n) => n.folderId === folderId && !n.deleted) : [];
-      const rows = [
-        ...entries.map((n) => ({ date: usDate(n.date), author: n.author, text: n.text, iso: n.date })),
-        ...folderNotes.map((n) => ({ date: usDate(n.date), author: n.author, text: n.text, iso: n.date, folder_note: true })),
-      ].sort((a, b) => b.iso.localeCompare(a.iso));
-      notes = rows.length
-        ? { count: rows.length, newest_first: rows.slice(0, 30).map((r) => ({ ...r, iso: undefined })) }
-        : has(m.notes)
-          ? { count: 1, newest_first: [{ date: "", author: "", text: m.notes }] }
-          : { count: 0, newest_first: [] };
-    }
+    else notes = generalNotesFor(caller, world, p);
 
     let caseFlow: unknown = null;
     let todos: unknown = null;
     if (hidden("reExam")) hiddenPanels.push("Case Flow & To-Do");
     else {
-      caseFlow = caseFlowItems(caller, world, [p]).map(caseFlowLine);
-      const t = openTasks(world).filter((x) => x.patientId && sameFolder(world, x.patientId, p.id));
-      todos = {
-        open: t.filter((x) => !x.done).map((x) => ({ title: x.title, due: usDate(x.dueDate), priority: x.priority, assignee: x.assignee })),
-        done_count: t.filter((x) => x.done).length,
-      };
+      const ft = caseFlowAndTodosFor(caller, world, p);
+      caseFlow = ft.case_flow;
+      todos = ft.todos;
     }
 
-    const asList = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
-    const mriCenters = asList(p.mri_referrals).map((r) => String(r.center ?? ""));
-    const ov = normalizeOverrides(world.kv.get(KEYS.overrides))[p.id];
-    const imaging = {
-      xray: asList(p.xray_referrals).map((r) => imagingToGoat(r, "X-Ray")),
-      mri_ct: asList(p.mri_referrals).map((r) => imagingToGoat(r, "MRI")),
-      specialists: asList(p.specialist_referrals).map((r) => specialistToGoat(r)),
-      xray_findings: notOnFile(m.xrayFindings),
-      mri_ct_findings: usableLegacyMriFindings(m.mriCtFindings ?? "", mriCenters),
-      specialist_recommendations: notOnFile(m.specialistRecommendations),
-      marked: ov
-        ? {
-            xray: flagWords(ov.xray, "No X-Ray"),
-            mri_ct: flagWords(ov.mriCt, "No MRI"),
-            specialist: flagWords(ov.specialist, "No Spcl"),
-          }
-        : { xray: [], mri_ct: [], specialist: [] },
-    };
+    const imaging = imagingAndSpecialistsFor(world, p);
 
     let details: unknown = null;
     if (hidden("additionalDetails")) hiddenPanels.push("Additional Details");
-    else {
-      const discharge = patientDischargeInfo(toPatientRecord(p), buildDischargeIndex(mine.map(toScheduleRecord)));
-      details = {
-        discharge: discharge.date,
-        discharge_from: discharge.source === "visit" ? "the attended Discharge visit" : discharge.source === "manual" ? "the Discharge box" : "",
-        rb_sent: usDate(toIso(m.rbSent)) || notOnFile(m.rbSent),
-        lien: notOnFile(m.lien),
-        review: normalizeReviewStatus(m.review),
-        prior_care: notOnFile(m.priorCare),
-      };
-    }
+    else details = detailsFor(caller, p, mine);
     if (hidden("relatedCases")) hiddenPanels.push("Related Cases");
-    const [billingSummary, chiefComplaints] = await Promise.all([billingSummaryFor(caller, p), chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam)]);
+    const [billingSummary, chiefComplaints] = await Promise.all([billingSummaryFor(caller, p, { kv: world.kv }), chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam)]);
 
     return {
       ok: true,
@@ -160,7 +124,7 @@ export const caseReadTool: ToolDef<typeof caseInput> = {
         related_cases: hidden("relatedCases") ? null : (p.related_cases ?? []).map((r) => ({ patient_id: r.patientId, name: displayName(r.fullName), date_of_injury: r.dateOfLoss })),
         chief_complaints: chiefComplaints,
         hidden_for_your_role: hiddenPanels,
-        schedule_known: world.appts !== null,
+        schedule_known: scheduleKnown,
       },
     };
   },
@@ -282,12 +246,12 @@ export const listCasesTool: ToolDef<typeof casesInput> = {
       const rows = open
         .filter((p) => (p.case_status || "").toLowerCase() !== "discharged")
         .map((p) => {
-          const seen = appts.filter((a) => a.patient_id === p.id && apptStatus(a.status) === "Checked Out" && a.date <= today).map((a) => a.date).sort().at(-1) ?? "";
+          const seen = appts.filter((a) => a.patient_id === p.id && isAttended(a.status) && a.date <= today).map((a) => a.date).sort().at(-1) ?? "";
           return { p, seen };
         })
         .filter((r) => !r.seen || r.seen < cutoff)
         .sort((a, b) => a.seen.localeCompare(b.seen));
-      return { ok: true, data: { ...base, days, count: rows.length, cases: rows.slice(0, LIST_CAP).map((r) => line(r.p, { last_seen: r.seen ? usDate(r.seen) : "never checked out" })) } };
+      return { ok: true, data: { ...base, days, count: rows.length, cases: rows.slice(0, LIST_CAP).map((r) => line(r.p, { last_seen: r.seen ? usDate(r.seen) : "never checked in" })) } };
     }
     if (args.kind === "reexam_this_week") {
       const dow = new Date(`${today}T12:00:00Z`).getUTCDay();

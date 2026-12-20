@@ -97,6 +97,10 @@ export interface EncounterNoteTextRow {
   signed: boolean | null;
   signed_at: string | null;
   soap: Record<string, unknown> | null;
+  /** Present when read with NOTE_TEXT_COLUMNS (goat_patient_snapshot reuses one read). */
+  start_time?: string;
+  diagnoses?: unknown[] | null;
+  charges?: unknown[] | null;
   macro_runs?: unknown[] | null;
 }
 
@@ -121,7 +125,7 @@ export const ENCOUNTER_COLUMNS =
   "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at";
 /** Note text columns, read only by the chief complaints lookup and goat_read_encounter. */
 export const NOTE_TEXT_COLUMNS =
-  "id, patient_id, patient_name, provider, appointment_type, encounter_date, signed, signed_at, soap, macro_runs";
+  "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at, soap, macro_runs";
 export const FILE_COLUMNS = "id, folder_id, name, mime_type, size_bytes, deleted, created_at_record";
 export const APPOINTMENT_COLUMNS =
   "id, patient_id, patient_name, provider, location, appointment_type, room, date, start_time, duration_min, status";
@@ -134,7 +138,16 @@ export interface McpReader {
   /** Several workspace_kv rows at once. Missing keys are simply absent. */
   kv(workspaceId: string, keys: string[]): Promise<Lookup<Map<string, unknown>>>;
   patients(workspaceId: string): Promise<Lookup<PatientRowLite[]>>;
-  appointments(workspaceId: string, range: { from?: string; to?: string; patientIds?: string[] }): Promise<Lookup<AppointmentRowLite[]>>;
+  appointments(
+    workspaceId: string,
+    range: {
+      from?: string;
+      to?: string;
+      patientIds?: string[];
+      /** With patientIds: also return visits saved without a patient id (matched by name later). */
+      includeUnlinked?: boolean;
+    },
+  ): Promise<Lookup<AppointmentRowLite[]>>;
   /** Encounter dates are stored as MM/DD/YYYY text, so date ranges are filtered by the tool, not here. */
   encounters(workspaceId: string, range: { patientIds?: string[] }): Promise<Lookup<EncounterRowLite[]>>;
   files(workspaceId: string): Promise<Lookup<FileRowLite[]>>;
@@ -219,7 +232,10 @@ export function supabaseReader(db: SupabaseClient): McpReader {
         let q = db.from("schedule_appointments").select(APPOINTMENT_COLUMNS).eq("workspace_id", workspaceId);
         if (range.from) q = q.gte("date", range.from);
         if (range.to) q = q.lte("date", range.to);
-        if (range.patientIds?.length) q = q.in("patient_id", range.patientIds.slice(0, 50));
+        if (range.patientIds?.length) {
+          const ids = range.patientIds.slice(0, 50).map((id) => `"${id.replace(/["\\]/g, "")}"`).join(",");
+          q = range.includeUnlinked ? q.or(`patient_id.in.(${ids}),patient_id.is.null,patient_id.eq.`) : q.in("patient_id", range.patientIds.slice(0, 50));
+        }
         return q.order("date", { ascending: true }).order("start_time", { ascending: true }).order("id", { ascending: true }).range(from, to);
       });
     },

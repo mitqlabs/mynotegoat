@@ -36,6 +36,7 @@ import {
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import { loadPatients } from "@/lib/mcp/data";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
+import { isAttended, visitSummary } from "@/lib/mcp/visit-summary";
 import { newPatientsForDay } from "@/lib/mcp/new-patients";
 
 export const LIST_CAP = 50;
@@ -212,7 +213,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
   name: "goat_get_patient",
   title: "Patient Details",
   description:
-    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary in one call. One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (the Chief Complaints section under Objective in the INITIAL visit's note, with its date, visit type and signed flag; complaint sections from later notes, if any, are listed separately as later_complaints; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
+    "For questions about one patient, call goat_patient_snapshot first: it returns this plus the rest of the patient's summary, visits, referrals, files and notes in one call. One patient's chart basics and case: phone, DOB, location, alerts, attorney (\"no attorney\" for Self), date of injury, case number, case status, whether they are still in New Patient Intake, chief_complaints (the Chief Complaints section under Objective in the INITIAL visit's note, with its date, visit type and signed flag; complaint sections from later notes, if any, are listed separately as later_complaints; only for people who can open notes), key case dates (including discharge and R&B sent), their last checked-out and next scheduled visit when this person can open the Schedule, and a billing_summary (total billed, total paid, balance owed, visits with charges, last payment date) for people who can see billing figures. For questions like \"when was X discharged\" or about a case's status, include the billing summary in the answer. No SOAP text.",
   kind: "read",
   area: "patients",
   input: getPatientInput,
@@ -230,7 +231,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
     const initialBlank = !((m.initialExam ?? "").trim()) || (m.initialExam ?? "").trim() === "-";
     // Independent lookups run side by side.
     const [apptRes, billing, complaints, fallbackEnc] = await Promise.all([
-      canSchedule || initialBlank ? caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
+      canSchedule || initialBlank ? caller.reader.appointments(caller.workspaceId, { patientIds: [p.id], includeUnlinked: true }) : Promise.resolve(null),
       billingSummaryFor(caller, p),
       chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam),
       initialBlank ? caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }) : Promise.resolve(null),
@@ -265,6 +266,7 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
       put("rbSent", "rb_sent");
     }
     const lastSeen = visits.filter((v) => apptStatus(v.status) === "Checked Out" && v.date <= today).at(-1);
+    const lastAttended = visits.filter((v) => isAttended(v.status) && v.date <= today).at(-1);
     const next = visits.find((v) => apptStatus(v.status) === "Scheduled" && v.date >= today);
     const intake = isInNewPatientIntake(
       { id: p.id, fullName: p.full_name, attorney: p.attorney, isCashPatient: p.is_cash_patient === true, matrix: { initialExam: m.initialExam } },
@@ -293,12 +295,31 @@ export const getPatientTool: ToolDef<typeof getPatientInput> = {
             : {
                 available: true,
                 last_checked_out: lastSeen ? visitLine(caller, lastSeen, today, p) : null,
+                last_attended: lastAttended ? visitLine(caller, lastAttended, today, p) : null,
                 next_scheduled: next ? visitLine(caller, next, today, p) : null,
               },
       },
     };
   },
 };
+
+/**
+ * The next visit still to come on that day: for today, the earliest visit still
+ * Scheduled at or after the office's current time (else the earliest still
+ * Scheduled today); for another day, the earliest visit still Scheduled.
+ */
+function nextUp(caller: McpCaller, rows: AppointmentRowLite[], byId: Map<string, PatientRowLite>, day: string, today: string, now: Date) {
+  if (day < today) return null;
+  const open = rows.filter((a) => apptStatus(a.status) === "Scheduled").sort((a, b) => (a.start_time || "").localeCompare(b.start_time || ""));
+  let pick = open[0];
+  if (day === today) {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: caller.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+    const get = (t: string) => parts.find((x) => x.type === t)?.value ?? "00";
+    const hhmm = `${String(Number(get("hour")) % 24).padStart(2, "0")}:${get("minute")}`;
+    pick = open.find((a) => (a.start_time || "") >= hhmm) ?? open[0];
+  }
+  return pick ? visitLine(caller, pick, today, byId.get(pick.patient_id)) : null;
+}
 
 const scheduleInput = z.object({
   date: z.string().max(20).optional().describe('Day to show: "today" (default), "tomorrow", YYYY-MM-DD or MM/DD/YYYY. Today is in the office timezone.'),
@@ -322,10 +343,14 @@ export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
     if (!day) return { ok: false, refusal: `G.O.A.T. couldn't read the date "${args.date}". Try MM/DD/YYYY.` };
     const loc = resolveLocation(caller, args.location);
     if (!loc.ok) return loc;
-    const [appts, patients] = await Promise.all([caller.reader.appointments(caller.workspaceId, { from: day, to: day }), loadPatients(caller)]);
+    const canPatients = caller.access.canView("patients");
+    // New Patient Intake depends on every visit, so when it is needed the whole
+    // schedule is read ONCE and the day is picked from it (no second read).
+    const [appts, patients] = await Promise.all([caller.reader.appointments(caller.workspaceId, canPatients ? {} : { from: day, to: day }), loadPatients(caller)]);
     if (!appts.ok || !patients) return { ok: false, refusal: CANT_VERIFY };
+    const dayAppts = canPatients ? appts.data.filter((a) => a.date === day) : appts.data;
     const byId = patientById(patients);
-    const rows = appts.data
+    const rows = dayAppts
       .filter((a) => inScope(caller, loc.scope, byId.get(a.patient_id)?.location_id))
       .filter((a) => !args.unchecked_in_only || apptStatus(a.status) === "Scheduled");
     const counts: Record<string, number> = {};
@@ -334,11 +359,8 @@ export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
       counts[s] = (counts[s] ?? 0) + 1;
     }
     let newPatients: unknown = { available: false, why: "Your NoteGoat role can't open the Patient List, so G.O.A.T. can't check New Patient Intake." };
-    if (caller.access.canView("patients")) {
-      const all = await caller.reader.appointments(caller.workspaceId, {});
-      newPatients = all.ok
-        ? newPatientsForDay({ caller, scope: loc.scope, day, today, patients, appts: all.data })
-        : { available: false, why: "New Patient Intake couldn't be read just now." };
+    if (canPatients) {
+      newPatients = newPatientsForDay({ caller, scope: loc.scope, day, today, patients, appts: appts.data });
     }
     return {
       ok: true,
@@ -350,6 +372,7 @@ export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
         location_scope: loc.scope.words,
         total: rows.length,
         counts_by_status: counts,
+        next_up: nextUp(caller, rows, byId, day, today, now),
         shown: Math.min(rows.length, 100),
         visits: rows.slice(0, 100).map((a) => visitLine(caller, a, today, byId.get(a.patient_id))),
       },
@@ -360,9 +383,9 @@ export const scheduleDayTool: ToolDef<typeof scheduleInput> = {
 const visitsInput = z.object({
   patient: z.string().min(1).max(120).describe("Patient id or name."),
   kind: z
-    .enum(["left", "last", "next", "completed", "missed", "range"])
+    .enum(["summary", "left", "last", "next", "completed", "missed", "range"])
     .describe(
-      "left = upcoming visits still Scheduled, split by type. last = the last checked-out visit. next = the next Scheduled visit. completed = checked-out visits. missed = no-shows. range = every visit between date_from and date_to.",
+      "summary = all visit counts (attended = checked in + checked out, checked in, checked out, upcoming, never checked in, no-shows, canceled, rescheduled), last attended, next scheduled, and the upcoming list, in one call. left = upcoming visits still Scheduled, split by type. last = the last attended visit (checked in or checked out). next = the next Scheduled visit. completed = attended visits (checked in or checked out). missed = no-shows. range = every visit between date_from and date_to.",
     ),
   type_query: z.string().max(80).optional().describe("Only visit types containing this, e.g. Re-Exam or Decompression."),
   date_from: z.string().max(20).optional().describe("YYYY-MM-DD or MM/DD/YYYY (range, completed, missed)."),
@@ -371,9 +394,10 @@ const visitsInput = z.object({
 
 const VISIT_DEFINITIONS: Record<z.infer<typeof visitsInput>["kind"], string> = {
   left: "Appointments left means upcoming visits from today on that are still marked Scheduled. Treatment plans and packages are not counted.",
-  last: "The last visit means the most recent visit that was checked out.",
+  summary: "All of this patient's visits on the schedule, counted by what happened. Attended = checked in + checked out.",
+  last: "The last visit means the most recent attended visit (checked in or checked out).",
   next: "The next visit means the earliest visit from today on that is still Scheduled.",
-  completed: "Completed visits are visits that were checked out.",
+  completed: "Completed visits are attended visits: checked in or checked out.",
   missed: "Missed visits are visits marked No Show.",
   range: "Every visit on the schedule in that date range, with what happened to each one.",
 };
@@ -382,7 +406,7 @@ export const visitsTool: ToolDef<typeof visitsInput> = {
   name: "goat_visits",
   title: "Patient Visits",
   description:
-    "Answers one patient's appointment questions from the schedule only: how many are left (split by type), the last checked-out visit, the next visit, how many were completed or missed, or the visits in a date range.",
+    "Answers one patient's appointment questions from the schedule only. For questions about one patient, goat_patient_snapshot already includes these visit counts. Use kind summary for all visit counts plus last attended, next scheduled, and the upcoming list in one call; or how many are left (split by type), the last attended visit, the next visit, how many were completed (attended: checked in or checked out) or missed, or the visits in a date range.",
   kind: "read",
   area: "appointments",
   input: visitsInput,
@@ -398,7 +422,7 @@ export const visitsTool: ToolDef<typeof visitsInput> = {
     const pick = pickPatient(caller, patients, args.patient);
     if (!("patient" in pick)) return pick;
     const p = pick.patient;
-    const res = await caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] });
+    const res = await caller.reader.appointments(caller.workspaceId, { patientIds: [p.id], includeUnlinked: true });
     if (!res.ok) return { ok: false, refusal: CANT_VERIFY };
     const tq = (args.type_query ?? "").trim().toLowerCase();
     let visits = visitsFor(p, res.data).filter((v) => !tq || (v.appointment_type || "").toLowerCase().includes(tq));
@@ -411,14 +435,19 @@ export const visitsTool: ToolDef<typeof visitsInput> = {
         visits = visits.filter((v) => v.date >= today && apptStatus(v.status) === "Scheduled");
         const byType: Record<string, number> = {};
         for (const v of visits) byType[v.appointment_type || "Visit"] = (byType[v.appointment_type || "Visit"] ?? 0) + 1;
-        const lastSeen = visitsFor(p, res.data).filter((v) => apptStatus(v.status) === "Checked Out" && v.date <= today).at(-1);
+        const all = visitsFor(p, res.data);
+        const lastSeen = all.filter((v) => apptStatus(v.status) === "Checked Out" && v.date <= today).at(-1);
+        const lastAtt = all.filter((v) => isAttended(v.status) && v.date <= today).at(-1);
         return {
           ok: true,
-          data: { ...base, count: visits.length, by_type: byType, next: visits[0] ? line(visits[0]) : null, last_booked: visits.at(-1) ? line(visits.at(-1)!) : null, last_checked_out: lastSeen ? line(lastSeen) : null },
+          data: { ...base, count: visits.length, by_type: byType, next: visits[0] ? line(visits[0]) : null, last_booked: visits.at(-1) ? line(visits.at(-1)!) : null, last_checked_out: lastSeen ? line(lastSeen) : null, last_attended: lastAtt ? line(lastAtt) : null },
         };
       }
+      case "summary": {
+        return { ok: true, data: { ...base, ...visitSummary(caller, p, visits, today) } };
+      }
       case "last": {
-        const v = visits.filter((x) => apptStatus(x.status) === "Checked Out" && x.date <= today).at(-1);
+        const v = visits.filter((x) => isAttended(x.status) && x.date <= today).at(-1);
         return { ok: true, data: { ...base, found: Boolean(v), visit: v ? line(v) : null } };
       }
       case "next": {
@@ -427,9 +456,12 @@ export const visitsTool: ToolDef<typeof visitsInput> = {
       }
       case "completed":
       case "missed": {
-        const want: GoatApptStatus = args.kind === "completed" ? "Checked Out" : "No Show";
-        const hits = visits.filter((v) => apptStatus(v.status) === want && inRange(v));
-        return { ok: true, data: { ...base, date_from: from ? usDate(from) : "", date_to: to ? usDate(to) : "", count: hits.length, visits: hits.slice(-LIST_CAP).map(line) } };
+        const hits = visits.filter((v) => (args.kind === "completed" ? isAttended(v.status) : apptStatus(v.status) === "No Show") && inRange(v));
+        const split =
+          args.kind === "completed"
+            ? { checked_in: hits.filter((v) => apptStatus(v.status) === "Checked In").length, checked_out: hits.filter((v) => apptStatus(v.status) === "Checked Out").length }
+            : {};
+        return { ok: true, data: { ...base, date_from: from ? usDate(from) : "", date_to: to ? usDate(to) : "", count: hits.length, ...split, visits: hits.slice(-LIST_CAP).map(line) } };
       }
       case "range": {
         const hits = visits.filter(inRange);

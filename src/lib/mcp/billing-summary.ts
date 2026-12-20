@@ -5,15 +5,26 @@
  * patient page's rule) and the same visibility rule (canSeeMoney). Read-only.
  */
 import type { McpCaller } from "@/lib/mcp/session";
-import type { PatientRowLite } from "@/lib/mcp/reader";
+import type { EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { loadKv } from "@/lib/mcp/data";
 import { KEYS, dollars, encounterChargeTotal, normalizeBilling, patientMoney } from "@/lib/mcp/records";
 import { MONEY_HIDDEN, canSeeMoney } from "@/lib/mcp/tools/case-context";
 import { usDate } from "@/lib/mcp/tools/shared";
 
-export async function billingSummaryFor(caller: McpCaller, p: PatientRowLite): Promise<Record<string, unknown>> {
+/** Already-loaded pieces a caller can hand in, so the same rows aren't read twice. */
+export interface BillingPreloaded {
+  /** The billing workspace_kv rows (must include KEYS.billing). */
+  kv?: Map<string, unknown>;
+  /** This patient's encounter rows (charges are read; note text is never needed). */
+  encounters?: EncounterRowLite[];
+}
+
+export async function billingSummaryFor(caller: McpCaller, p: PatientRowLite, pre: BillingPreloaded = {}): Promise<Record<string, unknown>> {
   if (!canSeeMoney(caller)) return { available: false, why: MONEY_HIDDEN };
-  const [kv, enc] = await Promise.all([loadKv(caller, [KEYS.billing]), caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] })]);
+  const [kv, enc] = await Promise.all([
+    pre.kv ? Promise.resolve(pre.kv) : loadKv(caller, [KEYS.billing]),
+    pre.encounters ? Promise.resolve({ ok: true as const, data: pre.encounters }) : caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }),
+  ]);
   if (!kv || !enc.ok) return { available: false, why: "Billing couldn't be read just now." };
   const mine = enc.data.filter((e) => e.patient_id === p.id);
   const money = patientMoney(p, normalizeBilling(kv.get(KEYS.billing)).get(p.id), mine);

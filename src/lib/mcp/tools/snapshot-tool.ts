@@ -1,17 +1,22 @@
 /**
- * goat_patient_snapshot: everything a front-desk question about one patient
- * needs, in ONE call. Read-only. The lookups run in parallel.
+ * goat_patient_snapshot: everything a phone-call question about one patient
+ * needs, in ONE call. Read-only. The lookups run in parallel, and the
+ * patient's encounters are read once (with their text) and reused for the
+ * encounter list, billing, and chief complaints.
  */
 import { z } from "zod";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { CANT_VERIFY } from "@/lib/mcp/session";
-import type { AppointmentRowLite, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
-import { loadPatients } from "@/lib/mcp/data";
+import type { AppointmentRowLite, EncounterNoteTextRow, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
+import { loadPatientData } from "@/lib/mcp/data";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { canOpenNotes, chiefComplaintsFor } from "@/lib/mcp/chief-complaints";
-import { apptStatus } from "@/lib/goat-appointments";
+import { patientFilesFor } from "@/lib/mcp/patient-files";
+import { caseFlowAndTodosFor, detailsFor, generalNotesFor, imagingAndSpecialistsFor } from "@/lib/mcp/patient-case-parts";
+import { loadCaseWorld } from "@/lib/mcp/tools/case-context";
+import { visitSummary } from "@/lib/mcp/visit-summary";
 import { displayName, isoDateInZone, usDate, type ToolDef } from "@/lib/mcp/tools/shared";
-import { LIST_CAP, patientSummary, pickPatient, visitLine, visitsFor } from "@/lib/mcp/tools/read-tools";
+import { LIST_CAP, patientSummary, pickPatient, visitsFor } from "@/lib/mcp/tools/read-tools";
 
 /** "12/01/2026" or "2026-12-01" → "2026-12-01"; "" otherwise. */
 export function anyToIso(raw: string | undefined | null): string {
@@ -27,7 +32,8 @@ const has = (v: string | undefined) => Boolean((v ?? "").trim()) && (v ?? "").tr
 
 /**
  * Initial Exam date: the saved Initial Exam box wins. When it is blank, fall
- * back to the first visit: the earliest encounter note or checked-out visit.
+ * back to the first visit: the earliest encounter note or attended visit
+ * (Checked In or Checked Out).
  */
 export function initialExamWithFallback(
   manual: string | undefined,
@@ -44,9 +50,10 @@ export function initialExamWithFallback(
     if (iso) candidates.push({ iso, from: "earliest encounter note" });
   }
   for (const v of visits) {
-    if (apptStatus(v.status) !== "Checked Out") continue;
+    const s = (v.status ?? "").trim().toLowerCase();
+    if (!["checked out", "check out", "seen", "checked in", "check in"].includes(s)) continue;
     const iso = anyToIso(v.date);
-    if (iso) candidates.push({ iso, from: "earliest checked-out visit" });
+    if (iso) candidates.push({ iso, from: "earliest attended visit" });
   }
   candidates.sort((a, b) => a.iso.localeCompare(b.iso));
   const first = candidates[0];
@@ -61,21 +68,39 @@ function diagnosisList(e: EncounterRowLite) {
     .filter((d) => d.code || d.description);
 }
 
+/** Note rows (with text) → the encounter list rows (no text is kept). */
+function asEncounterRows(rows: EncounterNoteTextRow[]): EncounterRowLite[] {
+  return rows.map((r) => ({
+    id: r.id,
+    patient_id: r.patient_id,
+    patient_name: r.patient_name,
+    provider: r.provider,
+    appointment_type: r.appointment_type,
+    encounter_date: r.encounter_date,
+    start_time: r.start_time ?? "",
+    diagnoses: r.diagnoses ?? null,
+    charges: r.charges ?? null,
+    signed: r.signed,
+    signed_at: r.signed_at,
+  }));
+}
+
 const snapshotInput = z.object({ ...patientLookupShape });
 
 export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
   name: "goat_patient_snapshot",
   title: "Patient Snapshot",
   description:
-    "START HERE for any question about one patient (by patient id or name). In one call: patient basics, the case summary (status, attorney, date of injury, case number, key dates including discharge and R&B sent), the initial exam date (falls back to the first visit date, labeled as a fallback, when the Initial Exam box is blank), the encounter list (encounter id, date, type, provider, signed or not, diagnoses; no note text), chief_complaints (the Chief Complaints section under Objective in the initial visit's note, with date, visit type and signed flag; later notes' complaint sections go in later_complaints), the last checked-out and next scheduled appointment, and billing_summary (balance owed etc.) only for people who can see billing. If the name matches several patients, it returns a short candidate list (id, name, DOB): ask which one. For one note's full text, call goat_read_encounter with its encounter id.",
+    "START HERE for any question about one patient (by patient id or name), including during phone calls with an attorney, doctor, imaging center, or patient. In one call: patient basics (DOB, phone, attorney, date of injury, case number), the case summary (status, key dates), details (discharge, including from an attended Discharge visit when the Discharge box is blank; R&B sent; lien / LOP; review; prior care), visits (counts of attended = checked in + checked out, checked in, checked out, upcoming, never checked in, no-shows, canceled, rescheduled; last attended, last checked-out, next scheduled, and the upcoming visits list), the initial exam date, the encounter list (encounter id, date, type, provider, signed or not, diagnoses; no note text), chief_complaints, imaging_and_specialists (X-Ray / MRI / CT / specialist referrals with sent, scheduled, done, report dates, findings / recommendations, and Refused / No X-Ray / No MRI / No Spcl / Completed Prior Care), patient_files (file names, dates, folders), general_notes (newest first), case_flow open items, todos, and billing_summary (balance owed etc.) for people who can see billing. Panels hidden for this person's role are left out. If the name matches several patients, it returns a short candidate list (id, name, DOB): ask which one. For one note's full text, call goat_read_encounter with its encounter id.",
   kind: "read",
   area: "patients",
   input: snapshotInput,
   async run(caller, args, now) {
-    const patients = await loadPatients(caller);
-    if (!patients) return { ok: false, refusal: CANT_VERIFY };
     const who = patientArgOf(args);
     if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+    const data0 = await loadPatientData(caller);
+    if (!data0) return { ok: false, refusal: CANT_VERIFY };
+    const patients = data0.patients;
     const pick = pickPatient(caller, patients, who);
     if (!("patient" in pick)) {
       const d = pick.ok ? (pick.data as { needs_choice?: boolean; question?: string; matches?: Record<string, unknown>[] }) : null;
@@ -89,18 +114,29 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
     const today = isoDateInZone(now, caller.timezone);
     const canSchedule = caller.access.canView("appointments");
     const canNotes = canOpenNotes(caller);
-    const [apptRes, encRes, billing, complaints] = await Promise.all([
-      caller.reader.appointments(caller.workspaceId, { patientIds: [p.id] }),
-      caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }),
-      billingSummaryFor(caller, p),
-      chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam),
+
+    // ONE read of this patient's encounters. With notes access it includes the note text
+    // (used only for chief complaints); otherwise the list columns only.
+    const notesPromise: Promise<{ ok: boolean; notes: EncounterNoteTextRow[] | null; list: EncounterRowLite[] | null }> = canNotes
+      ? caller.reader.encounterNotesForPatient(caller.workspaceId, p.id).then((r) => (r.ok ? { ok: true, notes: r.data, list: asEncounterRows(r.data) } : { ok: false, notes: null, list: null }))
+      : caller.reader.encounters(caller.workspaceId, { patientIds: [p.id] }).then((r) => (r.ok ? { ok: true, notes: null, list: r.data } : { ok: false, notes: null, list: null }));
+
+    const [enc, world, files] = await Promise.all([
+      notesPromise,
+      // Case records + this patient's visits (plus visits saved without a patient id, matched by name).
+      loadCaseWorld(caller, { appointments: true, patientIds: [p.id], includeUnlinked: true, patientData: data0 }),
+      patientFilesFor(caller, p),
     ]);
+    const apptOk = Boolean(world && world.appts);
+    const visits = world?.appts ? visitsFor(p, world.appts) : [];
+    const encounters = enc.list ? enc.list.filter((e) => e.patient_id === p.id) : [];
+    const [billing, complaints] = await Promise.all([
+      billingSummaryFor(caller, p, { ...(world ? { kv: world.kv } : {}), ...(enc.list ? { encounters } : {}) }),
+      chiefComplaintsFor(caller, p.id, (p.matrix ?? {}).initialExam, enc.notes ? enc.notes.filter((n) => n.patient_id === p.id) : enc.ok ? [] : undefined),
+    ]);
+
     const m = p.matrix ?? {};
     const hidden = caller.access.sectionHidden;
-    const visits = apptRes && apptRes.ok ? visitsFor(p, apptRes.data) : [];
-    const encounters = encRes && encRes.ok ? encRes.data.filter((e) => e.patient_id === p.id) : [];
-    const sorted = [...encounters].sort((a, b) => anyToIso(a.encounter_date).localeCompare(anyToIso(b.encounter_date)));
-
     const caseDates: Record<string, string> = {};
     const put = (key: string, label: string) => {
       const v = (m[key] ?? "").trim();
@@ -117,8 +153,12 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
     }
 
     const summary = patientSummary(caller, p);
-    const lastSeen = visits.filter((v) => apptStatus(v.status) === "Checked Out" && v.date <= today).at(-1);
-    const next = visits.find((v) => apptStatus(v.status) === "Scheduled" && v.date >= today);
+    const vs = visitSummary(caller, p, visits, today);
+    // Backwards compatible: the last visit that was checked out.
+    const lastSeen = vs.last_checked_out;
+
+    const flowTodos = world ? caseFlowAndTodosFor(caller, world, p) : null;
+    const hiddenWhy = "The case records couldn't be read just now.";
 
     return {
       ok: true,
@@ -135,36 +175,52 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
           date_of_injury: p.is_cash_patient ? "" : p.date_of_loss || "",
           key_dates: caseDates,
         },
+        details: world ? detailsFor(caller, p, visits) : { available: false, why: hiddenWhy },
         initial_exam: initialExamWithFallback(m.initialExam, encounters, visits),
+        visits: !canSchedule
+          ? { available: false, why: "This person can't open the Schedule." }
+          : !apptOk
+            ? { available: false, why: "The schedule couldn't be read just now." }
+            : { available: true, ...vs },
         encounters: !canNotes
           ? { available: false, why: "Encounter notes are hidden for your NoteGoat role." }
-          : !encRes || !encRes.ok
+          : !enc.ok
             ? { available: false, why: "The encounters couldn't be read just now." }
             : {
                 available: true,
-                count: sorted.length,
-                unsigned: sorted.filter((e) => !e.signed).length,
-                list: sorted.slice(-LIST_CAP).map((e) => ({
-                  encounter_id: e.id,
-                  date: usDate(anyToIso(e.encounter_date)) || e.encounter_date,
-                  type: e.appointment_type,
-                  provider: e.provider,
-                  signed: e.signed === true,
-                  diagnoses: diagnosisList(e),
-                })),
+                count: encounters.length,
+                unsigned: encounters.filter((e) => !e.signed).length,
+                list: [...encounters]
+                  .sort((a, b) => anyToIso(a.encounter_date).localeCompare(anyToIso(b.encounter_date)))
+                  .slice(-LIST_CAP)
+                  .map((e) => ({
+                    encounter_id: e.id,
+                    date: usDate(anyToIso(e.encounter_date)) || e.encounter_date,
+                    type: e.appointment_type,
+                    provider: e.provider,
+                    signed: e.signed === true,
+                    diagnoses: diagnosisList(e),
+                  })),
               },
         chief_complaints: complaints,
         appointments: !canSchedule
           ? { available: false, why: "This person can't open the Schedule." }
-          : !apptRes || !apptRes.ok
+          : !apptOk
             ? { available: false, why: "The schedule couldn't be read just now." }
             : {
                 available: true,
-                last_checked_out: lastSeen ? visitLine(caller, lastSeen, today, p) : null,
-                next_scheduled: next ? visitLine(caller, next, today, p) : null,
+                last_checked_out: lastSeen,
+                last_attended: vs.last_attended,
+                next_scheduled: vs.next_scheduled,
               },
+        imaging_and_specialists: world ? imagingAndSpecialistsFor(world, p) : { available: false, why: hiddenWhy },
+        patient_files: files,
+        general_notes: world ? generalNotesFor(caller, world, p, 5) : { available: false, why: hiddenWhy },
+        case_flow: flowTodos ? flowTodos.case_flow : { available: false, why: hiddenWhy },
+        todos: flowTodos ? flowTodos.todos : { available: false, why: hiddenWhy },
         billing_summary: billing,
       },
     };
   },
 };
+

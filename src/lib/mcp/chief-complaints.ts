@@ -156,11 +156,11 @@ export function pickInitialVisit<T extends { encounter_date: string; appointment
  * later_complaints. Reads only this patient's notes, and only for people who
  * can open notes. Never returns the rest of the note.
  */
-export async function chiefComplaintsFor(caller: McpCaller, patientId: string, initialExam?: string): Promise<Record<string, unknown>> {
+export async function chiefComplaintsFor(caller: McpCaller, patientId: string, initialExam?: string, preloaded?: EncounterNoteTextRow[]): Promise<Record<string, unknown>> {
   if (!canOpenNotes(caller)) {
     return { available: false, why: "Your NoteGoat role can't open encounter notes, so G.O.A.T. can't read chief complaints for you." };
   }
-  const res = await caller.reader.encounterNotesForPatient(caller.workspaceId, patientId);
+  const res = preloaded ? { ok: true as const, data: preloaded } : await caller.reader.encounterNotesForPatient(caller.workspaceId, patientId);
   if (!res.ok) return { available: false, why: "The notes couldn't be read just now." };
   const rows = res.data
     .filter((r) => r.patient_id === patientId)

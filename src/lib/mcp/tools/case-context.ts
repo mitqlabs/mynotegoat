@@ -57,12 +57,12 @@ export interface CaseWorld {
 }
 
 /** null = couldn't read the patient list or office records. */
-export async function loadCaseWorld(caller: McpCaller, opts: { appointments: boolean; patientIds?: string[] }): Promise<CaseWorld | null> {
+export async function loadCaseWorld(caller: McpCaller, opts: { appointments: boolean; patientIds?: string[]; includeUnlinked?: boolean; patientData?: PatientData }): Promise<CaseWorld | null> {
   const wantAppts = opts.appointments && caller.access.canView("appointments");
   const [data, kv, apptRes] = await Promise.all([
-    loadPatientData(caller),
+    opts.patientData ? Promise.resolve(opts.patientData) : loadPatientData(caller),
     loadKv(caller, [KEYS.tasks, KEYS.cleared, KEYS.overrides, KEYS.dashboard, KEYS.caseNotes, KEYS.billing]),
-    wantAppts ? caller.reader.appointments(caller.workspaceId, opts.patientIds ? { patientIds: opts.patientIds } : {}) : Promise.resolve(null),
+    wantAppts ? caller.reader.appointments(caller.workspaceId, opts.patientIds ? { patientIds: opts.patientIds, includeUnlinked: opts.includeUnlinked } : {}) : Promise.resolve(null),
   ]);
   if (!data || !kv) return null;
   const appts: AppointmentRowLite[] | null = apptRes ? (apptRes.ok ? apptRes.data : null) : null;

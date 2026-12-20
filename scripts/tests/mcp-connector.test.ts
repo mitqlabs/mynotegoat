@@ -563,7 +563,7 @@ test("goat_list_cases: owner/admin only; each list", async () => {
   assert.match(await refused(listCasesTool, await callerFor("tok-staff"), { kind: "open_by_attorney" }), /owner and admins/);
   const c = await callerFor("tok-owner");
   const notSeen = (await ok(listCasesTool, c, { kind: "not_seen_in_days", days: 14 })).data;
-  assert.deepEqual(notSeen.cases.map((x: { patient_id: string }) => x.patient_id), ["p2", "p3", "p4"]);
+  assert.deepEqual(notSeen.cases.map((x: { patient_id: string }) => x.patient_id), ["p2", "p3"]);
   assert.ok(!notSeen.cases.some((x: { patient_id: string }) => x.patient_id === "p5"), "intake is not an open case");
   const dns = (await ok(listCasesTool, c, { kind: "discharged_not_submitted" })).data;
   assert.deepEqual(dns.cases.map((x: { patient_id: string }) => x.patient_id).sort(), ["p1", "p6"]);

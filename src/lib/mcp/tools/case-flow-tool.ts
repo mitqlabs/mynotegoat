@@ -17,7 +17,12 @@ import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { McpCaller } from "@/lib/mcp/session";
 import { KEYS } from "@/lib/mcp/records";
 import { locationArg, patientSummary } from "@/lib/mcp/tools/read-tools";
-import { caseFlowItems, loadCaseWorld } from "@/lib/mcp/tools/case-context";
+import { canSeeMoney, caseFlowItems, loadCaseWorld } from "@/lib/mcp/tools/case-context";
+import { billingSummaryFor } from "@/lib/mcp/billing-summary";
+import { isAttended } from "@/lib/mcp/visit-summary";
+import { patientDischargeInfo, buildDischargeIndex } from "@/lib/discharge-date";
+import { toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
+import type { PatientRowLite } from "@/lib/mcp/reader";
 import { attorneyWords, displayName, inScope, isoDateInZone, resolveLocation, type ToolDef } from "@/lib/mcp/tools/shared";
 
 export const CASE_FLOW_CATEGORIES = ["Initial Visit", "Lien / LOP", "X-Ray", "MRI / CT", "Specialist"] as const;
@@ -80,6 +85,12 @@ const caseFlowInput = z.object({
   min_age_days: z.number().int().min(0).max(3650).optional().describe("Only rows whose Age is at least this many days."),
   location: locationArg,
   limit: z.number().int().min(1).max(2000).optional().describe("Most rows to return (default 500)."),
+  attorney: z.string().max(120).optional().describe("Only cases whose attorney contains this (e.g. a law firm name). Adds a per-patient summary."),
+  referred_to: z
+    .string()
+    .max(120)
+    .optional()
+    .describe("Only rows whose referral went to this specialist, doctor, or imaging center (contains, any case), e.g. Dr. Armen or Insight Imaging. Adds a per-patient summary."),
 });
 
 const asList = (v: string | string[] | undefined): string[] => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
@@ -96,6 +107,8 @@ async function runCaseFlow(caller: McpCaller, args: z.infer<typeof caseFlowInput
   if (!loc.ok) return { ok: false as const, refusal: loc.refusal };
 
   const started = Date.now();
+  const attorney = norm(args.attorney ?? "");
+  const referredTo = norm(args.referred_to ?? "");
   const world = await loadCaseWorld(caller, { appointments: true });
   if (!world) return { ok: false as const, refusal: CANT_VERIFY };
   const today = isoDateInZone(now, caller.timezone);
@@ -126,15 +139,40 @@ async function runCaseFlow(caller: McpCaller, args: z.infer<typeof caseFlowInput
         age: ageLabel(age, stale),
         case_status: i.caseStatus || "Active",
         note: i.note || "",
+        sent_to: i.sentTo || "",
         location: p ? patientSummary(caller, p).location : "",
       };
     })
+    .filter((r) => !attorney || norm(r.attorney).includes(attorney))
+    .filter((r) => !referredTo || norm(r.sent_to).includes(referredTo))
     .filter((r) => args.min_age_days === undefined || (r.age_days !== null && r.age_days >= args.min_age_days))
     .sort((a, b) => (b.age_days ?? -Infinity) - (a.age_days ?? -Infinity) || a.patient.localeCompare(b.patient));
 
   const counts: Record<string, number> = {};
   for (const c of CASE_FLOW_CATEGORIES) counts[c] = items.filter((i) => i.category === c).length;
   const limit = args.limit ?? 500;
+  let patientsSummary: unknown;
+  if (attorney || referredTo) {
+    const ids = [...new Set(rows.map((r) => r.patient_id))];
+    const dischargeIndex = world.appts ? buildDischargeIndex(world.appts.map(toScheduleRecord)) : null;
+    const money = canSeeMoney(caller);
+    patientsSummary = await Promise.all(
+      ids.slice(0, 50).map(async (id) => {
+        const p = byId.get(id) as PatientRowLite | undefined;
+        if (!p) return { patient_id: id };
+        const mine = (world.appts ?? []).filter((a) => a.patient_id === p.id || (!a.patient_id && norm(a.patient_name || "") === norm(p.full_name || "")));
+        const m = p.matrix ?? {};
+        const b = money ? await billingSummaryFor(caller, p, { kv: world.kv }) : null;
+        return {
+          ...patientSummary(caller, p),
+          discharge: dischargeIndex && !caller.access.sectionHidden("additionalDetails") ? patientDischargeInfo(toPatientRecord(p), dischargeIndex).date : "",
+          rb_sent: caller.access.sectionHidden("additionalDetails") ? "" : (m.rbSent ?? "").trim() === "-" ? "" : (m.rbSent ?? "").trim(),
+          attended_visits: world.appts ? mine.filter((a) => isAttended(a.status) && a.date <= today).length : null,
+          ...(b && b.available ? { balance_owed: b.balance_owed } : {}),
+        };
+      }),
+    );
+  }
   return {
     ok: true as const,
     data: {
@@ -142,6 +180,9 @@ async function runCaseFlow(caller: McpCaller, args: z.infer<typeof caseFlowInput
       location_scope: loc.scope.words,
       category: wanted.length ? wanted : "all",
       follow_up: followUps.length ? asList(args.follow_up) : "all",
+      attorney: args.attorney?.trim() || "all",
+      referred_to: args.referred_to?.trim() || "all",
+      ...(patientsSummary ? { patients: patientsSummary } : {}),
       count: rows.length,
       returned: Math.min(rows.length, limit),
       counts_by_category: counts,
@@ -156,7 +197,7 @@ export const caseFlowTool: ToolDef<typeof caseFlowInput> = {
   name: "goat_case_flow",
   title: "Case Flow",
   description:
-    "The office's Patient List → Case List → Case Flow screen in one read-only call: every open follow-up row, with patient, patient_id, case number, attorney, category (Initial Visit, Lien / LOP, X-Ray, MRI / CT, Specialist), the Follow Up value (Needs Referral, Appt Not Scheduled, Report Not Received, Waiting for Report, Schedule Initial Visit, Initial Exam Pending, lien stage), Anchor Date, Age, case status and note. Filter with category (one or a list) and follow_up (one or a list), plus min_age_days. Sorted by Age, oldest first. Same rules and rows as the screen.",
+    "The office's Patient List → Case List → Case Flow screen in one read-only call: every open follow-up row, with patient, patient_id, case number, attorney, category (Initial Visit, Lien / LOP, X-Ray, MRI / CT, Specialist), the Follow Up value (Needs Referral, Appt Not Scheduled, Report Not Received, Waiting for Report, Schedule Initial Visit, Initial Exam Pending, lien stage), Anchor Date, Age, case status and note. Each row also says sent_to (the specialist or imaging center the referral went to). Filter with category (one or a list) and follow_up (one or a list), plus min_age_days, attorney (one law firm's cases), and referred_to (one specialist, doctor, or imaging center, e.g. \"who is waiting on Dr. Armen / Insight Imaging?\"). When attorney or referred_to is given, a per-patient summary is added: status, discharge, R&B sent, attended visits (checked in + checked out), and balance owed when billing is visible. Sorted by Age, oldest first. Same rules and rows as the screen.",
   kind: "read",
   area: "patients",
   heavy: true,
