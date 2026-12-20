@@ -97,6 +97,7 @@ export interface EncounterNoteTextRow {
   signed: boolean | null;
   signed_at: string | null;
   soap: Record<string, unknown> | null;
+  macro_runs?: unknown[] | null;
 }
 
 export interface AppointmentRowLite {
@@ -120,7 +121,7 @@ export const ENCOUNTER_COLUMNS =
   "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at";
 /** Note text columns, read only by the chief complaints lookup and goat_read_encounter. */
 export const NOTE_TEXT_COLUMNS =
-  "id, patient_id, patient_name, provider, appointment_type, encounter_date, signed, signed_at, soap";
+  "id, patient_id, patient_name, provider, appointment_type, encounter_date, signed, signed_at, soap, macro_runs";
 export const FILE_COLUMNS = "id, folder_id, name, mime_type, size_bytes, deleted, created_at_record";
 export const APPOINTMENT_COLUMNS =
   "id, patient_id, patient_name, provider, location, appointment_type, room, date, start_time, duration_min, status";
