@@ -76,10 +76,31 @@ function isHeadingLine(text: string, inner: string) {
   return /^<(strong|b)\b[^>]*>[\s\S]*<\/\1>$/i.test(only);
 }
 
+/**
+ * An empty spacer line the editor stores between note sections:
+ * `<blockquote><br></blockquote>`, `<p><br></p>`, `<div><br></div>`, or a
+ * block holding only `&nbsp;` / whitespace. These used to be dropped, so
+ * printed notes lost the blank line between sections (Chief Complaints,
+ * Head Exam, Cervical Exam, ...).
+ */
+function isBlankSpacer(body: string) {
+  if (/<(img|table|hr)\b/i.test(body)) return false;
+  const rest = body
+    .replace(/<\/?(?:br|span|b|strong|u|i|em|font)\b[^>]*>/gi, "")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .trim();
+  return rest.length === 0;
+}
+
+function blankSpacer(tag: string) {
+  const t = tag === "li" ? "p" : tag;
+  return `<${t} class="soap-blank"><br></${t}>`;
+}
+
 function decorateBlock(tag: string, inner: string) {
   const body = inner.trim();
   const text = visibleText(body);
-  if (!text) return "";
+  if (!text) return isBlankSpacer(body) ? blankSpacer(tag) : "";
   const classes: string[] = [];
   const hasImage = /<img\b/i.test(body);
   if (!hasImage && text.length <= KEEP_TOGETHER_CHARS) classes.push("soap-keep");
@@ -88,24 +109,77 @@ function decorateBlock(tag: string, inner: string) {
   return `<${tag}${classAttr}>${body}</${tag}>`;
 }
 
+const BLANK_PIECE = "@@SOAP_BLANK@@";
+
 function splitOnBreaks(inner: string) {
-  return inner
+  const parts = inner
     .split(/<br\s*\/?\s*>/gi)
-    .map((part) => part.trim())
-    .filter((part) => visibleText(part).length > 0);
+    .map((part) => part.trim());
+  // Keep interior blank lines (`a<br><br>b`); drop leading / trailing
+  // `<br>`s and pieces that are only closing tags.
+  const kept = parts.filter((part) => visibleText(part).length > 0);
+  if (kept.length <= 1 || parts.length <= 1) return kept;
+  const out: string[] = [];
+  let started = false;
+  let pendingBlank = false;
+  // Inline tags stranded in a dropped piece (e.g.
+  // `<strong><u><br></u></strong>` splits into `<strong><u>`,
+  // `</u></strong>`) must not be lost: a lost `</u></strong>` leaves
+  // bold + underline open, which then bleeds into the rest of the
+  // printed note and the narrative report after the attached notes.
+  let carry = "";
+  parts.forEach((part, index) => {
+    if (visibleText(part).length > 0) {
+      if (started && pendingBlank) out.push(BLANK_PIECE);
+      out.push(carry + part);
+      carry = "";
+      started = true;
+      pendingBlank = false;
+      return;
+    }
+    const tags = inlineTagsOf(part);
+    if (!started) {
+      // Leading piece: keep its tags for the first text piece.
+      carry += tags;
+      return;
+    }
+    const trailing = parts.slice(index + 1).every((rest) => visibleText(rest).length === 0);
+    if (trailing) {
+      // Trailing piece: its tags close the previous text piece.
+      if (tags && out.length) out[out.length - 1] += tags;
+      return;
+    }
+    if (isBlankSpacer(part)) pendingBlank = true;
+    carry += tags;
+  });
+  if (carry && out.length) {
+    // Tags carried past the last text piece close it.
+    const last = out.length - 1;
+    if (out[last] !== BLANK_PIECE) out[last] += carry;
+  }
+  return out;
+}
+
+/** Opening / closing inline formatting tags inside a piece, in order. */
+function inlineTagsOf(part: string) {
+  return (part.match(/<\/?(?:span|b|strong|u|i|em|font)\b[^>]*>/gi) ?? []).join("");
+}
+
+function renderPiece(tag: string, piece: string) {
+  return piece === BLANK_PIECE ? blankSpacer(tag) : decorateBlock(tag, piece);
 }
 
 function paragraphsFrom(inner: string) {
   const pieces = splitOnBreaks(inner);
   const source = pieces.length ? pieces : [inner];
-  return source.map((piece) => decorateBlock("p", piece)).join("");
+  return source.map((piece) => renderPiece("p", piece)).join("");
 }
 
 function rewriteList(html: string) {
   return html.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_match, inner: string) => {
     const pieces = splitOnBreaks(inner);
     if (pieces.length <= 1) return decorateBlock("li", inner);
-    return pieces.map((piece) => decorateBlock("li", piece)).join("");
+    return pieces.map((piece) => renderPiece("li", piece)).join("");
   });
 }
 
@@ -131,7 +205,7 @@ function rewriteTopLevel(html: string): string {
       } else {
         const pieces = splitOnBreaks(inner);
         if (pieces.length <= 1) out += decorateBlock(tag, inner);
-        else out += pieces.map((piece) => decorateBlock(tag === "li" ? "li" : "p", piece)).join("");
+        else out += pieces.map((piece) => renderPiece(tag === "li" ? "li" : "p", piece)).join("");
       }
     }
     last = index + full.length;

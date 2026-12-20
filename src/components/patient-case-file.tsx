@@ -3462,6 +3462,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         xrayPatientRefused: xrayFollowUpOverride.patientRefused,
         mriPatientRefused: mriCtFollowUpOverride.patientRefused,
         specialistPatientRefused: specialistFollowUpOverride.patientRefused,
+        xrayCompletedPriorCare: xrayFollowUpOverride.completedPriorCare === true,
+        mriCompletedPriorCare: mriCtFollowUpOverride.completedPriorCare === true,
       },
       promptValues,
       ...(period

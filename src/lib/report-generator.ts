@@ -105,6 +105,12 @@ export interface NarrativeReportBuildInput {
     xrayPatientRefused?: boolean;
     mriPatientRefused?: boolean;
     specialistPatientRefused?: boolean;
+    /** "Completed Prior Care" checked on the X-Ray / MRI panel. When set
+     *  AND the category has no study on file, the narrative prints
+     *  "Completed Prior Care" so the Radiological Exam / MRI section stays
+     *  in the report instead of disappearing as if nothing happened. */
+    xrayCompletedPriorCare?: boolean;
+    mriCompletedPriorCare?: boolean;
   };
   promptValues?: Record<string, string>;
   /** Set when the report covers one treatment period (MM/DD/YYYY; end may
@@ -256,6 +262,9 @@ function formatImagingRegions(entry: NarrativeImagingEntry) {
     .join(", ");
 }
 
+/** Case-page label for the X-Ray / MRI "Completed Prior Care" checkbox. */
+export const COMPLETED_PRIOR_CARE_TEXT = "Completed Prior Care";
+
 type ImagingRefusalKind = "xray" | "mri";
 
 function imagingRefusalText(kind: ImagingRefusalKind): string {
@@ -267,7 +276,11 @@ function imagingRefusalText(kind: ImagingRefusalKind): string {
 function formatImagingSummary(
   entries: NarrativeImagingEntry[],
   fallbackLabel: string,
-  options: { patientRefused?: boolean; refusalKind?: ImagingRefusalKind } = {},
+  options: {
+    patientRefused?: boolean;
+    refusalKind?: ImagingRefusalKind;
+    completedPriorCare?: boolean;
+  } = {},
 ) {
   if (!entries.length) {
     // When the user has explicitly marked the patient as refusing this
@@ -276,6 +289,11 @@ function formatImagingSummary(
     // decision rather than missing data.
     if (options.patientRefused && options.refusalKind) {
       return imagingRefusalText(options.refusalKind);
+    }
+    // "Completed Prior Care" checked with no prior study findings on file:
+    // print the case-page status so the section stays in the report.
+    if (options.completedPriorCare) {
+      return COMPLETED_PRIOR_CARE_TEXT;
     }
     // Blank (not "-") so the report's imaging section disappears when
     // there's no study on file.
@@ -744,6 +762,7 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
 
     XRAY_SUMMARY: formatImagingSummary(input.xrayReferrals, "X-Ray", {
       patientRefused: input.followUpOverrides?.xrayPatientRefused,
+      completedPriorCare: input.followUpOverrides?.xrayCompletedPriorCare,
       refusalKind: "xray",
     }),
     XRAY_SENT_DATE: toUsDate(input.xrayReferrals[0]?.sentDate || "-"),
@@ -751,6 +770,7 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
     XRAY_REVIEWED_DATE: toUsDate(input.xrayReferrals[0]?.reportReviewedDate || "-"),
     MRI_CT_SUMMARY: formatImagingSummary(input.mriReferrals, "MRI/CT", {
       patientRefused: input.followUpOverrides?.mriPatientRefused,
+      completedPriorCare: input.followUpOverrides?.mriCompletedPriorCare,
       refusalKind: "mri",
     }),
     MRI_SENT_DATE: toUsDate(input.mriReferrals[0]?.sentDate || "-"),
@@ -760,10 +780,12 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
     IMAGING_SUMMARY: (() => {
       const xray = formatImagingSummary(input.xrayReferrals, "X-Ray", {
         patientRefused: input.followUpOverrides?.xrayPatientRefused,
+        completedPriorCare: input.followUpOverrides?.xrayCompletedPriorCare,
         refusalKind: "xray",
       });
       const mri = formatImagingSummary(input.mriReferrals, "MRI/CT", {
         patientRefused: input.followUpOverrides?.mriPatientRefused,
+        completedPriorCare: input.followUpOverrides?.mriCompletedPriorCare,
         refusalKind: "mri",
       });
       // Nothing on file at all → blank, so an "Imaging" section goes away.

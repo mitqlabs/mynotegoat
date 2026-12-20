@@ -963,6 +963,8 @@ async function loadCaseForReport(
           xrayPatientRefused: asObj(patientOverride.xray).patientRefused === true,
           mriPatientRefused: asObj(patientOverride.mriCt).patientRefused === true,
           specialistPatientRefused: asObj(patientOverride.specialist).patientRefused === true,
+          xrayCompletedPriorCare: asObj(patientOverride.xray).completedPriorCare === true,
+          mriCompletedPriorCare: asObj(patientOverride.mriCt).completedPriorCare === true,
         },
         ...(opts.periodStartIso || opts.periodEndIso
           ? {
