@@ -71,7 +71,7 @@ import { newPatientLandingHref } from "@/lib/new-patient-landing";
 import { PatientFolderListPage } from "@/components/patient-folder-live";
 import { useLocationView } from "@/hooks/use-location-view";
 import { locationLabel } from "@/lib/office-settings";
-import { formatUsPhoneInput } from "@/lib/phone-format";
+import { formatUsPhoneInput, hasPatientPhone, optionalPatientPhoneProblem } from "@/lib/phone-format";
 import { SmsSendMenu } from "@/components/sms-send-menu";
 import { OfficeCellMenu } from "@/components/office-cell-menu";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
@@ -912,10 +912,12 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       setNewPatientMessage("Patient first and last name are required.");
       return;
     }
-    // Only name + phone are required, so a patient can be added straight
-    // from a text and the case details (attorney, DOI, exam) filled later.
-    if (newPatientDraft.phone.replace(/\D/g, "").length < 10) {
-      setNewPatientMessage("Add the patient's phone number (10 digits).");
+    // Only the name is required (phone optional, Mike 2026-12-21), so a patient
+    // can be added straight from a text and the case details filled later.
+    // A phone that was typed still needs all 10 digits.
+    const phoneProblem = optionalPatientPhoneProblem(newPatientDraft.phone);
+    if (phoneProblem) {
+      setNewPatientMessage(phoneProblem);
       return;
     }
     if (newPatientDraft.dateOfLoss.trim() && !mdyToIso(newPatientDraft.dateOfLoss)) {
@@ -1926,7 +1928,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const cellFor = (patient: PatientRecord, colId: ListColumnId): string | PrintCell => {
       if (colId === "patient") {
         const name = multiLocation ? `${patient.fullName} · ${locationOf(patient)}` : patient.fullName;
-        return patient.phone ? { text: name, sub: patient.phone } : name;
+        return hasPatientPhone(patient.phone) ? { text: name, sub: patient.phone } : name;
       }
       if (colId === "initialExam") return formatLeadingDateDisplay(initialExamOf(patient, initialExamIndex) || "-");
       if (colId === "dateOfLoss") return formatUsDateDisplay(patient.dateOfLoss);
@@ -2204,7 +2206,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       {
         label: "Patient",
         cell: (patient: PatientRecord): string | PrintCell =>
-          patient.phone ? { text: patient.fullName, sub: patient.phone } : patient.fullName,
+          hasPatientPhone(patient.phone) ? { text: patient.fullName, sub: patient.phone } : patient.fullName,
       },
       {
         label: "Initial Exam",
@@ -2681,7 +2683,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                               {patient.fullName}
                             </Link>
                             <MissingInfoChip keys={missingInfoForRecord(patient, splitFullName, initialExamOf(patient, initialExamIndex))} />
-                            {patient.phone && (
+                            {hasPatientPhone(patient.phone) && (
                               <p className="text-sm text-[var(--text-muted)]">
                                 <SmsSendMenu
                                   context={{
@@ -2821,7 +2823,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                                   )}
                                   <MissingInfoChip keys={missingInfoForRecord(patient, splitFullName, initialExamOf(patient, initialExamIndex))} />
                                 </div>
-                                {patient.phone && (
+                                {hasPatientPhone(patient.phone) && (
                                   <p className="text-sm text-[var(--text-muted)]">
                                     <SmsSendMenu
                                       context={{
@@ -3431,7 +3433,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                         >
                           {entry.fullName}
                         </Link>
-                        {entry.phone && (
+                        {hasPatientPhone(entry.phone) && (
                           <p className="mt-0.5 text-sm text-[var(--text-muted)]">
                             <SmsSendMenu
                               context={{
@@ -3468,7 +3470,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       {showNewPatientModal && (
         <div className="modal-overlay fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 px-4 py-8">
           <ScrollLock />
-          {/* Quick add: name and phone are enough. + Case opens a popup for
+          {/* Quick add: the name is enough. + Case opens a popup for
               attorney, date of injury, case number, and an optional first exam. */}
           <form className="panel-card mx-auto w-full max-w-3xl overflow-hidden p-0" data-testid="new-patient-modal" onSubmit={(e) => { e.preventDefault(); createNewPatient(); }}>
             <div className="flex items-start justify-between gap-3 border-b border-[var(--line-soft)] px-5 py-4">
@@ -3492,7 +3494,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                   </div>
                 )}
                 <h3 className="text-xl font-semibold">New Patient</h3>
-                <p className="text-sm text-[var(--text-muted)]">Name and phone are enough. + Case adds the attorney, date of injury, and first exam.</p>
+                <p className="text-sm text-[var(--text-muted)]">First and last name are enough. + Case adds the attorney, date of injury, and first exam.</p>
               </div>
               <button aria-label="Close" className="btn btn-secondary btn-sm" onClick={closeNewPatientModal} type="button">
                 Close
@@ -3553,7 +3555,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
                   />
                 </label>
                 <label className="grid min-w-0 gap-1">
-                  <span className="text-sm font-semibold text-[var(--text-muted)]">Phone *</span>
+                  <span className="text-sm font-semibold text-[var(--text-muted)]">Phone</span>
                   <input
                     className="w-full min-w-0 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
                     inputMode="numeric"

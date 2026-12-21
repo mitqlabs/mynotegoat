@@ -25,7 +25,7 @@ import {
   type ContactGap,
 } from "@/components/contact-gap-prompt";
 import { createPatientRecord, patients } from "@/lib/mock-data";
-import { formatUsPhoneInput } from "@/lib/phone-format";
+import { formatUsPhoneInput, optionalPatientPhoneProblem } from "@/lib/phone-format";
 import {
   findClosedKeyDateForDate,
   findKeyDatesForDate,
@@ -1035,8 +1035,10 @@ export function NewAppointmentModal({
       setQuickNewPatientError("First and last name are required.");
       return;
     }
-    if (quickNewPatientDraft.phone.replace(/\D/g, "").length < 10) {
-      setQuickNewPatientError("Add the patient's phone number (10 digits).");
+    // Phone is optional; a typed phone still needs all 10 digits.
+    const phoneProblem = optionalPatientPhoneProblem(quickNewPatientDraft.phone);
+    if (phoneProblem) {
+      setQuickNewPatientError(phoneProblem);
       return;
     }
     const isCash = quickNewPatientDraft.isCashPatient;
@@ -1538,7 +1540,7 @@ export function NewAppointmentModal({
                   />
                 </label>
                 <label className="grid gap-1">
-                  <span className="text-xs font-semibold text-[var(--text-muted)]">Phone *</span>
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">Phone</span>
                   <input
                     className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
                     inputMode="numeric"

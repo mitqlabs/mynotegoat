@@ -869,9 +869,10 @@ test("registry: four write tools, only with the writes switch; they are not read
   assert.ok(WRITE_TOOLS.every((t) => t.kind !== "read"));
   assert.ok(registeredTools({ writesEnabled: false }).every((t) => t.kind === "read"));
   const tools = registeredTools({ writesEnabled: true });
-  assert.equal(tools.length, 30);
+  assert.equal(tools.length, 34);
   assert.deepEqual(tools.filter((t) => t.kind !== "read").map((t) => `${t.name}:${t.kind}`), [
     "goat_prepare_new_patient:prepare", "goat_confirm_new_patient:confirm", "goat_prepare_booking:prepare", "goat_confirm_booking:confirm",
+    "goat_create_patient:prepare", "goat_confirm_create_patient:confirm", "goat_book_appointment:prepare", "goat_confirm_book_appointment:confirm",
   ]);
   const caller = await callerFor("tok-demo", {}, { demoOnly: true });
   const handler = createMcpHandler((server) => registerGoatServer(server, caller, { writesEnabled: true, now: () => NOW }), { serverInfo: { name: "mynotegoat", version: "test" }, instructions: "test" });
@@ -882,9 +883,9 @@ test("registry: four write tools, only with the writes switch; they are not read
   };
   await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
   const list = (await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result.tools as { name: string; annotations: { readOnlyHint: boolean; destructiveHint: boolean; openWorldHint: boolean } }[];
-  assert.equal(list.length, 30);
+  assert.equal(list.length, 34);
   for (const t of list) {
-    const write = /prepare|confirm/.test(t.name);
+    const write = /prepare|confirm|goat_create_patient|goat_book_appointment/.test(t.name);
     assert.equal(t.annotations.readOnlyHint, !write, t.name);
     assert.equal(t.annotations.destructiveHint, false, t.name);
     assert.equal(t.annotations.openWorldHint, false, t.name);

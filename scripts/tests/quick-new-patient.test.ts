@@ -50,16 +50,18 @@ test("Case Flow builds without crashing for a patient with no case details", () 
   assert.doesNotMatch(text, /undefined|NaN|Invalid Date|†/);
 });
 
-test("forms: only last, first and phone are required", () => {
+test("forms: only last and first name are required (phone optional, Mike 2026-12-21)", () => {
   const page = readFileSync("src/app/(portal)/patients/page.tsx", "utf8");
   assert.doesNotMatch(page, /Date Of Injury is required/);
-  assert.match(page, />Phone \*</);
-  assert.match(page, /phone number \(10 digits\)/);
+  assert.match(page, />Phone<\/span>/);
+  assert.doesNotMatch(page, />Phone \*</);
+  assert.doesNotMatch(page, /Add the patient's phone number/);
   const appt = readFileSync("src/app/(portal)/appointments/page.tsx", "utf8");
-  assert.match(appt, /"Phone \*"/);
-  assert.match(appt, /add their phone number \(10 digits\)/);
+  assert.match(appt, /"phone", "Phone", /);
+  assert.doesNotMatch(appt, /"Phone \*"/);
   const modal = readFileSync("src/components/new-appointment-modal.tsx", "utf8");
-  assert.match(modal, /phone number \(10 digits\)/);
+  assert.doesNotMatch(modal, />Phone \*</);
+  for (const f of [page, appt, modal]) assert.match(f, /optionalPatientPhoneProblem/);
 });
 
 test("New Patient popup = patient info only; case fields behind + Case; no evaluation date/time", () => {

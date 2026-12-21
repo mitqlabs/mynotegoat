@@ -31,7 +31,7 @@ import { isObviouslyBadPatientName, officeDefaultsForDraft, reviewCasePopup, sch
 import { buildNewPatientRecord, cleanString, toIsoDate } from "@/lib/new-patient-record";
 import { duplicateDateIso, findDuplicateCases, splitPatientName } from "@/lib/patient-duplicate";
 import { isInNewPatientIntake } from "@/lib/patient-list-intake";
-import { formatUsPhoneInput } from "@/lib/phone-format";
+import { formatUsPhoneInput, optionalPatientPhoneProblem, hasPatientPhone } from "@/lib/phone-format";
 import { locationLabel } from "@/lib/office-settings";
 import { normalizeAppointmentTypes } from "@/lib/schedule-appointment-types";
 import type { ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
@@ -124,6 +124,21 @@ function visitWords(a: Pick<ScheduleAppointmentRecord, "date" | "startTime" | "a
   };
 }
 
+/** Same address text the New Patient screen saves (composePatientAddress). */
+function patientAddress(a: { address?: string; street?: string; unit?: string; city?: string; state?: string; zip?: string }): string {
+  const street = cleanString(a.street);
+  const unit = cleanString(a.unit);
+  const city = cleanString(a.city);
+  const state = cleanString(a.state).toUpperCase();
+  const zip = cleanString(a.zip);
+  if (!street && !unit && !city && !state && !zip) return cleanString(a.address).replace(/\s+/g, " ");
+  const cityStateZip = [city, [state, zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+  return [street, unit, cityStateZip].filter(Boolean).join(", ");
+}
+
+/** "HH:MM" → minutes since midnight. */
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+
 const NOTHING_SENT = "No text or email is sent by G.O.A.T.+.";
 
 // ---- Add New Patient ---------------------------------------------------------------
@@ -131,13 +146,22 @@ const NOTHING_SENT = "No text or email is sent by G.O.A.T.+.";
 const newPatientInput = z.object({
   first_name: z.string().min(1).max(60).describe("Patient's first name."),
   last_name: z.string().min(1).max(60).describe("Patient's last name."),
-  phone: z.string().min(1).max(40).describe("Patient's phone number (10 digits). Required, same as the New Patient screen."),
+  phone: z.string().max(40).optional().describe("Patient's phone number (10 digits). Optional: leave it out (or blank) when there is no phone."),
   date_of_injury: z.string().max(20).optional().describe("MM/DD/YYYY. Leave out when not known yet (it can be added later in NoteGoat). Ignored for cash patients."),
+  date_of_loss: z.string().max(20).optional().describe("Same as date_of_injury (either name works)."),
   date_of_birth: z.string().max(20).optional().describe("MM/DD/YYYY. Optional."),
   attorney: z.string().max(120).optional().describe('Attorney or law firm. Leave out for "Self" (no attorney).'),
   cash_patient: z.boolean().optional().describe("true for a cash (non-PI) patient."),
   email: z.string().max(120).optional(),
   sex: z.enum(["Male", "Female", "Other"]).optional(),
+  marital_status: z.enum(["Single", "Married", "Divorced", "Widowed"]).optional(),
+  address: z.string().max(240).optional().describe("Full address as one line. Or give street / unit / city / state / zip instead."),
+  street: z.string().max(120).optional(),
+  unit: z.string().max(40).optional().describe("Apartment / unit."),
+  city: z.string().max(80).optional(),
+  state: z.string().max(20).optional(),
+  zip: z.string().max(12).optional(),
+  case_type: z.string().max(40).optional().describe('"PI" / "Personal Injury" (default) or "Cash". Cash is the same as cash_patient: true.'),
   notes: z.string().max(500).optional().describe("One short note for the patient's chart (no clinical notes)."),
   location: z.string().max(80).optional().describe("Location name or nickname. Needed when the office has more than one location."),
   first_visit_date: z.string().max(20).optional().describe("Optional first (New Patient) visit date: MM/DD/YYYY, YYYY-MM-DD, \"today\" or \"tomorrow\"."),
@@ -166,12 +190,17 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
   const last = cleanString(a.last_name).replace(/\s+/g, " ");
   const problems: string[] = [];
   if (isObviouslyBadPatientName(first, last)) problems.push("That doesn't look like a real first and last name.");
-  if (phoneDigits(a.phone).length !== 10) problems.push("The phone number needs 10 digits.");
+  const phoneRaw = cleanString(a.phone);
+  const phoneProblem = optionalPatientPhoneProblem(phoneRaw);
+  if (phoneProblem) problems.push(phoneProblem);
   const today = isoDateInZone(now, caller.timezone);
-  const cash = a.cash_patient === true;
+  const caseType = cleanString(a.case_type).toLowerCase();
+  if (caseType && !/^(pi|personal injury|personal-injury|cash|cash patient|non-pi|non pi)$/.test(caseType)) problems.push('case_type must be "PI" or "Cash".');
+  const cash = a.cash_patient === true || /^cash|^non/.test(caseType);
+  const doiIn = cleanString(a.date_of_injury) || cleanString(a.date_of_loss);
   let doi = "";
-  if (!cash && cleanString(a.date_of_injury)) {
-    const iso = realDate(a.date_of_injury);
+  if (!cash && doiIn) {
+    const iso = realDate(doiIn);
     if (!iso) problems.push("Date of injury must be a real date like 03/14/2026 (or left out).");
     else if (iso > today) problems.push("Date of injury can't be in the future.");
     else doi = iso;
@@ -302,11 +331,13 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
       firstName: first,
       lastName: last,
       sex: a.sex,
+      maritalStatus: a.marital_status,
+      address: patientAddress(a),
       attorney,
       dob,
       dateOfLoss: cash ? "" : doi,
       initialExam: initialExamIso,
-      phone: formatUsPhoneInput(phoneDigits(a.phone)),
+      phone: phoneRaw ? formatUsPhoneInput(phoneDigits(phoneRaw)) : undefined,
       email: cleanString(a.email),
       caseStatus,
       lienStatus: cash ? "" : lien,
@@ -340,8 +371,10 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
       preview: {
         name: displayName(record.fullName),
         stored_name: record.fullName,
-        phone: record.phone,
+        phone: hasPatientPhone(record.phone) ? record.phone : "No phone",
         email: record.email || "",
+        address: record.address || "",
+        marital_status: record.maritalStatus ?? "",
         date_of_birth: record.dob ? usDate(record.dob) : "",
         sex: record.sex ?? "",
         case_type: cash ? "Cash (non-PI)" : "Personal injury",
@@ -382,6 +415,7 @@ async function confirmNewPatient(caller: McpCaller, a: { confirm_token: string }
     data: {
       saved: true,
       patient_id: patient.id,
+      patient_url: `/patients/${patient.id}`,
       name: displayName(patient.fullName),
       case_number: patient.isCashPatient ? "" : caseNumberOf(patient),
       first_visit: visit ? visitWords(visit) : null,
@@ -502,6 +536,17 @@ async function prepareBooking(caller: McpCaller, a: z.infer<typeof bookingInput>
 
   const warnings: string[] = [];
   if (draft.outsideHours) warnings.push("That time is outside office hours (the office allows it).");
+  // Slot overlap warning (even when the slot still has room under the office's per-slot limit).
+  const startMin = toMin(time);
+  const endMin = startMin + durationMin;
+  const overlapping = dayAppts.filter((v) => {
+    if (/cancel|no.?show/i.test(v.status) || !v.startTime) return false;
+    const s0 = toMin(v.startTime);
+    return s0 < endMin && startMin < s0 + (v.durationMin || settings.appointmentIntervalMin || 15);
+  });
+  if (overlapping.length) {
+    warnings.push(`${overlapping.length === 1 ? "1 appointment is" : `${overlapping.length} appointments are`} already booked in that slot (${overlapping.map((v) => `${time12(v.startTime)} ${displayName(v.patientName)}`.trim()).join("; ")}).`);
+  }
   const sameDay = mine.filter((v) => v.date === day && !/cancel|no.?show/i.test(v.status));
   if (sameDay.length) warnings.push(`${displayName(p.full_name)} already has a visit that day at ${sameDay.map((v) => time12(v.startTime)).join(", ")}.`);
   if (caller.closedStatuses.some((c) => c.trim().toLowerCase() === (p.case_status || "Active").trim().toLowerCase())) warnings.push(`This case is ${p.case_status} (a closed status).`);
@@ -561,6 +606,7 @@ async function confirmBooking(caller: McpCaller, a: { confirm_token: string }, n
     data: {
       booked: true,
       appointment_id: visit.id,
+      patient_url: `/patients/${visit.patientId}`,
       patient: displayName(patient.full_name),
       ...visitWords(visit),
       status: "Scheduled",
@@ -640,11 +686,53 @@ export const confirmBookingTool: ToolDef<typeof confirmInput> = {
   run: (caller, args, now) => confirmBooking(caller, args, now),
 };
 
+/**
+ * Extra names for the same two pairs: goat_create_patient / goat_book_appointment.
+ * Same code, same records, same confirm tokens as the original pair names, so a
+ * preview from either name can be confirmed with either matching confirm tool.
+ */
+function alias<T extends ToolDef>(tool: T, name: string, title: string, description: string, logTitle: string): ToolDef {
+  return { ...tool, name, title, description, logTitle } as ToolDef;
+}
+
+export const createPatientTool = alias(
+  prepareNewPatientTool as unknown as ToolDef,
+  "goat_create_patient",
+  "Preview New Patient",
+  "Step 1 of 2 to add a NEW patient, e.g. from a text Mike pastes in (add this new patient and book them Tuesday at 11). Saves NOTHING. Needs first_name and last_name; phone is OPTIONAL (blank is fine). Optional: date_of_birth, sex, email, attorney, date_of_injury, cash_patient, notes, location, and an optional first visit (first_visit_date / first_visit_time; or book later with goat_book_appointment using the new patient_id). Checks for a matching chart (same name + same date of birth or injury) and warns instead of double-creating. Builds the record exactly the way the New Patient screen's Create Patient does. Read the preview back and ask if it's right. Only after a clear yes, call goat_confirm_create_patient with the confirm_token unchanged.",
+  "Previewed New Patient",
+);
+export const confirmCreatePatientTool = alias(
+  confirmNewPatientTool as unknown as ToolDef,
+  "goat_confirm_create_patient",
+  "Save New Patient",
+  "Step 2 of 2: saves exactly the new patient shown by goat_create_patient (or goat_prepare_new_patient). Call it ONLY after you read that preview back and the person clearly said yes. Confirming twice saves nothing new. Returns the new patient_id and patient_url.",
+  "Added Patient",
+);
+export const bookAppointmentTool = alias(
+  prepareBookingTool as unknown as ToolDef,
+  "goat_book_appointment",
+  "Preview Appointment",
+  "Step 1 of 2 to book ONE appointment for an existing patient (including a patient just added with goat_confirm_create_patient). Saves NOTHING. Give the patient, the day (MM/DD/YYYY, tomorrow, Tuesday), the time (e.g. 11:00 AM) and optionally appointment_type (left out = the patient's last visit type). Uses the office's saved visit types and their default duration, the office default provider/location, and status Scheduled, the same as the Schedule's New Appointment. Checks office hours, closed days and the schedule: an overlapping or full slot is refused with open times nearby. Returns the full preview plus a confirm_token. Only after a clear yes, call goat_confirm_book_appointment with the confirm_token unchanged.",
+  "Previewed Appointment",
+);
+export const confirmBookAppointmentTool = alias(
+  confirmBookingTool as unknown as ToolDef,
+  "goat_confirm_book_appointment",
+  "Book Appointment",
+  "Step 2 of 2: books exactly the appointment shown by goat_book_appointment (or goat_prepare_booking). Call it ONLY after you read that preview back and the person clearly said yes. It never moves, changes, or cancels an existing appointment, and sends no text or email. Confirming twice books nothing new. Returns the appointment_id and patient_url.",
+  "Booked Appointment",
+);
+
 export const WRITE_TOOLS: ToolDef[] = [
   prepareNewPatientTool as unknown as ToolDef,
   confirmNewPatientTool as unknown as ToolDef,
   prepareBookingTool as unknown as ToolDef,
   confirmBookingTool as unknown as ToolDef,
+  createPatientTool,
+  confirmCreatePatientTool,
+  bookAppointmentTool,
+  confirmBookAppointmentTool,
 ];
 
 /** Used by tests. */
