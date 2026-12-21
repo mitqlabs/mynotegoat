@@ -33,7 +33,7 @@ export const autoNoteEvents = [
   { id: "xraySent", label: "X-Ray Sent", field: "xrayReferrals[].sentDate", text: "X-Ray sent to {{DETAILS}} on {{EVENT_DATE}}." },
   { id: "xrayReceived", label: "X-Ray Received", field: "xrayReferrals[].reportReceivedDate", text: "X-Ray report received on {{EVENT_DATE}}." },
   { id: "xrayReviewed", label: "X-Ray Reviewed", field: "xrayReferrals[].reportReviewedDate", text: "X-Ray report reviewed on {{EVENT_DATE}}." },
-  { id: "mriSent", label: "MRI Sent", field: "mriReferrals[].sentDate", text: "MRI sent to {{DETAILS}} on {{EVENT_DATE}}." },
+  { id: "mriSent", label: "MRI Sent", field: "mriReferrals[].sentDate", text: "MRI referral sent to {{DETAILS}} on {{EVENT_DATE}}." },
   { id: "mriReceived", label: "MRI Received", field: "mriReferrals[].reportReceivedDate", text: "MRI report received on {{EVENT_DATE}}." },
   { id: "mriReviewed", label: "MRI Reviewed", field: "mriReferrals[].reportReviewedDate", text: "MRI report reviewed on {{EVENT_DATE}}." },
   { id: "pmSent", label: "PM Sent", field: "specialistReferrals[].sentDate", text: "PM referral sent to {{DETAILS}} on {{EVENT_DATE}}." },
@@ -84,6 +84,9 @@ export function getDefaultAutoNoteSettings(): AutoNoteSettings {
   return { events };
 }
 
+/** The MRI Sent default before it became "MRI referral sent ...". */
+const LEGACY_MRI_SENT_TEXT = "MRI sent to {{DETAILS}} on {{EVENT_DATE}}.";
+
 export function normalizeAutoNoteSettings(value: unknown): AutoNoteSettings {
   const out = getDefaultAutoNoteSettings();
   const raw = value && typeof value === "object" ? (value as { events?: unknown }).events : null;
@@ -92,7 +95,11 @@ export function normalizeAutoNoteSettings(value: unknown): AutoNoteSettings {
     const row = (raw as Record<string, unknown>)[e.id];
     if (!row || typeof row !== "object") continue;
     const r = row as Partial<AutoNoteRow>;
-    out.events[e.id] = { on: r.on === true, text: typeof r.text === "string" ? r.text : e.text };
+    let text = typeof r.text === "string" ? r.text : e.text;
+    // Saved settings that still hold the old MRI Sent default get the new wording.
+    // Any text the office edited itself is left exactly as saved.
+    if (e.id === "mriSent" && text === LEGACY_MRI_SENT_TEXT) text = e.text;
+    out.events[e.id] = { on: r.on === true, text };
   }
   return out;
 }

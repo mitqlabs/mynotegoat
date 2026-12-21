@@ -81,6 +81,17 @@ const x1 = buildAutoNote(on, ev({ event: "xraySent", details: "Mock Imaging", re
 assert.equal(x1?.text, "X-Ray sent to Mock Imaging on 12/05/2026.");
 assert.ok(buildAutoNote(on, ev({ event: "xraySent", details: "Mock Imaging", ref: "xray-2" }), [{ autoKey: x1!.autoKey }]));
 assert.equal(buildAutoNote(on, ev({ event: "pmSent", details: "Dr. Mock" }), [])?.text, "PM referral sent to Dr. Mock on 12/05/2026.");
+const onMri = turnOn("mriSent");
+assert.equal(defaults.events.mriSent.text, "MRI referral sent to {{DETAILS}} on {{EVENT_DATE}}.");
+assert.equal(buildAutoNote(onMri, ev({ event: "mriSent", details: "Mock MRI" }), [])?.text, "MRI referral sent to Mock MRI on 12/05/2026.");
+
+// Saved settings still holding the old MRI Sent default are upgraded; custom text is kept.
+const legacy = normalizeAutoNoteSettings({ events: { mriSent: { on: true, text: "MRI sent to {{DETAILS}} on {{EVENT_DATE}}." }, xraySent: { on: true, text: "X-Ray sent to {{DETAILS}} on {{EVENT_DATE}}." } } });
+assert.equal(legacy.events.mriSent.text, "MRI referral sent to {{DETAILS}} on {{EVENT_DATE}}.");
+assert.equal(legacy.events.mriSent.on, true, "On / Off is kept");
+assert.equal(legacy.events.xraySent.text, "X-Ray sent to {{DETAILS}} on {{EVENT_DATE}}.", "X-Ray default untouched");
+const custom = normalizeAutoNoteSettings({ events: { mriSent: { on: true, text: "MRI sent to {{DETAILS}} (custom) on {{EVENT_DATE}}." } } });
+assert.equal(custom.events.mriSent.text, "MRI sent to {{DETAILS}} (custom) on {{EVENT_DATE}}.", "custom text untouched");
 
 // A broken / empty text writes nothing odd.
 const broken = turnOn("paid");

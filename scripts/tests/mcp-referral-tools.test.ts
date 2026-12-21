@@ -435,9 +435,9 @@ test("Auto-Note: rule On, preview shows the page's sent note; confirm writes it 
   assert.equal(list("p1", "specialist_referrals").length, 1);
   // MRI uses the MRI rule and center name.
   const m = await run(addReferralTool, c, { patient: "p1", type: "mri_ct", contact: "Maple MRI", sent_date: "12/16/2026", regions: ["Cervical"] });
-  assert.equal(m.data!.auto_note, "MRI sent to Maple MRI on 12/16/2026.");
+  assert.equal(m.data!.auto_note, "MRI referral sent to Maple MRI on 12/16/2026.");
   const mr = await run(confirmAddReferralTool, c, { confirm_token: m.data!.confirm_token });
-  assert.equal(mr.data!.auto_note_added, "MRI sent to Maple MRI on 12/16/2026.");
+  assert.equal(mr.data!.auto_note_added, "MRI referral sent to Maple MRI on 12/16/2026.");
   assert.equal(notes().length, 2);
 });
 
