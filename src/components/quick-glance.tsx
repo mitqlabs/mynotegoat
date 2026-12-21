@@ -570,7 +570,7 @@ type CaseReferralBlock = { key: string; what: string; steps: CaseStep[]; statusO
 /**
  * Quick Glance for the top row of the patient page. Always open (no toggle).
  * DOI, IE, DC and Billed on one line, then one outlined box per XR / MR / PM
- * stacked in a single column (at every width) with every recorded step of each referral
+ * (XR and MR side by side once the card is wide enough, PM below) with every recorded step of each referral
  * (the same step labels the X-Ray / MRI / Specialist lists use), then the
  * appointment status counts. Display only: it reads props, never writes.
  */
@@ -721,8 +721,37 @@ export function CaseQuickGlance({
     dash
   );
 
+  const renderGroup = ([label, blocks]: [string, CaseReferralBlock[]]) => (
+    <div className="min-w-0 rounded-lg border border-[var(--line-soft)] px-2.5 py-2" data-quick-glance-group={label} key={label}>
+      <div className="mb-1 font-semibold text-[var(--text-muted)]">{label}</div>
+      {blocks.length === 0 ? (
+        dash
+      ) : blocks.length === 1 && blocks[0].statusOnly ? (
+        <StatusLabel text={blocks[0].statusOnly ?? ""} />
+      ) : (
+        <div className="grid min-w-0 gap-2">
+          {blocks.map((block, index) => (
+            <div className={`min-w-0 ${index > 0 ? "border-t border-[var(--line-soft)] pt-2" : ""}`} key={block.key}>
+              {(block.what || blocks.length > 1) && (
+                <div className="mb-0.5 truncate font-semibold" title={block.what}>
+                  {block.what || <span className="text-[var(--text-muted)]">Referral</span>}
+                </div>
+              )}
+              {block.steps.map((step) => (
+                <div className="grid grid-cols-[5.25rem_1fr] gap-2 tabular-nums" key={step.label}>
+                  <span className="text-[var(--text-muted)]">{step.label}</span>
+                  {stepValue(step)}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <article className="panel-card min-w-0 p-3" data-testid="case-quick-glance">
+    <article className="panel-card @container min-w-0 p-3" data-testid="case-quick-glance">
       <h2 className="border-b border-[var(--line-soft)] pb-2 text-lg font-semibold text-[var(--text-main)]">Quick Glance</h2>
       <div className="mt-2 flex min-w-0 flex-nowrap items-start justify-between gap-x-2 text-xs" data-quick-glance="key-dates">
         <div className="flex min-w-0 shrink-0 items-baseline gap-x-1">
@@ -758,36 +787,13 @@ export function CaseQuickGlance({
         </div>
       </div>
 
-      {/* Always one column: XR, then MR, then PM — never side by side. */}
-      <div className="mt-3 grid grid-cols-1 items-start gap-2 text-xs">
-        {groups.map(([label, blocks]) => (
-          <div className="min-w-0 rounded-lg border border-[var(--line-soft)] px-2.5 py-2" data-quick-glance-group={label} key={label}>
-            <div className="mb-1 font-semibold text-[var(--text-muted)]">{label}</div>
-            {blocks.length === 0 ? (
-              dash
-            ) : blocks.length === 1 && blocks[0].statusOnly ? (
-              <StatusLabel text={blocks[0].statusOnly ?? ""} />
-            ) : (
-              <div className="grid min-w-0 gap-2">
-                {blocks.map((block, index) => (
-                  <div className={`min-w-0 ${index > 0 ? "border-t border-[var(--line-soft)] pt-2" : ""}`} key={block.key}>
-                    {(block.what || blocks.length > 1) && (
-                      <div className="mb-0.5 truncate font-semibold" title={block.what}>
-                        {block.what || <span className="text-[var(--text-muted)]">Referral</span>}
-                      </div>
-                    )}
-                    {block.steps.map((step) => (
-                      <div className="grid grid-cols-[5.25rem_1fr] gap-2 tabular-nums" key={step.label}>
-                        <span className="text-[var(--text-muted)]">{step.label}</span>
-                        {stepValue(step)}
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
+      {/* XR and MR side by side once the card itself is wide enough (container
+          query, so a narrow column or phone stacks them); PM stays below, full width. */}
+      <div className="mt-3 grid grid-cols-1 items-stretch gap-2 text-xs @min-[26rem]:grid-cols-2" data-quick-glance="imaging">
+        {groups.slice(0, 2).map(renderGroup)}
+      </div>
+      <div className="mt-2 grid grid-cols-1 gap-2 text-xs">
+        {groups.slice(2).map(renderGroup)}
       </div>
 
       {appointments && (
