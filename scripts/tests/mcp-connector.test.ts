@@ -1306,8 +1306,8 @@ test("no write calls and no service-role key in connector code", () => {
       assert.match(src, /upsert: false/);
       assert.doesNotMatch(src, /\.remove\(|\.move\(|\.copy\(/);
     } else if (f.endsWith(join("lib", "mcp", "encounter-writer.ts"))) {
-      // Report-writing fast path + Bulk Close: encounter_notes (one insert + unsigned CAS update + unsigned CAS close) and workspace_kv TREATMENT_PLANS_KEY only (one insert when missing + one CAS update). No delete, upsert or rpc.
-      assert.deepEqual(inserts, [".insert(", ".update(", ".update(", ".insert(", ".update("], `only the encounter_notes and treatment-plans workspace_kv insert/update are allowed in ${f}`);
+      // Report-writing fast path + Bulk Close + Edit Signed Encounters: encounter_notes (one insert + unsigned CAS update + unsigned CAS close + signed/unsigned SOAP CAS update) and workspace_kv TREATMENT_PLANS_KEY only (one insert when missing + one CAS update). No delete, upsert or rpc.
+      assert.deepEqual(inserts, [".insert(", ".update(", ".update(", ".update(", ".insert(", ".update("], `only the encounter_notes and treatment-plans workspace_kv insert/update are allowed in ${f}`);
       assert.match(src, /from\("encounter_notes"\)\.insert\(row\)/);
       assert.match(src, /\.eq\("signed", false\)/);
       assert.match(src, /\.eq\("key", TREATMENT_PLANS_KEY\)/);

@@ -68,6 +68,13 @@ export interface EncounterUpdatePatch {
   updated_at_record: string;
 }
 
+export interface SignedEncounterEditPatch {
+  soap: Record<EncounterSection, string>;
+  signed: boolean;
+  signed_at: string;
+  updated_at_record: string;
+}
+
 export interface McpEncounterWriter {
   encountersForPatient(workspaceId: string, patientId: string): Promise<Lookup<EncounterFullRow[]>>;
   encounterById(workspaceId: string, encounterId: string): Promise<Lookup<EncounterFullRow | null>>;
@@ -84,6 +91,13 @@ export interface McpEncounterWriter {
     encounterId: string,
     expectedUpdatedAt: string,
     signedAtIso: string,
+  ): Promise<SaveResult>;
+  /** Update SOAP and signed state on a signed or unsigned encounter with CAS on updated_at. Never touches charges, diagnoses, or macro_runs. */
+  updateEncounterAllowSigned?(
+    workspaceId: string,
+    encounterId: string,
+    expectedUpdatedAt: string,
+    patch: SignedEncounterEditPatch,
   ): Promise<SaveResult>;
     /** Read casemate.treatment-plans.v1 from workspace_kv along with updated_at for CAS. */
   treatmentPlansSnapshot?(workspaceId: string): Promise<Lookup<KvSnapshot>>;
@@ -220,6 +234,30 @@ export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter 
         return failed(e);
       }
     },
+    async updateEncounterAllowSigned(workspaceId, encounterId, expectedUpdatedAt, patch) {
+      if (!expectedUpdatedAt) return { ok: false, error: "no updated_at to compare" };
+      try {
+        const { data, error } = await db
+          .from("encounter_notes")
+          .update({
+            soap: patch.soap,
+            signed: patch.signed,
+            signed_at: patch.signed_at,
+            updated_at_record: patch.updated_at_record,
+          })
+          .eq("workspace_id", workspaceId)
+          .eq("id", encounterId)
+          .eq("updated_at", expectedUpdatedAt)
+          .select("id");
+        if (error) return { ok: false, error: error.message };
+        if (!Array.isArray(data) || data.length !== 1) {
+          return { ok: false, error: "changed since it was read", conflict: true };
+        }
+        return { ok: true };
+      } catch (e) {
+        return failed(e);
+      }
+    },
         async treatmentPlansSnapshot(workspaceId) {
       try {
         const { data, error } = await db
@@ -281,6 +319,9 @@ export const NO_ENCOUNTER_WRITER: McpEncounterWriter = {
     return { ok: false, error: "saving is off" };
   },
   async closeEncounter() {
+    return { ok: false, error: "saving is off" };
+  },
+  async updateEncounterAllowSigned() {
     return { ok: false, error: "saving is off" };
   },
     async treatmentPlansSnapshot() {
