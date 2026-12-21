@@ -58,7 +58,7 @@ assert.ok(packages.includes("panel-card"), "Treatment Packages uses the themed p
 assert.ok(packages.includes("Treatment Packages"));
 
 const caseGlance = glance.slice(glance.indexOf("export function CaseQuickGlance"));
-assert.ok(caseGlance.includes("grid grid-cols-1 items-start gap-2 text-xs"), "XR, MR and PM stay stacked");
+assert.ok(caseGlance.includes("grid grid-cols-1 items-stretch gap-2 text-xs @min-[26rem]:grid-cols-2"), "XR and MR sit side by side once the card is wide enough");
 assert.ok(!caseGlance.includes("@lg:grid-cols-3") && !caseGlance.includes("grid-cols-3"), "Quick Glance was not undone");
 
 console.log("cash payments layout OK");

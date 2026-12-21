@@ -35,7 +35,7 @@ const turnOn = (...ids: AutoNoteEventId[]): AutoNoteSettings => {
 // The fixed list, in order, Title Case, all Off with default text.
 assert.deepEqual(
   autoNoteEvents.map((e) => e.label),
-  ["X-Ray Sent", "X-Ray Received", "X-Ray Reviewed", "MRI Sent", "MRI Received", "MRI Reviewed", "PM Sent", "PM Received", "Patient Discharged", "R&B Sent", "RedReq Signed", "Paid", "Send Update Clicked"],
+  ["X-Ray Sent", "X-Ray Received", "X-Ray Reviewed", "MRI Sent", "MRI Received", "MRI Reviewed", "PM Sent", "PM Received", "Patient Discharged", "R&B Sent", "RedReq Sent", "Paid", "Send Update Clicked"],
 );
 const defaults = getDefaultAutoNoteSettings();
 for (const e of autoNoteEvents) {
@@ -46,6 +46,15 @@ assert.equal(buildAutoNote(defaults, ev(), []), null, "Off writes nothing");
 assert.deepEqual(normalizeAutoNoteSettings(null), defaults);
 assert.equal(normalizeAutoNoteSettings({ events: { rbSent: { on: true, text: "x {{EVENT_DATE}}" } } }).events.rbSent.text, "x {{EVENT_DATE}}");
 assert.equal(normalizeAutoNoteSettings({ events: { rbSent: { on: true, text: "x" } } }).events.paid.on, false);
+// "RedReq Signed" renamed to "RedReq Sent": a saved copy of the old starting text follows the new wording,
+// custom text and the On switch are kept, and the stored id stays redReqSigned.
+{
+  const legacy = normalizeAutoNoteSettings({ events: { redReqSigned: { on: true, text: "RedReq signed on {{EVENT_DATE}}." } } });
+  assert.equal(legacy.events.redReqSigned.text, "RedReq sent on {{EVENT_DATE}}.");
+  assert.equal(legacy.events.redReqSigned.on, true);
+  const custom = normalizeAutoNoteSettings({ events: { redReqSigned: { on: false, text: "Reduction signed {{EVENT_DATE}}" } } });
+  assert.equal(custom.events.redReqSigned.text, "Reduction signed {{EVENT_DATE}}");
+}
 
 // R&B Sent → one note with the event's date (not today), tokens filled.
 const on = turnOn("rbSent", "discharged", "attorneyUpdateSent", "xraySent", "mriReceived", "pmSent");

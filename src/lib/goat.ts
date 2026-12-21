@@ -785,7 +785,7 @@ function billingAnswer(ctx: GoatContext): GoatAnswer {
     lines.unshift(`Balance: ${bal.toLocaleString("en-US", { style: "currency", currency: "USD" })}.`);
   }
   if (dayStamp(b.rbSent) !== null) lines.push(`R&B sent: ${shown(b.rbSent)}.`);
-  if (dayStamp(b.redReqSigned ?? "") !== null) lines.push(`RedReq signed: ${shown(b.redReqSigned ?? "")}.`);
+  if (dayStamp(b.redReqSigned ?? "") !== null) lines.push(`RedReq sent: ${shown(b.redReqSigned ?? "")}.`);
   return { title: "Billing", lines, source: "Additional Details", section: "details" };
 }
 
