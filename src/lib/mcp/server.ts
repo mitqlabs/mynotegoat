@@ -29,6 +29,7 @@ import { BULK_CHECK_IN_WRITE_TOOLS } from "@/lib/mcp/tools/bulk-check-in-tools";
 import { BULK_CLOSE_CHECKOUT_WRITE_TOOLS } from "@/lib/mcp/tools/bulk-close-checkout-tools";
 import { FINISH_BLOCK_WRITE_TOOLS } from "@/lib/mcp/tools/finish-block-tools";
 import { EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS } from "@/lib/mcp/tools/edit-signed-encounter-tools";
+import { LETTER_PDF_WRITE_TOOLS, listLetterTemplatesTool } from "@/lib/mcp/tools/letter-pdf-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -78,8 +79,14 @@ export function mcpInstructions(writesEnabled: boolean, referralWrites = false):
     "To close and check out finished visits in bulk, use goat_close_and_checkout_encounters → goat_confirm_close_and_checkout_encounters (hard missing-charge guard blocks any $0 or empty-charge visit; never touches Canceled/No Show/Rescheduled/Scheduled). " +
     "To finish an entire post-exam treatment block in ONE call instead of separate check-in/fill/close steps, use goat_finish_treatment_block → goat_confirm_finish_treatment_block: it checks in remaining Scheduled visits, fills every regular office visit with NoteGoat's built-in post-exam rules (musculature-only Objective, Progress Assessment, Treatment Plan & Charges; never touching Re-Exams/Discharge), and closes & checks out every visit with verified charges (> $0).";
   const editSigned = "To edit already-signed (or unsigned) encounter notes without opening NoteGoat in a browser, use goat_edit_signed_encounters → goat_confirm_edit_signed_encounters (supports targeted HTML-preserving find & replace and full section overrides across one or multiple encounters, preserves charges/diagnoses/macro runs, and defaults to re-signing and preserving Check Out status).";
-  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + MCP_REPORT_PDF_INSTRUCTIONS + " " + filesAndFindings + " " + reportFastPath + " " + caseStatus + " " + bulkCheckIn + " " + finishBlockAndCheckout + " " + editSigned;
+  return text + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + MCP_REPORT_PDF_INSTRUCTIONS + " " + filesAndFindings + " " + reportFastPath + " " + caseStatus + " " + bulkCheckIn + " " + finishBlockAndCheckout + " " + editSigned + " " + MCP_LETTER_PDF_INSTRUCTIONS;
 }
+
+/** Letter Templates (e.g. Subpoena Invoice): list, make the PDF, save to Patient Files. */
+export const MCP_LETTER_PDF_INSTRUCTIONS =
+  "For Letter Templates (Document Templates, Letter / Note, e.g. a Subpoena Invoice), call goat_list_letter_templates to see the office's letters and each one's fill-in boxes (prompt_fields, e.g. Work Order Number). " +
+  "Ask the person for every fill-in box; never guess. Then call goat_make_letter_pdf (Step 1, saves nothing) with the patient, template_id or template_name, and prompts; it returns the same PDF the case page's Generate PDF prints (pdf_base64) to attach to an email draft. " +
+  "To also save it in the patient's Patient Files, show the person which PDF and where, and only after a clear yes call goat_confirm_letter_pdf with the confirm_token unchanged. Never send email; drafts only.";
 
 /** Adding a General Note to a case's Notes (preview + confirm). */
 /** Generating a narrative report PDF, saving to Patient Files, and preparing an Outlook attorney R&B DRAFT (never sent). */
@@ -101,10 +108,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...REPORT_FAST_PATH_READ_TOOLS, reportPdfOptionsTool as unknown as ToolDef, ...DIAGNOSIS_READ_TOOLS, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS, ...REPORT_FAST_PATH_WRITE_TOOLS, ...TREATMENT_PLAN_WRITE_TOOLS, ...DIAGNOSIS_WRITE_TOOLS, ...CASE_STATUS_WRITE_TOOLS, ...BULK_CHECK_IN_WRITE_TOOLS, ...BULK_CLOSE_CHECKOUT_WRITE_TOOLS, ...FINISH_BLOCK_WRITE_TOOLS, ...EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...REPORT_FAST_PATH_READ_TOOLS, reportPdfOptionsTool as unknown as ToolDef, listLetterTemplatesTool as unknown as ToolDef, ...DIAGNOSIS_READ_TOOLS, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS, ...REPORT_FAST_PATH_WRITE_TOOLS, ...TREATMENT_PLAN_WRITE_TOOLS, ...DIAGNOSIS_WRITE_TOOLS, ...CASE_STATUS_WRITE_TOOLS, ...BULK_CHECK_IN_WRITE_TOOLS, ...BULK_CLOSE_CHECKOUT_WRITE_TOOLS, ...FINISH_BLOCK_WRITE_TOOLS, ...EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS, ...LETTER_PDF_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t) || REPORT_FAST_PATH_WRITE_TOOLS.includes(t) || TREATMENT_PLAN_WRITE_TOOLS.includes(t) || DIAGNOSIS_WRITE_TOOLS.includes(t) || CASE_STATUS_WRITE_TOOLS.includes(t) || BULK_CHECK_IN_WRITE_TOOLS.includes(t) || BULK_CLOSE_CHECKOUT_WRITE_TOOLS.includes(t) || FINISH_BLOCK_WRITE_TOOLS.includes(t) || EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS.includes(t);
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t) || REPORT_FAST_PATH_WRITE_TOOLS.includes(t) || TREATMENT_PLAN_WRITE_TOOLS.includes(t) || DIAGNOSIS_WRITE_TOOLS.includes(t) || CASE_STATUS_WRITE_TOOLS.includes(t) || BULK_CHECK_IN_WRITE_TOOLS.includes(t) || BULK_CLOSE_CHECKOUT_WRITE_TOOLS.includes(t) || FINISH_BLOCK_WRITE_TOOLS.includes(t) || EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS.includes(t) || LETTER_PDF_WRITE_TOOLS.includes(t);
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
