@@ -9,6 +9,10 @@ export interface RichTextTemplateEditorHandle {
   focus: () => void;
   insertText: (text: string) => void;
   insertHtml: (html: string) => void;
+  /** Current editor HTML ("" when not mounted). */
+  getHtml: () => string;
+  /** Replace the whole editor HTML and emit onChange (programmatic tidy-up). */
+  replaceHtml: (html: string) => void;
   /** Insert inline HTML at the caret, on the same line, with one space
    *  before it when the caret sits right after text. */
   insertInlineHtml: (html: string) => void;
@@ -512,6 +516,13 @@ export const RichTextTemplateEditor = forwardRef<
     insertText,
     insertHtml,
     insertInlineHtml,
+    getHtml: () => editorRef.current?.innerHTML ?? "",
+    replaceHtml: (html: string) => {
+      const editor = editorRef.current;
+      if (!editor) return;
+      editor.innerHTML = html;
+      emitChange();
+    },
   }));
 
   return (
