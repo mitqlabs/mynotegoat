@@ -7733,7 +7733,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 />
               </label>
               <label className="grid gap-1">
-                <span className="text-sm font-semibold text-[var(--text-muted)]">RedReq Signed</span>
+                <span className="text-sm font-semibold text-[var(--text-muted)]">RedReq Sent</span>
                 <input
                   className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
                   data-testid="redreq-signed"
@@ -7791,7 +7791,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                     <dd className="font-medium tabular-nums text-[var(--text-main)]">{rbToPaid}</dd>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-3">
-                    <dt className="font-medium text-[var(--text-muted)]">RedReq Signed To Paid:</dt>
+                    <dt className="font-medium text-[var(--text-muted)]">RedReq Sent To Paid:</dt>
                     <dd className="font-medium tabular-nums text-[var(--text-main)]" data-testid="redreq-signed-to-paid">{redReqSignedToPaid}</dd>
                   </div>
                   <div className="flex flex-wrap items-baseline gap-x-3">
