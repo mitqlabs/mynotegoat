@@ -700,7 +700,7 @@ function mapLegacyPatients(rows: unknown[]) {
     const notes = readLegacyField(fields, ["notes", "patient notes", "case notes"]);
     const dischargeRaw = readLegacyField(fields, ["discharge date", "date discharged"]);
     const rbSentRaw = readLegacyField(fields, ["r&b sent date", "rb sent date", "r and b sent date"]);
-    const redReqSignedRaw = readLegacyField(fields, ["redreq signed", "redreq signed date", "reduction request signed", "reduction request signed date"]);
+    const redReqSignedRaw = readLegacyField(fields, ["redreq sent", "redreq sent date", "reduction request sent", "reduction request sent date", "redreq signed", "redreq signed date", "reduction request signed", "reduction request signed date"]);
     const billedAmount = readLegacyField(fields, ["billed amount", "billed", "total billed"]);
     const paidDateRaw = readLegacyField(fields, ["paid date", "date paid"]);
     const paidAmount = readLegacyField(fields, ["paid amount", "amount paid"]);

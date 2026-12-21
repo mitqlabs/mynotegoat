@@ -54,7 +54,7 @@ export const macroDateSources: ReadonlyArray<{ id: MacroDateSourceId; label: str
   { id: "pmReceived", label: "PM Received" },
   { id: "pmReviewed", label: "PM Reviewed" },
   { id: "rbSent", label: "R&B Sent" },
-  { id: "redReqSigned", label: "RedReq Signed" },
+  { id: "redReqSigned", label: "RedReq Sent" },
 ];
 
 const sourceIds = new Set<string>(macroDateSources.map((entry) => entry.id));

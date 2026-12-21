@@ -40,7 +40,7 @@ export const autoNoteEvents = [
   { id: "pmReceived", label: "PM Received", field: "specialistReferrals[].reportReceivedDate", text: "PM report received from {{DETAILS}} on {{EVENT_DATE}}." },
   { id: "discharged", label: "Patient Discharged", field: "Discharge visit checked out (its date) / matrix.discharge", text: "Patient discharged on {{EVENT_DATE}}." },
   { id: "rbSent", label: "R&B Sent", field: "matrix.rbSent", text: "R&B sent to {{ATTORNEY}} on {{EVENT_DATE}}." },
-  { id: "redReqSigned", label: "RedReq Signed", field: "matrix.redReqSigned", text: "RedReq signed on {{EVENT_DATE}}." },
+  { id: "redReqSigned", label: "RedReq Sent", field: "matrix.redReqSigned", text: "RedReq sent on {{EVENT_DATE}}." },
   { id: "paid", label: "Paid", field: "billing paidDate / matrix.paidDate", text: "Case paid on {{EVENT_DATE}}." },
   { id: "attorneyUpdateSent", label: "Send Update Clicked", field: "Send Update button (today)", text: "Case status update emailed to {{ATTORNEY}} on {{EVENT_DATE}}." },
 ] as const;
@@ -84,6 +84,9 @@ export function getDefaultAutoNoteSettings(): AutoNoteSettings {
   return { events };
 }
 
+/** The starting text before the "RedReq Sent" rename. */
+const LEGACY_REDREQ_SIGNED_TEXT = "RedReq signed on {{EVENT_DATE}}.";
+
 export function normalizeAutoNoteSettings(value: unknown): AutoNoteSettings {
   const out = getDefaultAutoNoteSettings();
   const raw = value && typeof value === "object" ? (value as { events?: unknown }).events : null;
@@ -92,7 +95,11 @@ export function normalizeAutoNoteSettings(value: unknown): AutoNoteSettings {
     const row = (raw as Record<string, unknown>)[e.id];
     if (!row || typeof row !== "object") continue;
     const r = row as Partial<AutoNoteRow>;
-    out.events[e.id] = { on: r.on === true, text: typeof r.text === "string" ? r.text : e.text };
+    let text = typeof r.text === "string" ? r.text : e.text;
+    // Renamed "RedReq Signed" -> "RedReq Sent": a saved copy of the old
+    // starting text follows the new wording; custom text is left as saved.
+    if (e.id === "redReqSigned" && text === LEGACY_REDREQ_SIGNED_TEXT) text = e.text;
+    out.events[e.id] = { on: r.on === true, text };
   }
   return out;
 }
