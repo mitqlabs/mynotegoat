@@ -25,6 +25,7 @@ import type { QuickFillResult } from "@/lib/quick-fill";
 import { NewPatientIntakeSection } from "@/components/new-patient-intake-section";
 import { onLocalChange } from "@/lib/local-sync";
 import { createAppointmentId, type ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
+import { caseIdForPatientRef, findPatientAppointmentOnDate, profileLinkedRowIds } from "@/lib/patient-id-alias";
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -628,7 +629,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
 
   const { caseStatuses, lienLabel, lienOptions, complianceEnabled, statusLabel } = useCaseStatuses();
   const { allOptions: allComplianceOptions, options: complianceOptions, shownOptions: complianceShownOptions } = useComplianceOptions();
-  const { scheduleAppointments, addAppointments } = useScheduleAppointments();
+  const { scheduleAppointments, addAppointments, updateManyAppointments } = useScheduleAppointments();
   const { packagesByPatient } = usePatientPackages();
   const { appointmentTypes } = useScheduleAppointmentTypes();
   const { scheduleSettings: globalScheduleSettings } = useScheduleSettings();
@@ -1469,12 +1470,19 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   };
 
   const saveCasePopup = (draft: CasePopupDraft, bookAnyway: boolean) => {
-    const intakeId = casePopup?.source === "intake" ? casePopup.patientId : "";
+    const intakeId = casePopup?.source === "intake" ? caseIdForPatientRef(casePopup.patientId) : "";
     const locationId = intakeId
       ? patients.find((row) => row.id === intakeId)?.locationId || newPatientDraft.locationId
       : newPatientDraft.locationId;
-    const reviewed = reviewCasePopup(draft, {
-      bookAnyway,
+    // + Case on an existing intake patient: if that patient already has a live
+    // visit on the Initial Exam date, keep it. Their own visit makes the slot
+    // look "taken", so don't block the save on that conflict.
+    const examIsoForExisting = intakeId ? mdyToIso(draft.evalDate) : "";
+    const existingVisit = intakeId && examIsoForExisting
+      ? findPatientAppointmentOnDate(scheduleAppointments, intakeId, examIsoForExisting)
+      : undefined;
+    let reviewed = reviewCasePopup(draft, {
+      bookAnyway: bookAnyway || Boolean(existingVisit),
       appointments: scheduleAppointments,
       settings: settingsForLocation(locationId),
       types: appointmentTypes,
@@ -1518,10 +1526,20 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       lastUpdate: new Date().toISOString().slice(0, 10),
       ...(reviewed.initialExamIso ? { matrix: { initialExam: reviewed.initialExamIso } } : {}),
     });
-    if (reviewed.visit) {
-      const already = scheduleAppointments.some(
-        (entry) => entry.patientId === intakeId && entry.date === reviewed.visit!.iso && entry.startTime === reviewed.visit!.time && entry.status !== "Canceled",
+    // Move any appointment saved under this patient's profile id (pf-<id>)
+    // onto the case id, so the case page lists it.
+    const relinkIds = new Set(profileLinkedRowIds(scheduleAppointments, intakeId));
+    if (relinkIds.size > 0) {
+      updateManyAppointments(
+        (entry) => relinkIds.has(entry.id),
+        (entry) => ({ ...entry, patientId: intakeId }),
       );
+    }
+    if (reviewed.visit) {
+      // One New Patient visit per Initial Exam date: any live visit this
+      // patient already has that day (under the case id or its pf- profile
+      // id) is kept instead of booking a duplicate.
+      const already = Boolean(existingVisit) || Boolean(findPatientAppointmentOnDate(scheduleAppointments, intakeId, reviewed.visit.iso));
       if (!already) {
         const office = loadOfficeSettings();
         try {

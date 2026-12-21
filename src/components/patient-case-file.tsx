@@ -102,6 +102,7 @@ import { loadPatientBillingMap } from "@/lib/patient-billing";
 import { usePatientFollowUpOverrides } from "@/hooks/use-patient-follow-up-overrides";
 import { useReportTemplates } from "@/hooks/use-report-templates";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
+import { patientRefMatchesCase } from "@/lib/patient-id-alias";
 import { useKeyDates } from "@/hooks/use-key-dates";
 import { findClosedKeyDateForDate } from "@/lib/key-dates";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
@@ -1809,7 +1810,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     // come back from the (older) cloud snapshot fetched above.
     const merged = mergePatientCloudNotes(encountersByNewest, cloudPatientNotes, patient.id);
     return merged
-      .filter((note) => note.patientId === patient.id)
+      .filter((note) => patientRefMatchesCase(note.patientId, patient.id))
       .sort(
         (left, right) =>
           toSortStampFromUsDate(right.encounterDate) - toSortStampFromUsDate(left.encounterDate),
@@ -1832,7 +1833,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         // two patients who happened to share a name (e.g. two "John Smith"
         // records from two separate accidents). Appointments from case A
         // would then bleed into case B's appointments table.
-        if (entry.patientId) return entry.patientId === patient.id;
+        if (entry.patientId) return patientRefMatchesCase(entry.patientId, patient.id);
         // Only fall back to name-matching when the appointment has no
         // patientId at all — that's the legacy-data shape from before
         // every appointment row carried an id. Same-name collision is
