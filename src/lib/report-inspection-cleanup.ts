@@ -15,6 +15,7 @@
  * Pure, zero I/O.
  */
 import { htmlRangeFor, indexHtmlText } from "@/lib/objective-rom-html";
+import { normalizeObjectiveExamHeadingSpacing } from "@/lib/objective-exam-spacing";
 
 export interface InspectionCleanupChange {
   region: string;
@@ -203,5 +204,9 @@ export function cleanInspectionLines(objectiveHtml: string): InspectionCleanupRe
     }
     if (!edited) break;
   }
+  // Removing the inspection line leaves the blank line that sat under it,
+  // which lands between "<Region> Exam" and its first subheading; and stacked
+  // region macros have no separator. Apply Mike's exam heading spacing.
+  html = normalizeObjectiveExamHeadingSpacing(html);
   return { html, changes };
 }

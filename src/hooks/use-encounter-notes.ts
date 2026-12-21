@@ -165,6 +165,7 @@ const macroRunPruneRecheckTimers = new Map<string, ReturnType<typeof setTimeout>
 // on render fixes the "Shoulder: Left glued onto Lumbar's line"
 // without us touching storage.
 import { normalizeEditorBlocks } from "@/lib/soap-html-normalize";
+import { normalizeObjectiveExamHeadingSpacing } from "@/lib/objective-exam-spacing";
 
 /**
  * Rewrite a single macro prompt span inside an HTML string. Used when we
@@ -917,7 +918,8 @@ export function useEncounterNotes() {
           ...current,
           soap: {
             ...current.soap,
-            [section]: nextText,
+            [section]:
+              section === "objective" ? normalizeObjectiveExamHeadingSpacing(nextText) : nextText,
           },
         };
       });

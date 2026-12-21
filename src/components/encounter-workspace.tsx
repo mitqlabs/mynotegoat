@@ -42,6 +42,7 @@ import { encounterDisplayType } from "@/lib/encounter-link";
 import { findAdjacentAppointment, listNavigableAppointments } from "@/lib/adjacent-encounter";
 import { draftKeyFor } from "@/lib/draft-recovery";
 import { normalizeEditorBlocks } from "@/lib/soap-html-normalize";
+import { normalizeObjectiveExamHeadingSpacing } from "@/lib/objective-exam-spacing";
 import {
   isDecompressionMacroName,
   computeDecompressionWeight,
@@ -1740,6 +1741,14 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
       editor.insertInlineHtml(inlinePlanSnippet);
     } else if (editor) {
       editor.insertHtml(cleanedSnippet);
+      // Objective exam macros: keep Mike's exam heading spacing (no blank
+      // line at the top or between "<Region> Exam" and its first subheading,
+      // one blank line before each later region exam heading).
+      if (activeSection === "objective") {
+        const currentHtml = editor.getHtml();
+        const spaced = normalizeObjectiveExamHeadingSpacing(currentHtml);
+        if (spaced !== currentHtml) editor.replaceHtml(spaced);
+      }
     } else {
       appendSoapSection(selectedEncounter.id, activeSection, cleanedSnippet);
     }
