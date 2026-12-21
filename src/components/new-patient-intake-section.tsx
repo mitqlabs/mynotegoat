@@ -13,6 +13,7 @@ import {
 import type { PatientRecord } from "@/lib/mock-data";
 import { MissingInfoChip } from "@/components/missing-info";
 import type { MissingInfoKey } from "@/lib/missing-info";
+import { hasPatientPhone } from "@/lib/phone-format";
 
 /** "Last, First" (or a plain full name) into the same parts the Patient List phone uses. */
 function splitFullName(fullName: string): { firstName: string; lastName: string } {
@@ -123,7 +124,7 @@ export function NewPatientIntakeSection({
                   <MissingInfoChip keys={missingInfoFor(patient)} />
                 </span>
               )}
-              {patient.phone && (
+              {hasPatientPhone(patient.phone) && (
                 <p className="text-sm text-[var(--text-muted)]">
                   <SmsSendMenu
                     context={{

@@ -43,7 +43,7 @@ test("New Patient: Marital Status right after Sex; tidy 3-column grid; same inpu
   const row = s.slice(s.lastIndexOf("<div", at), s.indexOf("</section>", at));
   assert.ok(row.includes("sm:grid-cols-3"));
   const labels = [...row.matchAll(/text-\[var\(--text-muted\)\]">([^<]+)</g)].map((m) => m[1]);
-  assert.deepEqual(labels, ["Last Name *", "First Name *", "Phone *", "DOB", "Sex", "Marital Status"]);
+  assert.deepEqual(labels, ["Last Name *", "First Name *", "Phone", "DOB", "Sex", "Marital Status"]);
   const classes = [...row.matchAll(/<(?:input|select)\s+className="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(classes).size, 1, classes.join(" | "));
   assert.ok(s.includes("maritalStatus: newPatientDraft.maritalStatus || undefined"));

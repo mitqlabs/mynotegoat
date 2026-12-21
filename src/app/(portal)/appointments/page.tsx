@@ -26,7 +26,7 @@ import { mdyToIso, newPatientVisitType } from "@/lib/new-patient-intake";
 import { ContactGapPrompt, findContactByName, type ContactGap } from "@/components/contact-gap-prompt";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { useTasks } from "@/hooks/use-tasks";
-import { formatUsPhoneInput } from "@/lib/phone-format";
+import { formatUsPhoneInput, optionalPatientPhoneProblem } from "@/lib/phone-format";
 import { onLocalChange } from "@/lib/local-sync";
 import { useLocationView } from "@/hooks/use-location-view";
 import { locationLabel } from "@/lib/office-settings";
@@ -997,8 +997,10 @@ export default function AppointmentsPage() {
         setNewAppointmentError("New patient: last and first name are required.");
         return;
       }
-      if (newPtDraft.phone.replace(/\D/g, "").length < 10) {
-        setNewAppointmentError("New patient: add their phone number (10 digits).");
+      // Phone is optional; a typed phone still needs all 10 digits.
+      const phoneProblem = optionalPatientPhoneProblem(newPtDraft.phone);
+      if (phoneProblem) {
+        setNewAppointmentError(`New patient: ${phoneProblem.charAt(0).toLowerCase()}${phoneProblem.slice(1)}`);
         return;
       }
       if (newPtDraft.dob.trim() && !mdyToIso(newPtDraft.dob)) {
@@ -1805,7 +1807,7 @@ export default function AppointmentsPage() {
                     {([
                       ["lastName", "Last name *", "Last"],
                       ["firstName", "First name *", "First"],
-                      ["phone", "Phone *", "818-555-0123"],
+                      ["phone", "Phone", "818-555-0123"],
                     ] as const).map(([key, label, ph]) => (
                       <label key={key} className="grid min-w-0 gap-1">
                         <span className="text-xs font-semibold text-[var(--text-muted)]">{label}</span>
