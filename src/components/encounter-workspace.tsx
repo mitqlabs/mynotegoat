@@ -80,6 +80,7 @@ import {
   type EncounterMacroRunRecord,
   type EncounterSection,
 } from "@/lib/encounter-notes";
+import { isNoteSoapHydrated } from "@/lib/encounter-notes";
 import { applyDropBlankFindings, effectiveDropBlank, macroHasDropBlank, rebuildDropBlankInHtml } from "@/lib/macro-drop-blank";
 import { isMacroQuestionVisible, questionsHaveShowIf } from "@/lib/macro-show-if";
 import {
@@ -638,6 +639,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     deleteEncounter,
     syncEncounterTypeForAppointment,
     forceSaveAll,
+    hydratePatientNotes,
   } = useEncounterNotes();
   const { guardCheckout, checkoutNoteDialog } = useCheckoutNoteGuard();
   const { ask: askFillConfirm, confirmDialog: fillConfirmDialog } = useSimpleConfirm();
@@ -722,26 +724,36 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
   // dropdown, the encounter list and next-encounter. Display only: nothing
   // fetched here is written back anywhere; on failure we fall back to the
   // in-memory list exactly as before.
-  const cloudPatientId = selectedPatientIdForList;
+  const selectedEncounterRawPatientId = useMemo(() => {
+    if (!selectedEncounterId) return null;
+    return hookEncountersByNewest.find((e) => e.id === selectedEncounterId)?.patientId ?? null;
+  }, [hookEncountersByNewest, selectedEncounterId]);
+  const cloudPatientId = selectedPatientIdForList ?? selectedEncounterRawPatientId;
   const [cloudPatientNotes, setCloudPatientNotes] = useState<{
     patientId: string;
     notes: typeof hookEncountersByNewest;
   } | null>(null);
+  const [hydratingPatientId, setHydratingPatientId] = useState<string | null>(null);
   useEffect(() => {
     if (!cloudPatientId) return;
     let cancelled = false;
-    void import("@/lib/encounter-notes-cloud")
-      .then(({ fetchEncounterNotesForPatient }) => fetchEncounterNotesForPatient(cloudPatientId))
+    setHydratingPatientId(cloudPatientId);
+    void hydratePatientNotes(cloudPatientId)
       .then((rows) => {
         if (!cancelled && rows) setCloudPatientNotes({ patientId: cloudPatientId, notes: rows });
       })
       .catch(() => {
         // Fall back to the in-memory list.
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setHydratingPatientId((cur) => (cur === cloudPatientId ? null : cur));
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [cloudPatientId]);
+  }, [cloudPatientId, hydratePatientNotes]);
   const encountersByNewest = useMemo(
     () =>
       cloudPatientNotes && cloudPatientNotes.patientId === cloudPatientId && cloudPatientId
@@ -1090,6 +1102,18 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     () => encountersByNewest.find((entry) => entry.id === resolvedEncounterId) ?? null,
     [encountersByNewest, resolvedEncounterId],
   );
+  const isSelectedEncounterSoapLoading = Boolean(
+    selectedEncounter && !isNoteSoapHydrated(selectedEncounter),
+  );
+  useEffect(() => {
+    if (!selectedEncounter || isNoteSoapHydrated(selectedEncounter)) return;
+    if (hydratingPatientId === selectedEncounter.patientId) return;
+    void hydratePatientNotes(selectedEncounter.patientId).then((rows) => {
+      if (rows) {
+        setCloudPatientNotes({ patientId: selectedEncounter.patientId, notes: rows });
+      }
+    });
+  }, [selectedEncounter, hydratingPatientId, hydratePatientNotes]);
 
   const recallLastCase = useMemo(() => {
     const patientId = selectedEncounter?.patientId;
@@ -4411,18 +4435,24 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                           </span>
                           {showRecallFromLastCase && <RecallFromLastCaseButton onClick={() => void openRecallFromLastCase()} />}
                         </div>
-                        <RichTextTemplateEditor
-                          ref={soapEditorRef}
-                          value={selectedEncounter.soap[activeSection]}
-                          readOnly={selectedEncounter.signed}
-                          onChange={(nextValue) =>
-                            setSoapSection(selectedEncounter.id, activeSection, nextValue)
-                          }
-                          minHeightClassName="min-h-48"
-                          placeholder="Type directly here, use macros, or mix both."
-                          onElementClick={handleSoapEditorElementClick}
-                          draftKey={draftKeyFor(selectedEncounter.id, activeSection)}
-                        />
+                        {isSelectedEncounterSoapLoading ? (
+                          <div className="flex min-h-48 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] text-sm text-[var(--text-muted)]">
+                            Loading SOAP note…
+                          </div>
+                        ) : (
+                          <RichTextTemplateEditor
+                            ref={soapEditorRef}
+                            value={selectedEncounter.soap[activeSection]}
+                            readOnly={selectedEncounter.signed}
+                            onChange={(nextValue) =>
+                              setSoapSection(selectedEncounter.id, activeSection, nextValue)
+                            }
+                            minHeightClassName="min-h-48"
+                            placeholder="Type directly here, use macros, or mix both."
+                            onElementClick={handleSoapEditorElementClick}
+                            draftKey={draftKeyFor(selectedEncounter.id, activeSection)}
+                          />
+                        )}
                       </div>
                     }
                   />
@@ -4434,18 +4464,24 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
                       </span>
                       {showRecallFromLastCase && <RecallFromLastCaseButton onClick={() => void openRecallFromLastCase()} />}
                     </div>
-                    <RichTextTemplateEditor
-                      ref={soapEditorRef}
-                      value={selectedEncounter.soap[activeSection]}
-                      readOnly={selectedEncounter.signed}
-                      onChange={(nextValue) =>
-                        setSoapSection(selectedEncounter.id, activeSection, nextValue)
-                      }
-                      minHeightClassName="min-h-64"
-                      placeholder="Type directly here, use macros, or mix both."
-                      onElementClick={handleSoapEditorElementClick}
-                      draftKey={draftKeyFor(selectedEncounter.id, activeSection)}
-                    />
+                    {isSelectedEncounterSoapLoading ? (
+                      <div className="flex min-h-64 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--bg-soft)] text-sm text-[var(--text-muted)]">
+                        Loading SOAP note…
+                      </div>
+                    ) : (
+                      <RichTextTemplateEditor
+                        ref={soapEditorRef}
+                        value={selectedEncounter.soap[activeSection]}
+                        readOnly={selectedEncounter.signed}
+                        onChange={(nextValue) =>
+                          setSoapSection(selectedEncounter.id, activeSection, nextValue)
+                        }
+                        minHeightClassName="min-h-64"
+                        placeholder="Type directly here, use macros, or mix both."
+                        onElementClick={handleSoapEditorElementClick}
+                        draftKey={draftKeyFor(selectedEncounter.id, activeSection)}
+                      />
+                    )}
                   </div>
                 )}
               </section>

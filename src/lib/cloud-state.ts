@@ -863,7 +863,7 @@ async function loadEncounterNotesForBoot(
     const { reused, toFetch } = bp.splitByChunkCache(plan.fetchIds, stamps, cache);
     const total = plan.fetchIds.length;
     bp.emitBootProgress({ phase: "notes", done: reused.length, total });
-    const fresh = await cloud.fetchEncounterNotesByIdsParallel(toFetch, async (rows, done) => {
+    const fresh = await cloud.fetchEncounterNoteSummariesByIdsParallel(toFetch, async (rows, done) => {
       bp.emitBootProgress({ phase: "notes", done: reused.length + done, total });
       if (workspaceId) await bp.writeChunkRows(workspaceId, rows, (id) => stamps.get(id));
     });
@@ -876,7 +876,7 @@ async function loadEncounterNotesForBoot(
       return { records, delta: true, downloaded: fetched.length, total: meta.length, cursor: nextCursor };
     }
   }
-  const all = await cloud.fetchAllEncounterNotesFromTable();
+  const all = await cloud.fetchAllEncounterNoteSummariesFromTable();
   if (all === null) return null;
   return { records: all, delta: false, downloaded: all.length, total: all.length, cursor: meta ? nextCursor : maxIso([]) };
 }
@@ -1524,14 +1524,15 @@ async function bootstrapTableBackedEntities() {
     }
   }
 
-  // ── Phase 3: encounter notes ──
+  // ── Phase 3: encounter notes (lightweight summaries at boot; full SOAP per patient on demand) ──
   if (isCloudEntityEnabled("encounterNotes")) {
     const {
-      fetchAllEncounterNotesFromTable,
+      fetchAllEncounterNoteSummariesFromTable,
       isEncounterNotesTableReady,
       bulkUpsertEncounterNotesToTable,
     } = await import("@/lib/encounter-notes-cloud");
     const {
+      isNoteSoapHydrated,
       loadEncounterNoteRecords,
       replaceEncounterNotesFromCloud,
     } = await import("@/lib/encounter-notes");
@@ -1544,9 +1545,9 @@ async function bootstrapTableBackedEntities() {
         "Run supabase/encounter_notes_table.sql in the SQL editor.",
       );
     } else {
-      const notesRows = bootNotes ? bootNotes.records : await fetchAllEncounterNotesFromTable();
+      const notesRows = bootNotes ? bootNotes.records : await fetchAllEncounterNoteSummariesFromTable();
       if (notesRows !== null) {
-        const localNotes = loadEncounterNoteRecords();
+        const localNotes = loadEncounterNoteRecords().filter(isNoteSoapHydrated);
         if (notesRows.length === 0 && localNotes.length > 0) {
           console.info(
             `[Cloud Sync] Migrating ${localNotes.length} encounter note(s) to table...`,

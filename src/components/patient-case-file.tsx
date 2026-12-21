@@ -934,7 +934,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     () => tasks.filter((task) => task.patientId === patient.id),
     [tasks, patient.id],
   );
-  const { encountersByNewest, updateEncounter, setSoapSection, addMacroRun, addCharge, updateCharge, deleteEncounter, setSignedAndConfirm, putEncounterRecords, syncEncounterTypeForAppointment } = useEncounterNotes();
+  const { encountersByNewest, updateEncounter, setSoapSection, addMacroRun, addCharge, updateCharge, deleteEncounter, setSignedAndConfirm, putEncounterRecords, syncEncounterTypeForAppointment, hydratePatientNotes } = useEncounterNotes();
   const { guardCheckout, checkoutNoteDialog } = useCheckoutNoteGuard();
   const { isFeatureEnabled } = useModuleVisibility();
   // Pulled in so encounter deletes cascade to the linked cash payment
@@ -1789,8 +1789,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     let cancelled = false;
     setCloudPatientNotes([]);
     setPatientNotesReady(false);
-    void import("@/lib/encounter-notes-cloud")
-      .then(({ fetchEncounterNotesForPatient }) => fetchEncounterNotesForPatient(patient.id))
+    void hydratePatientNotes(patient.id)
       .then((rows) => {
         if (!cancelled && rows) setCloudPatientNotes(rows);
       })
@@ -1803,7 +1802,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     return () => {
       cancelled = true;
     };
-  }, [patient.id]);
+  }, [hydratePatientNotes, patient.id]);
 
   const patientEncounterRecords = useMemo(() => {
     // In-memory copies win when newer; notes deleted on this page never

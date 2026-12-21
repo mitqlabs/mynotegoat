@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import type { GoatContext } from "@/lib/goat";
 import { goatContextFromRecords, goatPeople } from "@/lib/goat-context";
 import { buildDischargeIndex } from "@/lib/discharge-date";
@@ -26,7 +26,10 @@ import type { PatientRecord } from "@/lib/mock-data";
  */
 export function useGoatPatientContext(patient: PatientRecord): { context: GoatContext; files: GoatFilesController } {
   const { scheduleAppointments } = useScheduleAppointments();
-  const { encounters: allEncounters } = useEncounterNotes();
+  const { encounters: allEncounters, hydratePatientNotes } = useEncounterNotes();
+  useEffect(() => {
+    void hydratePatientNotes(patient.id);
+  }, [hydratePatientNotes, patient.id]);
   const { getPlansForPatient } = useTreatmentPlans();
   const { getRecord } = usePatientBilling();
   const notes = useCaseNotesText(patient.id, patient.matrix?.notes ?? "");

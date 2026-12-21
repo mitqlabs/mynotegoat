@@ -74,6 +74,113 @@ export interface EncounterNoteRecord {
   signedAt: string;
   createdAt: string;
   updatedAt: string;
+  /**
+   * False when this record came from the lightweight office-wide summary query
+   * (which omits `soap` and `macro_runs` to avoid downloading 3,000+ full SOAP
+   * notes on login/boot). Undefined or true means full SOAP & macroRuns are
+   * loaded and safe to display and write back to Supabase.
+   *
+   * IRONCLAD DATA-LOSS RULE: A record with `soapHydrated === false` must NEVER
+   * be upserted to Supabase or allowed to overwrite a hydrated copy's SOAP.
+   */
+  soapHydrated?: boolean;
+}
+
+/** True when full `soap` and `macroRuns` are loaded on this record. */
+export function isNoteSoapHydrated(
+  note: Pick<EncounterNoteRecord, "soapHydrated"> | null | undefined,
+): boolean {
+  return note != null && note.soapHydrated !== false;
+}
+
+/** Max number of patients whose full SOAP/macroRuns stay hydrated in memory/cache. */
+export const MAX_HYDRATED_PATIENTS = 10;
+
+/**
+ * Strip full `soap` and `macroRuns` from a hydrated note so it becomes a tiny
+ * summary-only record (`soapHydrated: false`). Never mutates the input.
+ */
+export function dehydrateNoteToSummary(note: EncounterNoteRecord): EncounterNoteRecord {
+  if (!isNoteSoapHydrated(note)) return note;
+  return {
+    ...note,
+    soap: { subjective: "", objective: "", assessment: "", plan: "" },
+    macroRuns: [],
+    soapHydrated: false,
+  };
+}
+
+/**
+ * Pure LRU eviction helper: given a list of encounter notes and the ordered
+ * list of recently-hydrated patient IDs (oldest first, most-recent last),
+ * dehydrate notes belonging to the oldest patients beyond `maxPatients`
+ * back to summary-only — SKIPPING any patient that has a note in
+ * `protectedNoteIds` (pending/unsaved cloud writes).
+ *
+ * Returns the updated notes list, the evicted patient IDs, and the trimmed LRU.
+ */
+export function evictHydratedPatientsLru(
+  records: EncounterNoteRecord[],
+  recentPatientIds: readonly string[],
+  maxPatients = MAX_HYDRATED_PATIENTS,
+  protectedNoteIds: ReadonlySet<string> = new Set(),
+): {
+  records: EncounterNoteRecord[];
+  evictedPatientIds: string[];
+  nextRecentPatientIds: string[];
+} {
+  // Deduplicate keeping last occurrence (most recent).
+  const deduped: string[] = [];
+  const seen = new Set<string>();
+  for (let i = recentPatientIds.length - 1; i >= 0; i--) {
+    const pid = recentPatientIds[i];
+    if (!pid || seen.has(pid)) continue;
+    seen.add(pid);
+    deduped.push(pid);
+  }
+  deduped.reverse();
+
+  if (deduped.length <= maxPatients) {
+    return { records, evictedPatientIds: [], nextRecentPatientIds: deduped };
+  }
+
+  // Patients with any pending/unsaved note cannot be evicted.
+  const protectedPatients = new Set<string>();
+  if (protectedNoteIds.size > 0) {
+    for (const r of records) {
+      if (protectedNoteIds.has(r.id)) protectedPatients.add(r.patientId);
+    }
+  }
+
+  const evicted = new Set<string>();
+  const kept: string[] = [];
+  const overage = deduped.length - maxPatients;
+  for (const pid of deduped) {
+    if (evicted.size < overage && !protectedPatients.has(pid)) {
+      evicted.add(pid);
+    } else {
+      kept.push(pid);
+    }
+  }
+
+  if (evicted.size === 0) {
+    return { records, evictedPatientIds: [], nextRecentPatientIds: kept };
+  }
+
+  let changed = false;
+  const nextRecords = records.map((rec) => {
+    if (evicted.has(rec.patientId) && isNoteSoapHydrated(rec)) {
+      changed = true;
+      return dehydrateNoteToSummary(rec);
+    }
+    return rec;
+  });
+
+  return {
+    records: changed ? nextRecords : records,
+    evictedPatientIds: Array.from(evicted),
+    nextRecentPatientIds: kept,
+  };
 }
 
 const STORAGE_KEY = "casemate.encounter-notes.v1";
@@ -300,6 +407,7 @@ function normalizeRecord(value: unknown): EncounterNoteRecord | null {
     signedAt: typeof row.signedAt === "string" ? row.signedAt : "",
     createdAt: typeof row.createdAt === "string" ? row.createdAt : nowIso(),
     updatedAt: typeof row.updatedAt === "string" ? row.updatedAt : nowIso(),
+    ...(row.soapHydrated === false ? { soapHydrated: false } : {}),
   };
 }
 
@@ -544,9 +652,33 @@ export function saveEncounterNoteRecords(records: EncounterNoteRecord[]): boolea
   // never to call saveEncounterNoteRecords with stale React state
   // in the first place. But until the full cloud-first migration
   // is done, this guard prevents the worst-case outcome.
-  const safeRecords = records.filter((rec) => {
+  // First, preserve hydrated SOAP/macroRuns if an incoming summary-only copy
+  // arrives for a note whose hydrated version is already in previousNotesById
+  // at the same or newer timestamp.
+  const preservedRecords = records.map((rec) => {
+    if (isNoteSoapHydrated(rec)) return rec;
     const prior = previousNotesById.get(rec.id);
-    if (!prior) return true; // brand new encounter or no prior — keep
+    if (prior && isNoteSoapHydrated(prior)) {
+      const priorTime = Date.parse(prior.updatedAt) || 0;
+      const recTime = Date.parse(rec.updatedAt) || 0;
+      if (priorTime >= recTime) {
+        return {
+          ...rec,
+          soap: prior.soap,
+          macroRuns: prior.macroRuns,
+          soapHydrated: true,
+        };
+      }
+    }
+    return rec;
+  });
+
+  const safeRecords = preservedRecords.filter((rec) => {
+    // Summary-only notes keep their place in local cache (tiny) and are
+    // NEVER sent to cloud upsert (filtered out before dualWrite below).
+    if (!isNoteSoapHydrated(rec)) return true;
+    const prior = previousNotesById.get(rec.id);
+    if (!prior || !isNoteSoapHydrated(prior)) return true; // brand new encounter or prior was summary-only — keep
     const priorHasContent =
       prior.soap.subjective.trim().length > 0 ||
       prior.soap.objective.trim().length > 0 ||
@@ -594,9 +726,10 @@ export function saveEncounterNoteRecords(records: EncounterNoteRecord[]): boolea
   // that somehow ESCAPED dualWrite's own error reporting (e.g. the
   // dynamic import throwing before dualWrite runs) into the same
   // reportCloudWriteError pipeline so the user sees the red pill.
-  // Pass `safeRecords` (post-guard) so the cloud write also skips
-  // any record we refused to wipe.
-  dualWriteEncounterNotesToCloud(safeRecords).catch((err) => {
+  // Pass ONLY hydrated records to cloud upsert — summary-only records
+  // (`soapHydrated === false`) must NEVER be upserted with empty SOAP.
+  const hydratedSafeRecords = safeRecords.filter(isNoteSoapHydrated);
+  dualWriteEncounterNotesToCloud(hydratedSafeRecords).catch((err) => {
     // Lazy-import to avoid a circular dep between encounter-notes and
     // storage-sync-interceptor. The reportCloudWriteError helper flips
     // the sync-status indicator to "error" and logs the message.
@@ -607,7 +740,7 @@ export function saveEncounterNoteRecords(records: EncounterNoteRecord[]): boolea
   // Update the snapshot baseline from safeRecords — so the next
   // call's "did the prior have content?" check compares against
   // what we actually persisted, not what was rejected.
-  for (const rec of safeRecords) {
+  for (const rec of hydratedSafeRecords) {
     const prior = previousNotesById.get(rec.id);
     // Skip the very first save after load (no baseline yet = everything looks new).
     if (previousNotesById.size > 0 && (!prior || prior.updatedAt !== rec.updatedAt)) watchNoteForCloudConfirm(rec.id);
@@ -642,11 +775,16 @@ export async function forceSaveAllEncountersToCloud(
     if (!isCloudEntityEnabled("encounterNotes")) {
       return { ok: true, count: records.length, error: "Cloud sync is disabled" };
     }
+    // Only force-save hydrated notes — never overwrite cloud SOAP with unhydrated summaries.
+    const hydratedRecords = records.filter(isNoteSoapHydrated);
+    if (hydratedRecords.length === 0) {
+      return { ok: true, count: 0 };
+    }
     reportCloudWriteStart("Save Encounters");
     const { bulkUpsertEncounterNotesToTable } = await import("@/lib/encounter-notes-cloud");
-    const result = await bulkUpsertEncounterNotesToTable(records);
+    const result = await bulkUpsertEncounterNotesToTable(hydratedRecords);
     if (result.ok) {
-      noteCloudQueue.setConfirmed(records);
+      noteCloudQueue.setConfirmed(hydratedRecords);
       reportCloudWriteSuccess("Save Encounters");
     } else {
       reportCloudWriteError("Save Encounters", new Error(result.error ?? "Unknown error"));
@@ -777,19 +915,28 @@ async function cloudNotesEnabled(): Promise<boolean> {
   return isCloudEntityEnabled("encounterNotes");
 }
 
-/** Queue every note that differs from what the cloud is known to hold. */
+/** Queue every hydrated note that differs from what the cloud is known to hold. */
 async function dualWriteEncounterNotesToCloud(nextRecords: EncounterNoteRecord[]): Promise<void> {
   if (!(await cloudNotesEnabled())) return;
-  noteCloudQueue.enqueue(nextRecords);
+  const hydrated = nextRecords.filter(isNoteSoapHydrated);
+  if (hydrated.length === 0) return;
+  noteCloudQueue.enqueue(hydrated);
 }
 
 /**
  * Save one note to the cloud and resolve once THAT version is confirmed.
  * Used by Close + Check Out so the appointment is only checked out after the
  * close has really landed. Resolves true when cloud sync is off (nothing to
- * wait for).
+ * wait for). Refuses to write summary-only (unhydrated) notes so cloud SOAP
+ * can never be overwritten with empty text.
  */
 export async function saveEncounterNoteToCloudNow(note: EncounterNoteRecord): Promise<boolean> {
+  if (!isNoteSoapHydrated(note)) {
+    console.error(
+      `[encounter-notes] BLOCKED saveEncounterNoteToCloudNow for unhydrated summary note (${note.id}).`,
+    );
+    return false;
+  }
   if (!(await cloudNotesEnabled())) return true;
   return noteCloudQueue.saveNow(note);
 }
@@ -883,17 +1030,55 @@ export function replaceEncounterNotesFromCloud(cloudRecords: EncounterNoteRecord
     mergedById.set(note.id, note);
   }
 
+  // Track hydrated notes that matched a summary-only cloud row at the exact
+  // same updatedAt so they are confirmed in noteCloudQueue (not re-uploaded).
+  const preservedHydratedAtSameStamp: EncounterNoteRecord[] = [];
+
   // Merge local records — keep local if newer or missing from cloud
   for (const local of localRecords) {
     const cloud = cloudById.get(local.id);
     if (!cloud) {
       // Only exists locally (cloud write may still be in flight) — keep it
       mergedById.set(local.id, local);
+    } else if (!isNoteSoapHydrated(cloud)) {
+      // Incoming cloud record is a lightweight summary (soap/macro_runs omitted
+      // by design). Compare timestamps directly:
+      //  - server newer -> keep cloud summary (invalidates stale local SOAP so
+      //    opening the patient re-fetches fresh SOAP from Supabase)
+      //  - equal stamp & local hydrated -> preserve local's full SOAP/macroRuns
+      //    without treating it as an unsynced local edit
+      //  - local newer & local hydrated -> keep local and re-upload to cloud
+      const localTime = Date.parse(local.updatedAt) || 0;
+      const cloudTime = Date.parse(cloud.updatedAt) || 0;
+      if (isNoteSoapHydrated(local)) {
+        if (localTime > cloudTime) {
+          mergedById.set(local.id, local);
+        } else if (localTime === cloudTime) {
+          const mergedHydrated: EncounterNoteRecord = {
+            ...cloud,
+            soap: local.soap,
+            macroRuns: local.macroRuns,
+            soapHydrated: true,
+          };
+          mergedById.set(local.id, mergedHydrated);
+          preservedHydratedAtSameStamp.push(mergedHydrated);
+        }
+        // else cloudTime > localTime: keep cloud summary (soapHydrated: false)
+      } else if (localTime > cloudTime) {
+        mergedById.set(local.id, local);
+      }
+    } else if (!isNoteSoapHydrated(local)) {
+      // Cloud is hydrated and local is summary-only: cloud wins unless local is strictly newer.
+      const localTime = Date.parse(local.updatedAt) || 0;
+      const cloudTime = Date.parse(cloud.updatedAt) || 0;
+      if (localTime > cloudTime) {
+        mergedById.set(local.id, local);
+      }
     } else {
-      // Both exist — normally keep whichever is newer, BUT never let a BLANK
-      // copy win over one that has content, regardless of timestamp. A
-      // clobbered-empty cloud row (from the write race) is often newer than
-      // the real local note; without this guard it would wipe the note on load.
+      // Both exist and both are hydrated — normally keep whichever is newer,
+      // BUT never let a BLANK copy win over one that has content, regardless of
+      // timestamp. A clobbered-empty cloud row (from the write race) is often
+      // newer than the real local note; without this guard it would wipe the note on load.
       const localScore = encounterContentScore(local);
       const cloudScore = encounterContentScore(cloud);
       if (localScore > 0 && cloudScore === 0) {
@@ -932,13 +1117,18 @@ export function replaceEncounterNotesFromCloud(cloudRecords: EncounterNoteRecord
   // Close whose write never landed) is re-sent so the cloud catches up.
   // Local-only notes are NOT re-sent here: they may have been deleted on
   // another device, and pushing them would bring them back.
-  noteCloudQueue.setConfirmed(cloudRecords);
+  const preservedIds = new Set(preservedHydratedAtSameStamp.map((n) => n.id));
+  noteCloudQueue.setConfirmed([
+    ...cloudRecords.filter(isNoteSoapHydrated),
+    ...preservedHydratedAtSameStamp,
+  ]);
   const localWinners = deduped.filter((n) => {
+    if (!isNoteSoapHydrated(n) || preservedIds.has(n.id)) return false;
     const cloud = cloudById.get(n.id);
     return cloud !== undefined && cloud !== n;
   });
   for (const n of deduped) {
-    if (!cloudById.has(n.id)) noteCloudQueue.setConfirmed([n]);
+    if (!cloudById.has(n.id) && isNoteSoapHydrated(n)) noteCloudQueue.setConfirmed([n]);
   }
   if (localWinners.length > 0) {
     void cloudNotesEnabled().then((enabled) => {
@@ -962,25 +1152,158 @@ export function replaceEncounterNotesFromCloud(cloudRecords: EncounterNoteRecord
  * Only affects "is this unchanged?" checks; never sends or drops a write.
  */
 export function markNotesConfirmedFromCloud(rows: EncounterNoteRecord[]): void {
-  noteCloudQueue.setConfirmed(rows);
+  const hydrated = rows.filter(isNoteSoapHydrated);
+  if (hydrated.length > 0) noteCloudQueue.setConfirmed(hydrated);
 }
 
+// ── Per-patient hydrated SOAP LRU & in-memory cache management ──
+let hydratedPatientLru: string[] = [];
+let summaryFetchInFlight: Promise<EncounterNoteRecord[] | null> | null = null;
+let summaryLastResult: { at: number; rows: EncounterNoteRecord[] } | null = null;
+const SUMMARY_COOLDOWN_MS = 15_000;
+
+/** Snapshot of currently tracked hydrated patient IDs (oldest first). */
+export function getHydratedPatientLruIds(): string[] {
+  return hydratedPatientLru.slice();
+}
+
+/**
+ * Wipe all in-memory encounter-note caches (LRU, summary cooldown, snapshot
+ * baseline, pending local cache write, and unconfirmed watch set).
+ * Called automatically on `clearAllWorkspaceCaches()` / sign-out so zero SOAP
+ * notes remain in memory after logout.
+ */
+export function clearEncounterNotesMemoryCaches(): void {
+  hydratedPatientLru = [];
+  summaryFetchInFlight = null;
+  summaryLastResult = null;
+  previousNotesById.clear();
+  parsedMemo = { raw: null, records: [] };
+  pendingLocal = null;
+  pendingChanged.clear();
+  pendingSince = 0;
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+  watched.clear();
+  watchLoaded = false;
+  if (confirmTimer) {
+    clearTimeout(confirmTimer);
+    confirmTimer = null;
+  }
+}
+
+/**
+ * Merge on-demand hydrated full notes (e.g. from fetchEncounterNotesForPatient)
+ * into previousNotesById, noteCloudQueue's confirmed baseline, and the local
+ * cache WITHOUT triggering any cloud write. Also enforces the bounded LRU cap
+ * (`MAX_HYDRATED_PATIENTS = 10`), dehydrating the oldest non-dirty patient(s)
+ * back to summary-only (`soapHydrated: false`) and returning any evicted
+ * patient IDs so mounted hooks can dehydrate them in React state too.
+ */
+export function mergeHydratedEncounterNotesIntoCache(
+  hydratedRows: EncounterNoteRecord[],
+  patientId?: string,
+  maxPatients = MAX_HYDRATED_PATIENTS,
+): { evictedPatientIds: string[] } {
+  const hydrated = hydratedRows.filter(isNoteSoapHydrated);
+  const touchedPatientId = patientId || hydrated[0]?.patientId || "";
+  if (touchedPatientId) {
+    hydratedPatientLru = [
+      ...hydratedPatientLru.filter((id) => id !== touchedPatientId),
+      touchedPatientId,
+    ];
+  }
+
+  const toConfirm: EncounterNoteRecord[] = [];
+  for (const row of hydrated) {
+    const prior = previousNotesById.get(row.id);
+    const rowTime = Date.parse(row.updatedAt) || 0;
+    const priorTime = prior ? Date.parse(prior.updatedAt) || 0 : -1;
+    if (!prior || !isNoteSoapHydrated(prior) || rowTime >= priorTime) {
+      previousNotesById.set(row.id, row);
+      toConfirm.push(row);
+    }
+  }
+  if (toConfirm.length > 0) {
+    noteCloudQueue.setConfirmed(toConfirm);
+  }
+
+  // Enforce bounded LRU eviction over previousNotesById + local cache.
+  loadWatch();
+  const protectedIds = new Set<string>(watched.keys());
+  const prevList = Array.from(previousNotesById.values());
+  const lruResult = evictHydratedPatientsLru(prevList, hydratedPatientLru, maxPatients, protectedIds);
+  hydratedPatientLru = lruResult.nextRecentPatientIds;
+  if (lruResult.evictedPatientIds.length > 0) {
+    const evictedSet = new Set(lruResult.evictedPatientIds);
+    for (const [id, rec] of previousNotesById.entries()) {
+      if (evictedSet.has(rec.patientId) && isNoteSoapHydrated(rec)) {
+        previousNotesById.set(id, dehydrateNoteToSummary(rec));
+      }
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    const local = loadEncounterNoteRecords();
+    const byId = new Map(local.map((n) => [n.id, n]));
+    let changed = false;
+    for (const row of toConfirm) {
+      const cur = byId.get(row.id);
+      if (!cur || !isNoteSoapHydrated(cur) || (Date.parse(row.updatedAt) || 0) >= (Date.parse(cur.updatedAt) || 0)) {
+        byId.set(row.id, row);
+        changed = true;
+      }
+    }
+    if (lruResult.evictedPatientIds.length > 0) {
+      const evictedSet = new Set(lruResult.evictedPatientIds);
+      for (const [id, cur] of byId.entries()) {
+        if (evictedSet.has(cur.patientId) && isNoteSoapHydrated(cur) && !protectedIds.has(id)) {
+          byId.set(id, dehydrateNoteToSummary(cur));
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      const merged = Array.from(byId.values());
+      if (bigCacheUsesIdb()) {
+        scheduleLocalWrite(merged, toConfirm.map((r) => r.id));
+      } else {
+        writeLocalCache(merged, new Set(toConfirm.map((r) => r.id)));
+      }
+    }
+  }
+
+  return { evictedPatientIds: lruResult.evictedPatientIds };
+}
+
+/**
+ * Fetch lightweight, text-free office-wide encounter note summaries from the
+ * cloud table (explicitly excluding `soap` and `macro_runs`). Full SOAP bodies
+ * are loaded on demand per patient via `fetchEncounterNotesForPatient`.
+ */
 export async function loadEncounterNotesFromCloud(): Promise<EncounterNoteRecord[] | null> {
   try {
     const { isCloudEntityEnabled } = await import("@/lib/feature-flags");
     if (!isCloudEntityEnabled("encounterNotes")) return null;
-    const { fetchAllEncounterNotesFromTable } = await import("@/lib/encounter-notes-cloud");
-    const rows = await fetchAllEncounterNotesFromTable();
-    // These rows ARE what the cloud holds, so they become the write queue's
-    // baseline. Without this, older notes merged in by useEncounterNotes
-    // (pruned from the local cache) looked "never confirmed", and the next
-    // save re-uploaded every one of them unchanged (~3,000 identical writes,
-    // each bumping updated_at, which then forced every boot to download every
-    // note). A note edited locally still has a different fingerprint and uploads.
-    if (rows) markNotesConfirmedFromCloud(rows);
-    return rows;
+    if (summaryLastResult && Date.now() - summaryLastResult.at < SUMMARY_COOLDOWN_MS) {
+      return summaryLastResult.rows;
+    }
+    if (summaryFetchInFlight) return summaryFetchInFlight;
+    summaryFetchInFlight = (async () => {
+      const { fetchAllEncounterNoteSummariesFromTable } = await import("@/lib/encounter-notes-cloud");
+      const rows = await fetchAllEncounterNoteSummariesFromTable();
+      if (rows) {
+        summaryLastResult = { at: Date.now(), rows };
+      }
+      return rows;
+    })().finally(() => {
+      summaryFetchInFlight = null;
+    });
+    return await summaryFetchInFlight;
   } catch (err) {
-    console.warn("[encounter-notes] cloud fallback failed:", err);
+    console.warn("[encounter-notes] cloud summary fallback failed:", err);
     return null;
   }
 }

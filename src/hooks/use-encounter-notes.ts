@@ -18,12 +18,15 @@ import {
   createEncounterDiagnosisId,
   createEncounterId,
   createEncounterMacroRunId,
+  dehydrateNoteToSummary,
   forceSaveAllEncountersToCloud,
   encounterHasContent,
   encounterSections,
   getNowUsDate,
+  isNoteSoapHydrated,
   loadEncounterNoteRecords,
   loadEncounterNotesFromCloud,
+  mergeHydratedEncounterNotesIntoCache,
   saveEncounterNoteRecords,
   saveEncounterNoteToCloudNow,
   findNotesWithUnsavedSignedState,
@@ -34,6 +37,7 @@ import {
   type EncounterNoteRecord,
   type EncounterSection,
 } from "@/lib/encounter-notes";
+import { registerWorkspaceCacheClearListener } from "@/lib/workspace-storage";
 import {
   formatMacroAnswerValue,
   renderMacroPromptSpan,
@@ -50,12 +54,20 @@ import { applyCheckInIfCheckedOut, loadScheduleAppointments } from "@/lib/schedu
 import {
   isEncounterDeleted,
   markEncounterDeleted,
+  mergeIncomingNote,
   mergeNewerById,
+  mergePatientCloudNotes,
   unmarkEncounterDeleted,
 } from "@/lib/encounter-merge";
 import { logActivity } from "@/lib/activity-log";
 
 const SYNC_KEY = "casemate.encounter-notes.v1";
+
+// Coalesce concurrent on-demand per-patient hydration requests across hook instances.
+const patientHydrationInFlight = new Map<string, Promise<EncounterNoteRecord[] | null>>();
+registerWorkspaceCacheClearListener(() => {
+  patientHydrationInFlight.clear();
+});
 
 /** Set a linked Checked Out appointment back to Check In via the normal
  *  schedule save (localStorage + Supabase). Used when a note is deleted,
@@ -200,43 +212,13 @@ export function useEncounterNotes() {
   const encountersForLogRef = useRef(encounters);
   encountersForLogRef.current = encounters;
 
-  // Merge cloud encounters into state.  localStorage only caches the
-  // last 90 days, so we always pull from the cloud to ensure older
-  // encounters (needed for billing, reports, etc.) are available.
+  // Merge lightweight cloud encounter summaries into state (omits soap &
+  // macro_runs). Preserves any already-hydrated local SOAP when updatedAt
+  // matches, and invalidates stale hydrated SOAP when the cloud copy is newer.
   useEffect(() => {
     void loadEncounterNotesFromCloud().then((cloud) => {
       if (!cloud || cloud.length === 0) return;
-      setEncounters((local) => {
-        // Merge: for each record keep the newer copy by updatedAt;
-        // include cloud-only records that were pruned from localStorage.
-        const byId = new Map(local.map((n) => [n.id, n]));
-        let changed = false;
-        for (const c of cloud) {
-          // Deleted on this page while the download was in flight: don't bring it back.
-          if (isEncounterDeleted(c.id)) continue;
-          const existing = byId.get(c.id);
-          if (!existing) {
-            byId.set(c.id, c);
-            changed = true;
-          } else {
-            // Never let a BLANK cloud copy replace a local one that has
-            // content, even if the cloud copy is newer (clobber guard).
-            const existingHas = encounterHasContent(existing);
-            const cloudHas = encounterHasContent(c);
-            if (existingHas && !cloudHas) {
-              // keep existing (local content) — skip the blank cloud copy
-            } else {
-              const localTime = Date.parse(existing.updatedAt) || 0;
-              const cloudTime = Date.parse(c.updatedAt) || 0;
-              if (cloudTime > localTime) {
-                byId.set(c.id, c);
-                changed = true;
-              }
-            }
-          }
-        }
-        return changed ? Array.from(byId.values()) : local;
-      });
+      setEncounters((local) => mergeNewerById(local, cloud));
     });
   }, []);
 
@@ -331,18 +313,23 @@ export function useEncounterNotes() {
                     // Net-new encounter (created on another device).
                     return [...local, incoming];
                   }
-                  // Never let a BLANK incoming row replace a local copy that
-                  // has content, even if it's newer (clobber guard).
-                  if (encounterHasContent(local[idx]) && !encounterHasContent(incoming)) {
+                  // Never let a BLANK hydrated incoming row replace a hydrated
+                  // local copy that has content (clobber guard).
+                  if (
+                    isNoteSoapHydrated(local[idx]) &&
+                    isNoteSoapHydrated(incoming) &&
+                    encounterHasContent(local[idx]) &&
+                    !encounterHasContent(incoming)
+                  ) {
                     return local;
                   }
-                  // Merge by newer updatedAt — if our local copy is
-                  // newer (mid-edit), keep local. Otherwise apply.
-                  const localTime = Date.parse(local[idx].updatedAt) || 0;
-                  const incomingTime = Date.parse(incoming.updatedAt) || 0;
-                  if (incomingTime <= localTime) return local;
+                  // Merge respecting hydration: a full realtime payload upgrades
+                  // a summary-only row even at the same updatedAt, while a newer
+                  // local mid-edit copy is preserved.
+                  const winner = mergeIncomingNote(local[idx], incoming);
+                  if (winner === local[idx]) return local;
                   const next = [...local];
-                  next[idx] = incoming;
+                  next[idx] = winner;
                   return next;
                 });
               },
@@ -438,11 +425,61 @@ export function useEncounterNotes() {
     });
   }, [flushPendingNow]);
 
+  /**
+   * On-demand per-patient hydration: fetch full `soap` + `macro_runs` for ONE
+   * patient from Supabase, merge into React state + cache, and enforce the
+   * 10-patient LRU cap (dehydrating the oldest non-dirty patient back to
+   * summary-only). Coalesces concurrent calls for the same patientId.
+   */
+  const hydratePatientNotes = useCallback(
+    async (patientId: string): Promise<EncounterNoteRecord[] | null> => {
+      const pid = patientId.trim();
+      if (!pid) return [];
+      let req = patientHydrationInFlight.get(pid);
+      if (!req) {
+        req = (async () => {
+          const { fetchEncounterNotesForPatient } = await import("@/lib/encounter-notes-cloud");
+          return fetchEncounterNotesForPatient(pid);
+        })().finally(() => {
+          patientHydrationInFlight.delete(pid);
+        });
+        patientHydrationInFlight.set(pid, req);
+      }
+      const rows = await req;
+      if (!rows) return null;
+      const { evictedPatientIds } = mergeHydratedEncounterNotesIntoCache(rows, pid);
+      const evictedSet = evictedPatientIds.length > 0 ? new Set(evictedPatientIds) : null;
+      setEncounters((local) => {
+        let next = mergePatientCloudNotes(local, rows, pid);
+        if (evictedSet) {
+          let dehydratedAny = false;
+          const mapped = next.map((rec) => {
+            if (evictedSet.has(rec.patientId) && isNoteSoapHydrated(rec)) {
+              dehydratedAny = true;
+              return dehydrateNoteToSummary(rec);
+            }
+            return rec;
+          });
+          if (dehydratedAny) next = mapped;
+        }
+        return next;
+      });
+      return rows;
+    },
+    [],
+  );
+
   const upsertEncounter = useCallback(
     (encounterId: string, updater: (current: EncounterNoteRecord) => EncounterNoteRecord) => {
       updateRecords((current) =>
         current.map((entry) => {
           if (entry.id !== encounterId) {
+            return entry;
+          }
+          if (!isNoteSoapHydrated(entry)) {
+            console.warn(
+              `[use-encounter-notes] BLOCKED edit on unhydrated summary note (${encounterId}). Wait for patient notes to load.`,
+            );
             return entry;
           }
           const next = updater(entry);
@@ -575,12 +612,38 @@ export function useEncounterNotes() {
 
   const updateEncounter = useCallback(
     (encounterId: string, patch: UpdateEncounterPatch) => {
+      const existing = encountersForLogRef.current.find((e) => e.id === encounterId);
+      if (existing && !isNoteSoapHydrated(existing)) {
+        const stamp = nowIso();
+        updateRecords((current) =>
+          current.map((entry) =>
+            entry.id === encounterId ? { ...entry, ...patch, updatedAt: stamp } : entry,
+          ),
+        );
+        const colPatch: {
+          provider?: string;
+          appointment_type?: string;
+          encounter_date?: string;
+          patient_name?: string;
+          updated_at_record: string;
+        } = { updated_at_record: stamp };
+        if (patch.provider !== undefined) colPatch.provider = patch.provider;
+        if (patch.appointmentType !== undefined) colPatch.appointment_type = patch.appointmentType;
+        if (patch.encounterDate !== undefined) colPatch.encounter_date = patch.encounterDate;
+        if (patch.patientName !== undefined) colPatch.patient_name = patch.patientName;
+        void import("@/lib/encounter-notes-cloud").then(({ updateEncounterMetadataInTable }) =>
+          updateEncounterMetadataInTable(encounterId, colPatch).catch((err) => {
+            console.error(`[use-encounter-notes] cloud metadata update(${encounterId}) failed:`, err);
+          }),
+        );
+        return;
+      }
       upsertEncounter(encounterId, (current) => ({
         ...current,
         ...patch,
       }));
     },
-    [upsertEncounter],
+    [updateRecords, upsertEncounter],
   );
 
   /**
@@ -605,6 +668,24 @@ export function useEncounterNotes() {
         beforeType,
       );
       if (inMemory) {
+        if (!isNoteSoapHydrated(inMemory)) {
+          const stamp = nowIso();
+          updateRecords((current) =>
+            current.map((e) =>
+              e.id === inMemory.id ? { ...e, appointmentType: nextType, updatedAt: stamp } : e,
+            ),
+          );
+          try {
+            const { updateEncounterMetadataInTable } = await import("@/lib/encounter-notes-cloud");
+            await updateEncounterMetadataInTable(inMemory.id, {
+              appointment_type: nextType,
+              updated_at_record: stamp,
+            });
+          } catch {
+            // Best-effort; local state updated.
+          }
+          return true;
+        }
         upsertEncounter(inMemory.id, (current) => ({ ...current, appointmentType: nextType }));
         return true;
       }
@@ -1344,11 +1425,26 @@ export function useEncounterNotes() {
           details: { encounterId },
         });
       }
-      upsertEncounter(encounterId, (current) => ({
-        ...current,
-        signed,
-        signedAt: signed ? nowIso() : "",
-      }));
+      if (note && !isNoteSoapHydrated(note)) {
+        const stamp = nowIso();
+        const signedAt = signed ? stamp : "";
+        updateRecords((current) =>
+          current.map((entry) =>
+            entry.id === encounterId ? { ...entry, signed, signedAt, updatedAt: stamp } : entry,
+          ),
+        );
+        void import("@/lib/encounter-notes-cloud").then(({ updateEncounterSignedInTable }) =>
+          updateEncounterSignedInTable(encounterId, signed, signedAt, stamp).catch((err) => {
+            console.error(`[use-encounter-notes] cloud signed update(${encounterId}) failed:`, err);
+          }),
+        );
+      } else {
+        upsertEncounter(encounterId, (current) => ({
+          ...current,
+          signed,
+          signedAt: signed ? nowIso() : "",
+        }));
+      }
       if (!signed) {
         const latest = encountersForLogRef.current.find((entry) => entry.id === encounterId) ?? note;
         if (latest) checkInLinkedAppointment(latest);
@@ -1412,12 +1508,30 @@ export function useEncounterNotes() {
           ),
         );
       };
+      // If the note is summary-only (e.g. closing from Appointments page without
+      // opening the chart), use a targeted column-only SQL update so we NEVER
+      // touch `soap` or `macro_runs` in Postgres.
+      const pushSigned = async (target: EncounterNoteRecord): Promise<boolean> => {
+        if (isNoteSoapHydrated(target)) {
+          return saveEncounterNoteToCloudNow(target);
+        }
+        try {
+          const { isCloudEntityEnabled } = await import("@/lib/feature-flags");
+          if (!isCloudEntityEnabled("encounterNotes")) return true;
+          const { updateEncounterSignedInTable } = await import("@/lib/encounter-notes-cloud");
+          await updateEncounterSignedInTable(target.id, target.signed, target.signedAt, target.updatedAt);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
       // A transient failure (network blip, auth lock) gets two quick retries
       // before we give up; the queue also keeps retrying in the background.
       let saved = false;
       for (let attempt = 0; attempt < 3 && !saved; attempt++) {
         if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 1500));
-        saved = await withTimeout(saveEncounterNoteToCloudNow(next));
+        saved = await withTimeout(pushSigned(next));
       }
       if (!saved) {
         revert();
@@ -1431,7 +1545,7 @@ export function useEncounterNotes() {
         forgetCloudCopy(encounterId);
         const latest = encountersForLogRef.current.find((entry) => entry.id === encounterId);
         const resend: EncounterNoteRecord = { ...(latest ?? next), signed, signedAt, updatedAt: nowIso() };
-        const resent = await withTimeout(saveEncounterNoteToCloudNow(resend));
+        const resent = await withTimeout(pushSigned(resend));
         const again = resent ? await findNotesWithUnsavedSignedState([{ id: encounterId, signed }]) : null;
         if (!resent || (again && again.length > 0)) {
           revert();
@@ -1563,5 +1677,6 @@ export function useEncounterNotes() {
     putEncounterRecords,
     syncEncounterTypeForAppointment,
     forceSaveAll,
+    hydratePatientNotes,
   };
 }

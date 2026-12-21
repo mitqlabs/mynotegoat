@@ -104,6 +104,13 @@ function reassignEncounters(loserId: string, winnerId: string): number {
     return { ...note, patientId: winnerId };
   });
   if (touched > 0) saveEncounterNoteRecords(next);
+  // Also reassign directly in Postgres (column-only update) so summary-only
+  // notes and older notes not in local cache move cleanly without touching SOAP.
+  void import("@/lib/encounter-notes-cloud").then(({ reassignEncounterPatientIdInTable }) =>
+    reassignEncounterPatientIdInTable(loserId, winnerId).catch((err) => {
+      console.error("[patient-merge] cloud encounter reassign failed:", err);
+    }),
+  );
   return touched;
 }
 

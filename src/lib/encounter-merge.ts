@@ -32,9 +32,45 @@ export function __resetDeletedEncounterIdsForTest(): void {
 }
 
 const ts = (iso: string) => Date.parse(iso) || 0;
+const isHydrated = (n: EncounterNoteRecord) => n.soapHydrated !== false;
 
-/** Keep, per id, whichever copy has the newer updatedAt. Records only in
- *  `incoming` are added. Records only in `local` are KEPT — the local cache
+/**
+ * Merge an incoming copy of a note onto an existing in-memory copy while
+ * respecting summary-only (`soapHydrated === false`) vs hydrated copies:
+ *  - Summary over hydrated at the SAME `updatedAt` -> keep hydrated SOAP/macroRuns!
+ *  - Summary over hydrated when summary is STRICTLY NEWER -> take summary
+ *    (`soapHydrated: false`) to invalidate stale local SOAP so next open re-fetches!
+ *  - Hydrated over summary when hydrated is AT LEAST AS NEW -> upgrade to hydrated!
+ *  - Same hydration kind -> take incoming only when strictly newer.
+ */
+export function mergeIncomingNote(
+  existing: EncounterNoteRecord,
+  incoming: EncounterNoteRecord,
+): EncounterNoteRecord {
+  const curHydrated = isHydrated(existing);
+  const incHydrated = isHydrated(incoming);
+  const curTime = ts(existing.updatedAt);
+  const incTime = ts(incoming.updatedAt);
+
+  if (curHydrated && !incHydrated) {
+    // Incoming summary is strictly newer -> invalidate stale local SOAP.
+    if (incTime > curTime) return incoming;
+    // Equal or older summary -> preserve existing hydrated SOAP & macroRuns.
+    return existing;
+  }
+
+  if (!curHydrated && incHydrated) {
+    // Incoming hydrated copy upgrades a summary at the same or newer timestamp.
+    if (incTime >= curTime) return incoming;
+    return existing;
+  }
+
+  // Both hydrated or both summary-only: strictly newer wins.
+  return incTime > curTime ? incoming : existing;
+}
+
+/** Keep, per id, whichever copy wins under `mergeIncomingNote`. Records only
+ *  in `incoming` are added. Records only in `local` are KEPT — the local cache
  *  is a pruned subset, so absence from it does not mean deleted — except
  *  ids explicitly deleted on this page (`isDeleted`), which are removed. */
 export function mergeNewerById(
@@ -48,13 +84,12 @@ export function mergeNewerById(
   for (const inc of incoming) if (!incomingById.has(inc.id)) incomingById.set(inc.id, inc);
   const emitted = new Set<string>();
   const out: EncounterNoteRecord[] = [];
-  // Local first (keeps order, so "nothing changed" returns the same array),
-  // taking the incoming copy only when it is strictly newer.
+  // Local first (keeps order, so "nothing changed" returns the same array).
   for (const cur of local) {
     if (emitted.has(cur.id) || isDeleted(cur.id)) continue;
     emitted.add(cur.id);
     const inc = incomingById.get(cur.id);
-    out.push(inc && ts(inc.updatedAt) > ts(cur.updatedAt) ? inc : cur);
+    out.push(inc ? mergeIncomingNote(cur, inc) : cur);
   }
   for (const inc of incomingById.values()) {
     if (emitted.has(inc.id) || isDeleted(inc.id)) continue;
@@ -65,8 +100,9 @@ export function mergeNewerById(
   return out;
 }
 
-/** Combine a patient's notes fetched straight from the cloud with the
- *  in-memory list, for DISPLAY. In-memory copies win when at least as new.
+/** Combine a patient's hydrated notes fetched straight from the cloud with the
+ *  in-memory list. Upgrades summary-only (`soapHydrated === false`) rows at
+ *  the same or newer timestamp, while keeping strictly newer in-memory edits.
  *  Notes deleted on this page never come back from a stale cloud snapshot.
  *  Returns `inMemory` itself (same reference) when the cloud adds nothing. */
 export function mergePatientCloudNotes(
@@ -82,8 +118,12 @@ export function mergePatientCloudNotes(
   for (const c of cloudForPatient) {
     if (c.patientId !== patientId || isDeleted(c.id)) continue;
     const mem = memById.get(c.id);
-    if (!mem) added.set(c.id, c);
-    else if (ts(c.updatedAt) > ts(mem.updatedAt)) replace.set(c.id, c);
+    if (!mem) {
+      added.set(c.id, c);
+    } else {
+      const winner = mergeIncomingNote(mem, c);
+      if (winner !== mem) replace.set(c.id, winner);
+    }
   }
   if (replace.size === 0 && added.size === 0) return inMemory;
   const merged = inMemory.map((n) => replace.get(n.id) ?? n);
