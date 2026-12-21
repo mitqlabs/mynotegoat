@@ -33,7 +33,7 @@ export const autoNoteEvents = [
   { id: "xraySent", label: "X-Ray Sent", field: "xrayReferrals[].sentDate", text: "X-Ray sent to {{DETAILS}} on {{EVENT_DATE}}." },
   { id: "xrayReceived", label: "X-Ray Received", field: "xrayReferrals[].reportReceivedDate", text: "X-Ray report received on {{EVENT_DATE}}." },
   { id: "xrayReviewed", label: "X-Ray Reviewed", field: "xrayReferrals[].reportReviewedDate", text: "X-Ray report reviewed on {{EVENT_DATE}}." },
-  { id: "mriSent", label: "MRI Sent", field: "mriReferrals[].sentDate", text: "MRI sent to {{DETAILS}} on {{EVENT_DATE}}." },
+  { id: "mriSent", label: "MRI Sent", field: "mriReferrals[].sentDate", text: "MRI referral sent to {{DETAILS}} on {{EVENT_DATE}}." },
   { id: "mriReceived", label: "MRI Received", field: "mriReferrals[].reportReceivedDate", text: "MRI report received on {{EVENT_DATE}}." },
   { id: "mriReviewed", label: "MRI Reviewed", field: "mriReferrals[].reportReviewedDate", text: "MRI report reviewed on {{EVENT_DATE}}." },
   { id: "pmSent", label: "PM Sent", field: "specialistReferrals[].sentDate", text: "PM referral sent to {{DETAILS}} on {{EVENT_DATE}}." },
@@ -87,6 +87,9 @@ export function getDefaultAutoNoteSettings(): AutoNoteSettings {
 /** The starting text before the "RedReq Sent" rename. */
 const LEGACY_REDREQ_SIGNED_TEXT = "RedReq signed on {{EVENT_DATE}}.";
 
+/** The MRI Sent default before it became "MRI referral sent ...". */
+const LEGACY_MRI_SENT_TEXT = "MRI sent to {{DETAILS}} on {{EVENT_DATE}}.";
+
 export function normalizeAutoNoteSettings(value: unknown): AutoNoteSettings {
   const out = getDefaultAutoNoteSettings();
   const raw = value && typeof value === "object" ? (value as { events?: unknown }).events : null;
@@ -99,6 +102,10 @@ export function normalizeAutoNoteSettings(value: unknown): AutoNoteSettings {
     // Renamed "RedReq Signed" -> "RedReq Sent": a saved copy of the old
     // starting text follows the new wording; custom text is left as saved.
     if (e.id === "redReqSigned" && text === LEGACY_REDREQ_SIGNED_TEXT) text = e.text;
+
+    // Saved settings that still hold the old MRI Sent default get the new wording.
+    // Any text the office edited itself is left exactly as saved.
+    if (e.id === "mriSent" && text === LEGACY_MRI_SENT_TEXT) text = e.text;
     out.events[e.id] = { on: r.on === true, text };
   }
   return out;
