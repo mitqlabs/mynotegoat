@@ -10,6 +10,12 @@ import { markSignInPending } from "@/lib/activity-log";
 import { DemoPasscodeDialog } from "@/components/demo-passcode-box";
 import { AuthPageButton } from "@/components/auth/auth-page-button";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import {
+  clearLocalSupabaseAuthTokens,
+  friendlySignInError,
+  shouldSkipLoginRestore,
+  signInWithPasswordRetry,
+} from "@/lib/auth-session-recovery";
 
 type LoginClientProps = {
   verifyNotice: boolean;
@@ -45,6 +51,10 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
   const nextRef = useRef(next);
   const checkingSessionRef = useRef(false);
   const redirectingRef = useRef(false);
+  // Saved Supabase sign-in as it was when this Sign In page opened, so a
+  // leftover stale session after auto sign-out is told apart from another
+  // window signing in afterwards.
+  const authTokenAtMountRef = useRef<string | null>(null);
 
   useEffect(() => {
     showDemoPasscodeRef.current = showDemoPasscode;
@@ -61,6 +71,7 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
     if (!supabase) return;
 
     let alive = true;
+    authTokenAtMountRef.current = readStoredAuthToken();
     const restoreIfSignedIn = async () => {
       if (
         !alive ||
@@ -69,7 +80,13 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
         redirectingRef.current ||
         checkingSessionRef.current ||
         submittingRef.current ||
-        showDemoPasscodeRef.current
+        showDemoPasscodeRef.current ||
+        shouldSkipLoginRestore({
+          submitting: submittingRef.current,
+          idleSignedOut: readIdleSignedOut(),
+          authTokenAtMount: authTokenAtMountRef.current,
+          authTokenNow: readStoredAuthToken(),
+        })
       ) {
         return;
       }
@@ -141,6 +158,7 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submittingRef.current) return;
     setError("");
     setMessage("");
 
@@ -152,59 +170,83 @@ export default function LoginClient({ verifyNotice, disabledNotice, next }: Logi
 
     submittingRef.current = true;
     setLoading(true);
+    // Keep the button disabled while we navigate away after a successful sign-in.
+    let leaving = false;
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
+    try {
+      // Right after an inactivity auto sign-out, drop any stale saved sign-in
+      // first, so no background token refresh can hold the auth lock.
+      if (readIdleSignedOut()) {
+        clearLocalSupabaseAuthTokens();
+        authTokenAtMountRef.current = null;
+      }
 
-    if (!signInError) {
+      // Retries once by itself if the first try hit a timeout / dropped
+      // connection (e.g. the computer just woke from sleep).
+      const { error: signInError } = await signInWithPasswordRetry(supabase, {
+        email: email.trim(),
+        password,
+      });
+
+      if (signInError) {
+        setError(friendlySignInError(signInError));
+        return;
+      }
+
       markSignInPending();
       markBrowserSessionActive();
-    }
 
-    if (signInError) {
-      submittingRef.current = false;
-      setLoading(false);
-      setError(signInError.message);
-      return;
-    }
+      let access = await resolveAuthAccessState();
+      if (access.state === "error" && /timed out|failed to fetch|load failed|network/i.test(access.errorMessage ?? "")) {
+        // Signed in fine; only the account check hiccuped. Try it once more.
+        access = await resolveAuthAccessState();
+      }
+      if (access.state === "access-granted") {
+        try {
+          window.localStorage.removeItem(IDLE_NOTICE_KEY);
+          window.localStorage.removeItem(IDLE_SIGNED_OUT_KEY);
+        } catch {
+          // ignore
+        }
+      }
 
-    const access = await resolveAuthAccessState();
-    setLoading(false);
-    if (access.state === "access-granted") {
-      try {
-        window.localStorage.removeItem(IDLE_NOTICE_KEY);
-        window.localStorage.removeItem(IDLE_SIGNED_OUT_KEY);
-      } catch {
-        // ignore
+      if (access.state === "access-granted" && access.isAdmin) {
+        // Connecting an AI app goes back to its consent page; otherwise the admin portal.
+        leaving = true;
+        router.replace(isConsentPath(next) ? next! : "/admin");
+        return;
+      }
+
+      if (access.state === "access-granted") {
+        leaving = true;
+        router.replace(next ?? "/");
+        return;
+      }
+
+      if (access.state === "pending-approval") {
+        leaving = true;
+        router.replace("/auth/pending");
+        return;
+      }
+
+      if (access.state === "email-unverified") {
+        setMessage("Your email is not verified yet. Check your inbox and click the verification link first.");
+        return;
+      }
+
+      setError(
+        access.errorMessage
+          ? friendlySignInError({ message: access.errorMessage })
+          : "We could not complete login. Please try again.",
+      );
+    } catch (err) {
+      setError(friendlySignInError(err));
+    } finally {
+      if (!leaving) {
+        submittingRef.current = false;
+        setLoading(false);
       }
     }
-
-    if (access.state === "access-granted" && access.isAdmin) {
-      // Connecting an AI app goes back to its consent page; otherwise the admin portal.
-      router.replace(isConsentPath(next) ? next! : "/admin");
-      return;
-    }
-
-    if (access.state === "access-granted") {
-      router.replace(next ?? "/");
-      return;
-    }
-
-    if (access.state === "pending-approval") {
-      router.replace("/auth/pending");
-      return;
-    }
-
-    if (access.state === "email-unverified") {
-      submittingRef.current = false;
-      setMessage("Your email is not verified yet. Check your inbox and click the verification link first.");
-      return;
-    }
-
-    submittingRef.current = false;
-    setError(access.errorMessage || "We could not complete login. Please try again.");
   };
 
   const resendVerification = async () => {
@@ -443,5 +485,27 @@ function readIdleNotice(): boolean {
     return fromUrl || window.localStorage.getItem(IDLE_NOTICE_KEY) === "1";
   } catch {
     return fromUrl;
+  }
+}
+
+/** The saved Supabase sign-in (raw), or null. */
+function readStoredAuthToken(): string | null {
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && /^sb-.+-auth-token$/.test(k)) return window.localStorage.getItem(k);
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** True while this browser was signed out for inactivity and hasn't signed back in. */
+function readIdleSignedOut(): boolean {
+  try {
+    return window.localStorage.getItem(IDLE_SIGNED_OUT_KEY) !== null;
+  } catch {
+    return false;
   }
 }
