@@ -14,7 +14,15 @@ import {
 } from "@/lib/cloud-auth";
 import type { EncounterNoteRecord } from "@/lib/encounter-notes";
 
-interface EncounterNoteRow {
+/**
+ * Lightweight office-wide summary columns for `encounter_notes`.
+ * Explicitly EXCLUDES `soap` and `macro_runs` (~95%+ of row size) so boot/login
+ * sync never downloads full SOAP bodies across the whole office.
+ */
+export const ENCOUNTER_NOTE_SUMMARY_COLUMNS =
+  "id,workspace_id,patient_id,patient_name,provider,appointment_type,encounter_date,start_time,diagnoses,charges,signed,signed_at,created_at_record,updated_at_record,created_at,updated_at" as const;
+
+interface EncounterNoteSummaryRow {
   id: string;
   workspace_id: string;
   patient_id: string;
@@ -23,8 +31,6 @@ interface EncounterNoteRow {
   appointment_type: string;
   encounter_date: string;
   start_time: string;
-  soap: Record<string, string>;
-  macro_runs: unknown[];
   diagnoses: unknown[];
   charges: unknown[];
   signed: boolean;
@@ -33,7 +39,17 @@ interface EncounterNoteRow {
   updated_at_record: string;
 }
 
+interface EncounterNoteRow extends EncounterNoteSummaryRow {
+  soap: Record<string, string>;
+  macro_runs: unknown[];
+}
+
 export function noteToRow(note: EncounterNoteRecord, workspaceId: string): EncounterNoteRow {
+  if (note.soapHydrated === false) {
+    throw new Error(
+      `[encounter-notes-cloud] Refusing to serialize unhydrated summary note (${note.id}) for cloud upsert — would overwrite SOAP/macro_runs with empty data.`,
+    );
+  }
   return {
     id: note.id,
     workspace_id: workspaceId,
@@ -79,6 +95,32 @@ export function rowToNote(row: EncounterNoteRow): EncounterNoteRecord {
     signedAt: row.signed_at ?? "",
     createdAt: row.created_at_record ?? "",
     updatedAt: row.updated_at_record ?? "",
+    soapHydrated: true,
+  };
+}
+
+/**
+ * Convert a text-free summary row (from `ENCOUNTER_NOTE_SUMMARY_COLUMNS`) into
+ * an `EncounterNoteRecord` explicitly marked `soapHydrated: false`.
+ */
+export function summaryRowToNote(row: EncounterNoteSummaryRow): EncounterNoteRecord {
+  return {
+    id: row.id,
+    patientId: row.patient_id ?? "",
+    patientName: row.patient_name ?? "",
+    provider: row.provider ?? "",
+    appointmentType: row.appointment_type ?? "",
+    encounterDate: row.encounter_date ?? "",
+    startTime: row.start_time ?? "",
+    soap: { subjective: "", objective: "", assessment: "", plan: "" },
+    macroRuns: [],
+    diagnoses: Array.isArray(row.diagnoses) ? row.diagnoses as EncounterNoteRecord["diagnoses"] : [],
+    charges: Array.isArray(row.charges) ? row.charges as EncounterNoteRecord["charges"] : [],
+    signed: row.signed ?? false,
+    signedAt: row.signed_at ?? "",
+    createdAt: row.created_at_record ?? "",
+    updatedAt: row.updated_at_record ?? "",
+    soapHydrated: false,
   };
 }
 
@@ -280,6 +322,217 @@ export async function fetchEncounterNotesByIdsParallel(
   return results.flat();
 }
 
+/**
+ * Fetch lightweight summary rows by id (omitting `soap` and `macro_runs`).
+ */
+export async function fetchEncounterNoteSummariesByIds(
+  ids: string[],
+): Promise<EncounterNoteRecord[] | null> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (unique.length === 0) return [];
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return null;
+  const workspaceId = getActiveWorkspaceOrNull();
+  if (!workspaceId) return null;
+  const out: EncounterNoteSummaryRow[] = [];
+  for (let i = 0; i < unique.length; i += 100) {
+    const { data, error } = await supabase
+      .from("encounter_notes")
+      .select(ENCOUNTER_NOTE_SUMMARY_COLUMNS)
+      .eq("workspace_id", workspaceId)
+      .in("id", unique.slice(i, i + 100));
+    if (error) {
+      console.error("[encounter-notes-cloud] fetchSummariesByIds failed:", error.message);
+      return null;
+    }
+    out.push(...((data ?? []) as EncounterNoteSummaryRow[]));
+  }
+  return out.map(summaryRowToNote);
+}
+
+/**
+ * Parallel chunked fetch of lightweight summary rows by id (omitting `soap`
+ * and `macro_runs`). Used by boot delta sync.
+ */
+export async function fetchEncounterNoteSummariesByIdsParallel(
+  ids: string[],
+  onChunk?: (rows: EncounterNoteRecord[], done: number, total: number) => void | Promise<void>,
+): Promise<EncounterNoteRecord[] | null> {
+  const unique = Array.from(new Set(ids.filter(Boolean)));
+  if (unique.length === 0) return [];
+  const chunks: string[][] = [];
+  for (let i = 0; i < unique.length; i += 100) chunks.push(unique.slice(i, i + 100));
+  const { runPool } = await import("@/lib/boot-progress");
+  let fetchedCount = 0;
+  const results = await runPool(
+    chunks.map((c) => async () => {
+      const rows = await fetchEncounterNoteSummariesByIds(c);
+      if (rows === null) return null;
+      fetchedCount += c.length;
+      await onChunk?.(rows, fetchedCount, unique.length);
+      return rows;
+    }),
+    NOTES_FETCH_CONCURRENCY,
+  );
+  if (results === null) return null;
+  return results.flat();
+}
+
+/**
+ * Fetch lightweight, text-free office-wide summary rows for all encounter notes
+ * in this workspace. Explicitly excludes `soap` and `macro_runs` (~95%+ payload
+ * reduction vs `select("*")`). Full SOAP bodies are loaded per patient via
+ * `fetchEncounterNotesForPatient`.
+ */
+export async function fetchAllEncounterNoteSummariesFromTable(): Promise<EncounterNoteRecord[] | null> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return null;
+  const workspaceId = getActiveWorkspaceOrNull();
+  if (!workspaceId) return null;
+
+  const pageSize = 1000;
+  const all: EncounterNoteSummaryRow[] = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await supabase
+      .from("encounter_notes")
+      .select(ENCOUNTER_NOTE_SUMMARY_COLUMNS)
+      .eq("workspace_id", workspaceId)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) {
+      console.error("[encounter-notes-cloud] fetchAllSummaries failed:", error.message);
+      return null;
+    }
+    const rows = (data ?? []) as EncounterNoteSummaryRow[];
+    all.push(...rows);
+    void import("@/lib/boot-progress").then((bp) =>
+      bp.emitBootProgress({ phase: "notes", done: all.length, total: all.length }),
+    );
+    if (rows.length < pageSize) break;
+    from += pageSize;
+  }
+  return all.map(summaryRowToNote);
+}
+
+/**
+ * Targeted column-only update for `signed` / `signed_at` / `updated_at_record`.
+ * Safe to call on summary-only (`soapHydrated === false`) notes because it NEVER
+ * touches `soap` or `macro_runs` in Postgres.
+ */
+export async function updateEncounterSignedInTable(
+  noteId: string,
+  signed: boolean,
+  signedAt: string,
+  updatedAt: string,
+): Promise<void> {
+  try {
+    await withLockStealRetry(async () => {
+      const workspaceId = await resolveValidatedWorkspaceId(`update-signed(${noteId})`);
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) {
+        throw new Error(`[encounter-notes-cloud] updateSigned(${noteId}): supabase client not configured`);
+      }
+      const { error } = await supabase
+        .from("encounter_notes")
+        .update({
+          signed,
+          signed_at: signedAt,
+          updated_at_record: updatedAt,
+        })
+        .eq("workspace_id", workspaceId)
+        .eq("id", noteId);
+      if (error) {
+        throw new Error(`[encounter-notes-cloud] updateSigned(${noteId}) failed: ${error.message}`);
+      }
+    });
+  } catch (err) {
+    const wrapped =
+      err instanceof Error
+        ? err
+        : new Error(`[encounter-notes-cloud] updateSigned(${noteId}) failed: ${String(err)}`);
+    reportCloudWriteError("encounter-notes update-signed", wrapped);
+    throw wrapped;
+  }
+}
+
+/**
+ * Targeted column-only update for non-SOAP metadata fields on an encounter note.
+ * Safe to call on summary-only (`soapHydrated === false`) notes because it NEVER
+ * touches `soap` or `macro_runs` in Postgres.
+ */
+export async function updateEncounterMetadataInTable(
+  noteId: string,
+  patch: {
+    provider?: string;
+    appointment_type?: string;
+    encounter_date?: string;
+    patient_id?: string;
+    patient_name?: string;
+    updated_at_record: string;
+  },
+): Promise<void> {
+  try {
+    await withLockStealRetry(async () => {
+      const workspaceId = await resolveValidatedWorkspaceId(`update-meta(${noteId})`);
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) {
+        throw new Error(`[encounter-notes-cloud] updateMetadata(${noteId}): supabase client not configured`);
+      }
+      const { error } = await supabase
+        .from("encounter_notes")
+        .update(patch)
+        .eq("workspace_id", workspaceId)
+        .eq("id", noteId);
+      if (error) {
+        throw new Error(`[encounter-notes-cloud] updateMetadata(${noteId}) failed: ${error.message}`);
+      }
+    });
+  } catch (err) {
+    const wrapped =
+      err instanceof Error
+        ? err
+        : new Error(`[encounter-notes-cloud] updateMetadata(${noteId}) failed: ${String(err)}`);
+    reportCloudWriteError("encounter-notes update-metadata", wrapped);
+    throw wrapped;
+  }
+}
+
+/**
+ * Reassign all encounter notes for `loserPatientId` to `winnerPatientId` in
+ * Postgres without touching `soap` or `macro_runs`.
+ */
+export async function reassignEncounterPatientIdInTable(
+  loserPatientId: string,
+  winnerPatientId: string,
+): Promise<void> {
+  if (!loserPatientId || !winnerPatientId || loserPatientId === winnerPatientId) return;
+  try {
+    await withLockStealRetry(async () => {
+      const workspaceId = await resolveValidatedWorkspaceId(`reassign(${loserPatientId}->${winnerPatientId})`);
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) {
+        throw new Error("[encounter-notes-cloud] reassign: supabase client not configured");
+      }
+      const { error } = await supabase
+        .from("encounter_notes")
+        .update({ patient_id: winnerPatientId })
+        .eq("workspace_id", workspaceId)
+        .eq("patient_id", loserPatientId);
+      if (error) {
+        throw new Error(`[encounter-notes-cloud] reassign failed: ${error.message}`);
+      }
+    });
+  } catch (err) {
+    const wrapped =
+      err instanceof Error
+        ? err
+        : new Error(`[encounter-notes-cloud] reassign failed: ${String(err)}`);
+    reportCloudWriteError("encounter-notes reassign", wrapped);
+    throw wrapped;
+  }
+}
+
 export async function fetchAllEncounterNotesFromTable(): Promise<EncounterNoteRecord[] | null> {
   const supabase = getSupabaseBrowserClient();
   if (!supabase) return null;
@@ -319,6 +572,12 @@ export async function bulkUpsertEncounterNotesToTable(
   notes: EncounterNoteRecord[],
 ): Promise<{ ok: boolean; count: number; error?: string }> {
   if (notes.length === 0) return { ok: true, count: 0 };
+  const unhydrated = notes.find((n) => n.soapHydrated === false);
+  if (unhydrated) {
+    const message = `[encounter-notes-cloud] Refusing bulk upsert: note ${unhydrated.id} is summary-only (soapHydrated === false).`;
+    console.error(message);
+    return { ok: false, count: 0, error: message };
+  }
 
   // Wrap the whole bulk upsert in the lock-steal / network retry helper.
   // SAVE ENCOUNTERS used to fail outright on a single transient
@@ -356,6 +615,13 @@ export async function bulkUpsertEncounterNotesToTable(
  * safe in localStorage until a device switch or flag flip.
  */
 export async function upsertEncounterNoteToTable(note: EncounterNoteRecord): Promise<void> {
+  if (note.soapHydrated === false) {
+    const err = new Error(
+      `[encounter-notes-cloud] Refusing upsert for summary-only note (${note.id}) — would overwrite SOAP/macro_runs with empty data.`,
+    );
+    console.error(err.message);
+    throw err;
+  }
   try {
     await withLockStealRetry(async () => {
       const workspaceId = await resolveValidatedWorkspaceId(`upsert(${note.id})`);

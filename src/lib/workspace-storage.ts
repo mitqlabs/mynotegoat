@@ -1,5 +1,7 @@
 "use client";
 
+import { clearEncounterNotesMemoryCaches } from "@/lib/encounter-notes";
+
 /**
  * Workspace-Namespaced Storage
  *
@@ -140,7 +142,28 @@ export function deleteWorkspaceCache(workspaceId: string, entityName: string): v
  * workspace. Called by sign-out and by the bootstrap when the active
  * workspace pointer is wrong.
  */
+const workspaceCacheClearListeners = new Set<() => void>();
+
+/**
+ * Register an in-memory cache cleaner (e.g. encounter notes LRU / summary cache)
+ * to run whenever `clearAllWorkspaceCaches()` runs on sign-out or workspace switch.
+ */
+export function registerWorkspaceCacheClearListener(listener: () => void): () => void {
+  workspaceCacheClearListeners.add(listener);
+  return () => {
+    workspaceCacheClearListeners.delete(listener);
+  };
+}
+
 export function clearAllWorkspaceCaches(): void {
+  clearEncounterNotesMemoryCaches();
+  for (const listener of workspaceCacheClearListeners) {
+    try {
+      listener();
+    } catch {
+      // Never let a listener block cache wipe on sign-out.
+    }
+  }
   if (typeof window === "undefined") return;
   const keysToRemove: string[] = [];
   for (let index = 0; index < window.localStorage.length; index += 1) {
