@@ -139,6 +139,8 @@ export interface McpReader {
   /** Several workspace_kv rows at once. Missing keys are simply absent. */
   kv(workspaceId: string, keys: string[]): Promise<Lookup<Map<string, unknown>>>;
   patients(workspaceId: string): Promise<Lookup<PatientRowLite[]>>;
+  /** Fast single-patient lookup by exact id (avoids paging all workspace patients). */
+  patientById?(workspaceId: string, patientId: string): Promise<Lookup<PatientRowLite | null>>;
   appointments(
     workspaceId: string,
     range: {
@@ -229,6 +231,17 @@ export function supabaseReader(db: SupabaseClient): McpReader {
       return pageAll<PatientRowLite>((from, to) =>
         db.from("patients").select(PATIENT_COLUMNS).eq("workspace_id", workspaceId).order("id", { ascending: true }).range(from, to),
       );
+    },
+    async patientById(workspaceId, patientId) {
+      const { data, error } = await db
+        .from("patients")
+        .select(PATIENT_COLUMNS)
+        .eq("workspace_id", workspaceId)
+        .eq("id", patientId)
+        .limit(1)
+        .maybeSingle();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, data: (data as PatientRowLite | null) ?? null };
     },
     appointments(workspaceId, range) {
       return pageAll<AppointmentRowLite>((from, to) => {

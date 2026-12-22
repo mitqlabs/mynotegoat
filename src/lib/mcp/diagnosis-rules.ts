@@ -429,7 +429,8 @@ const C7_T1_RE = /\bc7\s*[-–—\/]\s*t1\b/i;
  * the second clause independently without leaking the "No" from the first clause.
  */
 function splitClauses(text: string): string[] {
-  const sentences = text.split(/[.;\n]+/);
+  // Never split on decimal points inside measurements (e.g. "2.8 mm", "3.8 mm").
+  const sentences = text.split(/(?:(?<!\d)\.(?!\d)|[;\n])+/);
   const clauses: string[] = [];
   for (const s of sentences) {
     const parts = s.split(/\b(?:but|however|except|although|whereas)\b/i);

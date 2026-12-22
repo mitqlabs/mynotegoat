@@ -206,6 +206,7 @@ export function buildMacroChoicesForExam(
   exams: ReadonlyArray<{ soap: ExamSoapLite; macroRuns?: readonly MacroRunLite[] | null }>,
   library: MacroLibraryConfig,
   source: "office" | "built_in",
+  opts?: { includeSubjectiveFallback?: boolean },
 ): MacroChoicesCatalog {
   const templates = (library.templates ?? []).filter((t) => t.active !== false);
   const byId = new Map(templates.map((t) => [t.id, t]));
@@ -299,6 +300,24 @@ export function buildMacroChoicesForExam(
         regions.push({ section: "objective", region: t.buttonName, macro_id: t.id, fields });
       }
     }
+  }
+
+  // If requested (e.g. upcoming Re-Exam/Discharge in session plan whose baseline
+  // exam doesn't have Subjective chips yet), include the office's active Subjective
+  // macros so G.O.A.T.+ still receives exact pop-up choices and never guesses.
+  if (opts?.includeSubjectiveFallback && !regions.some((r) => r.section === "subjective")) {
+    const subjFallback: MacroChoiceRegion[] = [];
+    for (const t of templates.filter((x) => x.section === "subjective")) {
+      const qs = (t.questions ?? []).filter((q) => (q.options?.length ?? 0) > 0);
+      if (!qs.length) continue;
+      subjFallback.push({
+        section: "subjective",
+        region: t.buttonName,
+        macro_id: t.id,
+        fields: qs.map((q) => makeField("subjective", t, q, undefined)),
+      });
+    }
+    regions.unshift(...subjFallback);
   }
 
   // The same macro can appear on both the re-exam and its baseline (different run ids): list it once.

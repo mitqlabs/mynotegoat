@@ -84,7 +84,7 @@ import {
 } from "@/lib/report-templates";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
-import { loadKv, loadPatients } from "@/lib/mcp/data";
+import { loadKv, loadPatientsForLookup } from "@/lib/mcp/data";
 import { renderReferralPdf, type PdfRenderer } from "@/lib/mcp/pdf-render";
 import type { EncounterNoteTextRow, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, normalizeCaseNotes } from "@/lib/mcp/records";
@@ -701,7 +701,7 @@ async function loadCaseForReport(
   }
 
   const [patients, kv] = await Promise.all([
-    loadPatients(caller),
+    loadPatientsForLookup(caller, who, { isExplicitId: Boolean(args.patient_id) }),
     loadKv(caller, [
       KEYS.contacts,
       KEYS.files,

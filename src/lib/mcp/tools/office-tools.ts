@@ -18,7 +18,8 @@ import type { McpCaller } from "@/lib/mcp/session";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { loadKv } from "@/lib/mcp/data";
 import { newPatientsForDay } from "@/lib/mcp/new-patients";
-import { KEYS, normalizeBilling, normalizeContacts, normalizeFolders, patientFolderIds, patientMoney, toScheduleRecord } from "@/lib/mcp/records";
+import { KEYS, normalizeBilling, normalizeContacts, patientMoney, toScheduleRecord } from "@/lib/mcp/records";
+import { fileLines } from "@/lib/mcp/patient-files";
 import { LIST_CAP, locationArg, pickPatient } from "@/lib/mcp/tools/read-tools";
 import { canSeeMoney, caseFlowItems, inIntake, intakeIndexOf, isOpenCase, loadCaseWorld, openTasks, type CaseWorld } from "@/lib/mcp/tools/case-context";
 import { addDaysIso, displayName, inScope, isoDateInZone, resolveLocation, time12, usDate, weekdayName, type LocationScope, type ToolDef } from "@/lib/mcp/tools/shared";
@@ -360,24 +361,12 @@ export const listFilesTool: ToolDef<typeof filesInput> = {
     const p = pick.patient;
     const [kv, files] = await Promise.all([loadKv(caller, [KEYS.files]), caller.reader.files(caller.workspaceId)]);
     if (!kv || !files.ok) return { ok: false, refusal: CANT_VERIFY };
-    const folders = normalizeFolders(kv.get(KEYS.files));
-    const ids = patientFolderIds(folders, p.id);
-    const nameOf = new Map(folders.map((f) => [f.id, f.name]));
-    const mine = files.data.filter((f) => !f.deleted && ids.has(f.folder_id)).sort((a, b) => (b.created_at_record ?? "").localeCompare(a.created_at_record ?? ""));
     return {
       ok: true,
       about: { id: p.id, name: displayName(p.full_name) },
       data: {
         patient: displayName(p.full_name),
-        count: mine.length,
-        contents_shared: false,
-        files: mine.slice(0, 100).map((f) => ({
-          name: f.name,
-          type: f.mime_type,
-          size_kb: f.size_bytes ? Math.max(1, Math.round(f.size_bytes / 1024)) : null,
-          added: f.created_at_record ? usDate(f.created_at_record.slice(0, 10)) : "",
-          folder: nameOf.get(f.folder_id) ?? "",
-        })),
+        ...fileLines(kv.get(KEYS.files), files.data, p.id),
       },
     };
   },

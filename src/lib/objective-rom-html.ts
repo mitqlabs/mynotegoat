@@ -292,8 +292,14 @@ export function findRomMeasuresInHtml(html: string): { idx: HtmlTextIndex; measu
         OTHER_HEADING.test(trimmed) ||
         (!/\d/.test(trimmed) && !/[.!?]\s*$/.test(trimmed) && trimmed.split(/\s+/).length <= 6));
     if (regionMatch && isHeadingLike) {
-      currentRegion = titleCase(regionMatch[2]);
-      currentSide = (regionMatch[1] ?? "").trim().toLowerCase() || sideOf(trimmed.slice(regionMatch.index + regionMatch[0].length));
+      const nextRegion = titleCase(regionMatch[2]);
+      const nextSide = (regionMatch[1] ?? "").trim().toLowerCase() || sideOf(trimmed.slice(regionMatch.index + regionMatch[0].length));
+      if (nextSide) {
+        currentSide = nextSide;
+      } else if (romRegionKey(nextRegion) !== romRegionKey(currentRegion)) {
+        currentSide = "";
+      }
+      currentRegion = nextRegion;
     }
     // A narrative sentence that names its own region ("Range of motion of the
     // cervical spine is 40 degrees in anterior flexion ...") uses that region.
@@ -409,8 +415,11 @@ export function matchRomMeasure(
   const rKey = romRegionKey(update.region);
   const wantSide = sideOf(update.region);
   const inRegion = measures.filter((m) => romRegionKey(m.region) === rKey);
+  const exactSideRegion = wantSide ? inRegion.filter((m) => sideOf(m.region) === wantSide) : [];
   const sided = wantSide
-    ? inRegion.filter((m) => !sideOf(m.region) || sideOf(m.region) === wantSide || sideOf(m.region) === "bilateral")
+    ? exactSideRegion.length
+      ? exactSideRegion
+      : inRegion.filter((m) => !sideOf(m.region) || sideOf(m.region) === "bilateral")
     : inRegion;
   const pool = sided.length ? sided : inRegion;
   const regionPresent = inRegion.length > 0;
@@ -433,7 +442,8 @@ export function matchRomMeasure(
   }
   if (hits.length > 1 && wantSide) {
     const exactSide = hits.filter((m) => sideOf(m.region) === wantSide);
-    if (exactSide.length) hits = exactSide;
+    if (exactSide.length === 1) hits = exactSide;
+    else return { ambiguous: true, regionPresent };
   }
   if (!hits.length) return { regionPresent };
   return { match: hits[0], regionPresent };
@@ -513,6 +523,7 @@ export function romBlockInsertPoint(
 ): { offset: number; blockTag: "blockquote" | "p" | "br" } | null {
   const { idx, measures } = findRomMeasuresInHtml(html);
   const rKey = romRegionKey(region);
+  const wantSide = sideOf(region);
   const lines: Array<{ text: string; from: number; to: number }> = [];
   let off = 0;
   for (const line of idx.plain.split("\n")) {
@@ -520,13 +531,21 @@ export function romBlockInsertPoint(
     off += line.length + 1;
   }
   let currentRegion = "";
+  let currentSide = "";
   for (let i = 0; i < lines.length; i++) {
     const t = lines[i].text;
     const rm = REGION_WORDS_RE.exec(t);
-    if (rm && t.length < 80) currentRegion = rm[2];
+    if (rm && t.length < 80) {
+      const nextRegion = rm[2];
+      const nextSide = (rm[1] ?? "").trim().toLowerCase() || sideOf(t.slice(rm.index + rm[0].length));
+      if (nextSide) currentSide = nextSide;
+      else if (romRegionKey(nextRegion) !== romRegionKey(currentRegion)) currentSide = "";
+      currentRegion = nextRegion;
+    }
     const headingRegion = ROM_HEADING.test(t) && rm ? rm[2] : currentRegion;
     const isHeading = ROM_HEADING.test(t) && t.length < 80 && !/[.!?]\s*\S/.test(t) && !/\d/.test(t);
     if (!isHeading || romRegionKey(headingRegion) !== rKey) continue;
+    if (wantSide && currentSide && currentSide !== wantSide) continue;
     let last = i;
     for (let j = i + 1; j < lines.length; j++) {
       const lt = lines[j].text;

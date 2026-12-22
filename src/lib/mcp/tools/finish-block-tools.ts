@@ -45,7 +45,7 @@ import {
   type TreatmentPlansByPatient,
 } from "@/lib/treatment-plans";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
-import { loadKv, loadPatients } from "@/lib/mcp/data";
+import { loadKv, loadPatientById, loadPatientsForLookup, mapLimit } from "@/lib/mcp/data";
 import type { EncounterFullRow, EncounterInsertRow } from "@/lib/mcp/encounter-writer";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { statusLabel } from "@/lib/mcp/tools/bulk-check-in-tools";
@@ -645,7 +645,7 @@ export const finishTreatmentBlockTool: ToolDef = {
       return { ok: false, reason: "input", refusal: `start_date (${startIso}) is after end_date (${endIso}).` };
     }
 
-    const patients = await loadPatients(caller);
+    const patients = await loadPatientsForLookup(caller, patientQuery, { isExplicitId: Boolean(args.patient_id) });
     if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
     const picked = pickCase(caller, patients, patientQuery);
     if (!("patient" in picked)) return picked.ok ? { ok: true, data: { ...picked.data, saved: false } } : picked;
@@ -847,12 +847,8 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     const p = opened.claims.p;
     const nowIso = now.toISOString();
 
-    const patients = await loadPatients(caller);
-    if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
-    const patient = patients.find((pt) => pt.id === p.patient_id);
-    if (!patient) return { ok: false, reason: "other", refusal: "Patient no longer found." };
-
-    const [encRes, kv] = await Promise.all([
+    const [patient, encRes, kv] = await Promise.all([
+      loadPatientById(caller, p.patient_id),
       caller.encounters.encountersForPatient(caller.workspaceId, p.patient_id),
       loadKv(caller, [
         STORAGE_KEY_TREATMENT_PLANS,
@@ -862,7 +858,8 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
         PRICE_SCHEDULES_KEY,
       ]),
     ]);
-    if (!encRes.ok || !kv) return { ok: false, reason: "error", refusal: CANT_READ };
+    if (patient === undefined || !encRes.ok || !kv) return { ok: false, reason: "error", refusal: CANT_READ };
+    if (!patient) return { ok: false, reason: "other", refusal: "Patient no longer found." };
 
     const allPlansByPatient = (kv.get(STORAGE_KEY_TREATMENT_PLANS) ?? {}) as TreatmentPlansByPatient;
     const patientPlans: TreatmentPlan[] = Array.isArray(allPlansByPatient[p.patient_id]) ? allPlansByPatient[p.patient_id] : [];
@@ -879,15 +876,14 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     const tpSettings = normalizeTreatmentPlanSettings(kv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS));
     const plansForCoverage = [plan, ...patientPlans.filter((pl) => pl.id !== plan.id)];
 
-    // ---- Step 1: Bulk Check In Scheduled visits ----
+    // ---- Step 1: Bulk Check In Scheduled visits (parallel CAS updates) ----
     const checkedInIds: string[] = [];
     const checkInSkipped: Array<{ appointment_id: string; reason: string }> = [];
-    for (const apptId of p.check_in_ids) {
-      const res = await caller.appointmentStatus.checkInScheduledAppointment(
-        caller.workspaceId,
-        p.patient_id,
-        apptId,
-      );
+    const checkInResults = await mapLimit(p.check_in_ids, 6, async (apptId) => ({
+      apptId,
+      res: await caller.appointmentStatus.checkInScheduledAppointment(caller.workspaceId, p.patient_id, apptId),
+    }));
+    for (const { apptId, res } of checkInResults) {
       if (res.ok) checkedInIds.push(apptId);
       else checkInSkipped.push({ appointment_id: apptId, reason: res.error || "check-in failed" });
     }
@@ -1101,8 +1097,8 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     const closeSkipped: Array<{ encounter_id: string; date_us: string; reason: string }> = [];
 
     if (p.close_and_checkout) {
-      for (const fv of filledVisits) {
-        const res = await executeCloseAndCheckoutTarget(
+      const closeResults = await mapLimit(filledVisits, 6, (fv) =>
+        executeCloseAndCheckoutTarget(
           caller,
           {
             encounter_id: fv.encounter_id,
@@ -1112,7 +1108,9 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
             action: "close_and_checkout",
           },
           nowIso,
-        );
+        ),
+      );
+      for (const res of closeResults) {
         if (res.status === "ok") {
           closedAndCheckedOut.push({
             encounter_id: res.encounter_id,
