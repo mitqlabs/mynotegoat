@@ -3,10 +3,10 @@
  * - goat_advance_report_phase (preview — saves NOTHING, returns compact confirm_token)
  * - goat_confirm_advance_report_phase (confirm — runs all 3 phases in order)
  *
- * Collapses the entire Re-Exam -> Treatment Block (+ MRI Review BEFORE close) ->
+ * Collapses the entire Re-Exam -> Treatment Block (+ X-Ray / MRI Review BEFORE close) ->
  * Next Re-Exam transition into ONE preview + ONE confirm, returning the full saved
  * summary (saved ROM by Left/Right, Daily Note Objective headings, MRI line & charge,
- * closed/checked-out counts, and exact macro_choices for next_reexam) so @G.O.A.T. +
+ * closed/checked-out counts, X-Ray review lines, and exact macro_choices for next_reexam) so @G.O.A.T. +
  * needs zero extra read-backs.
  */
 import { z } from "zod";
@@ -23,9 +23,11 @@ import {
   extractObjectiveRom,
   filterOrthopedicToInitial,
   findMriReviewedMacro,
+  findXrayReviewMacro,
   hasActivePlanCoverage,
   htmlToPlainText,
   renderMriReviewedMacro,
+  renderXrayReviewMacro,
   resolveMriEvaluationCharge,
   type MusculatureUpdatesInput,
   type OrthopedicUpdatesInput,
@@ -175,6 +177,14 @@ const mriReviewItemSchema = z.object({
   section: z.enum(["subjective", "objective", "assessment", "plan"]).optional(),
 });
 
+const xrayReviewItemSchema = z.object({
+  visit_date: z.string().trim().min(1).max(40).describe("Visit date of the block encounter where the X-Ray review is documented (the X-Ray review day)."),
+  xray_completed_date: z.string().trim().min(1).max(40).optional().describe("Date the X-Ray was completed/taken (MM/DD/YYYY or YYYY-MM-DD), NOT the review visit date. Omit to use NoteGoat's own 'Date of Xray' Fill From prefill (X-Ray Completed)."),
+  xray_date: z.string().trim().min(1).max(40).optional().describe("Alias for xray_completed_date."),
+  regions: z.array(z.string().trim().min(1).max(80)).max(12).optional().describe("Optional X-Ray body regions (e.g. [\"Cervical\", \"Lumbar\"]). Omit to use NoteGoat's own region prefill from the patient's X-Ray referral."),
+  section: z.enum(["subjective", "objective", "assessment", "plan"]).optional().describe("Optional SOAP section override (defaults to the X-Ray Review macro's configured section, usually Assessment)."),
+});
+
 const currentReexamInputSchema = z.object({
   encounter_id: z.string().trim().min(1).max(120).optional(),
   visit_date: z.string().trim().min(1).max(40).optional(),
@@ -195,6 +205,7 @@ const treatmentBlockInputSchema = z.object({
   close_and_checkout: z.boolean().optional(),
   include_future: z.boolean().optional(),
   mri_reviews: z.array(mriReviewItemSchema).max(12).optional().describe("MRI reviews to apply to matching block visits BEFORE closing/signing them."),
+  xray_reviews: z.array(xrayReviewItemSchema).max(12).optional().describe("X-Ray review days: applies ONLY NoteGoat's exact 'X-Ray Review' macro (Radiological Exam) to each matching block visit BEFORE closing/signing it. Never adds a billing charge. Shape: [{ visit_date, xray_completed_date?, xray_date?, regions?, section? }]."),
 });
 
 const nextReexamInputSchema = z.object({
@@ -217,6 +228,14 @@ interface PlannedMriReview {
   regions: string[];
   add_charge: boolean;
   charge_code?: string;
+  section?: EncounterSection;
+}
+
+interface PlannedXrayReview {
+  visit_date_us: string;
+  visit_date_iso: string;
+  xray_completed_date_us: string;
+  regions: string[];
   section?: EncounterSection;
 }
 
@@ -243,6 +262,7 @@ interface AdvanceReportPhasePayload {
     close_and_checkout: boolean;
     include_future: boolean;
     mri_reviews: PlannedMriReview[];
+    xray_reviews?: PlannedXrayReview[];
   };
   next_reexam?: {
     target_encounter_id: string | null;
@@ -343,7 +363,7 @@ export const advanceReportPhaseTool: ToolDef = {
   area: "patients",
   kind: "prepare",
   description:
-    "Preview a combined report phase handoff in ONE step (saves NOTHING): (1) update & optionally close/check-out the finished Re-Exam, (2) fill the treatment block, apply any MRI reviews BEFORE closing, and close & check out the block, and (3) copy forward the next Re-Exam (with auto Assessment/Plan rules + exact office macro_choices). Returns a single confirm_token for goat_confirm_advance_report_phase.",
+    "Preview a combined report phase handoff in ONE step (saves NOTHING): (1) update & optionally close/check-out the finished Re-Exam, (2) fill the treatment block, apply any X-Ray reviews (X-Ray Review macro only, no charge) and MRI reviews (MRI Review macro + MRI evaluation charge) BEFORE closing, and close & check out the block, and (3) copy forward the next Re-Exam (with auto Assessment/Plan rules + exact office macro_choices). Returns a single confirm_token for goat_confirm_advance_report_phase.",
   input: z.object({
     patient_id: z.string().trim().min(1).max(120).optional(),
     patient: z.string().trim().min(1).max(120).optional(),
@@ -561,6 +581,28 @@ export const advanceReportPhaseTool: ToolDef = {
         });
       }
 
+      const plannedXrayReviews: PlannedXrayReview[] = [];
+      for (const xr of blkIn.xray_reviews ?? []) {
+        const vUs = normalizeDateToUs(xr.visit_date, todayIso);
+        const vIso = vUs ? parseDateInput(vUs, todayIso) : null;
+        const xrayRaw = (xr.xray_completed_date ?? xr.xray_date ?? "").trim();
+        const xrayUs = xrayRaw ? normalizeDateToUs(xrayRaw, todayIso) : "";
+        if (!vUs || !vIso || (xrayRaw && !xrayUs)) {
+          return {
+            ok: false,
+            reason: "input",
+            refusal: 'Invalid xray_reviews entry for visit_date "' + xr.visit_date + '". Provide a valid visit_date (and, if given, a valid xray_completed_date or xray_date).',
+          };
+        }
+        plannedXrayReviews.push({
+          visit_date_us: vUs,
+          visit_date_iso: vIso,
+          xray_completed_date_us: xrayUs ?? "",
+          regions: xr.regions?.length ? xr.regions : [],
+          ...(xr.section ? { section: xr.section } : {}),
+        });
+      }
+
       const blockPlan = planFinishBlock({
         patient,
         plan,
@@ -588,6 +630,7 @@ export const advanceReportPhaseTool: ToolDef = {
         close_and_checkout: blkIn.close_and_checkout !== false,
         include_future: blkIn.include_future === true,
         mri_reviews: plannedMriReviews,
+        xray_reviews: plannedXrayReviews,
       };
 
       preview.treatment_block = {
@@ -604,6 +647,34 @@ export const advanceReportPhaseTool: ToolDef = {
           regions: m.regions,
           add_charge: m.add_charge,
         })),
+        ...(plannedXrayReviews.length
+          ? {
+              xray_reviews: plannedXrayReviews.map((x) => {
+                const target = blockPlan.visits.find((v) => v.date_iso === x.visit_date_iso);
+                const macro = findXrayReviewMacro(cfg.macroLibrary);
+                const rendered = renderXrayReviewMacro({
+                  library: cfg.macroLibrary,
+                  xrayDateUs: x.xray_completed_date_us,
+                  regions: x.regions,
+                  renderContext: buildRenderContext(patient, x.visit_date_us),
+                  dateContext: buildMacroDateContext(patient, x.visit_date_us),
+                  existingSectionHtml: "",
+                  existingMacroRuns: [],
+                  sectionOverride: x.section,
+                });
+                return {
+                  visit_date: x.visit_date_us,
+                  xray_completed_date: rendered.xrayDateUs,
+                  regions: rendered.regionsUsed,
+                  button_name: macro.buttonName,
+                  section: rendered.section,
+                  rendered_text: rendered.plainText,
+                  charge_added: false,
+                  visit_in_block_fill: Boolean(target),
+                };
+              }),
+            }
+          : {}),
         close_and_checkout: blkIn.close_and_checkout !== false,
         skipped_count: blockPlan.skipped.length,
       };
@@ -777,7 +848,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
   area: "patients",
   kind: "confirm",
   description:
-    "Confirm and execute a previewed goat_advance_report_phase handoff (Re-Exam update+close -> Treatment Block fill + MRI reviews BEFORE close + close/checkout -> Next Re-Exam copy-forward with macro_choices). Returns full saved summary so zero extra read-backs are needed.",
+    "Confirm and execute a previewed goat_advance_report_phase handoff (Re-Exam update+close -> Treatment Block fill + X-Ray / MRI reviews BEFORE close + close/checkout -> Next Re-Exam copy-forward with macro_choices). Returns full saved summary so zero extra read-backs are needed.",
   input: z.object({
     confirm_token: z.string().trim().min(10).max(16000),
   }),
@@ -943,8 +1014,9 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         : [];
       const checkedInCount = checkInRes.filter((r) => r.ok).length;
 
-      // Step 2b: Fill visits + apply any matching MRI reviews BEFORE closing
+      // Step 2b: Fill visits + apply any matching X-Ray / MRI reviews BEFORE closing
       const mriByDate = new Map(tb.mri_reviews.map((m) => [m.visit_date_iso, m]));
+      const xrayByDate = new Map((tb.xray_reviews ?? []).map((x) => [x.visit_date_iso, x]));
       const knownForDecomp = encounters.map((e) => ({
         patientId: patient.id,
         encounterDate: toUsDateString(e.encounter_date) || e.encounter_date,
@@ -961,6 +1033,15 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         mri_completed_date: string;
         mri_line: string;
         charge_added: boolean;
+      }> = [];
+      const xrayReviewsApplied: Array<{
+        visit_date: string;
+        encounter_id: string;
+        xray_completed_date: string;
+        xray_line: string;
+        section: EncounterSection;
+        charge_added: false;
+        already_applied: boolean;
       }> = [];
 
       const applyMriToDraft = (input: {
@@ -1026,10 +1107,57 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         };
       };
 
+      // X-Ray review day: ONLY the office's X-Ray Review macro; never a charge.
+      const applyXrayToDraft = (input: {
+        soap: Record<EncounterSection, string>;
+        macroRuns: EncounterMacroRunRecord[];
+        visitDateUs: string;
+        xray: PlannedXrayReview;
+      }) => {
+        const defaultSection = findXrayReviewMacro(cfg.macroLibrary).section;
+        const targetSection = input.xray.section ?? defaultSection;
+        const currentSectionHtml = input.soap[targetSection] ?? "";
+        const macroRes = renderXrayReviewMacro({
+          library: cfg.macroLibrary,
+          xrayDateUs: input.xray.xray_completed_date_us,
+          regions: input.xray.regions,
+          renderContext: buildRenderContext(patient, input.visitDateUs),
+          dateContext: buildMacroDateContext(patient, input.visitDateUs),
+          existingSectionHtml: currentSectionHtml,
+          existingMacroRuns: input.macroRuns,
+          sectionOverride: input.xray.section,
+        });
+        const nextMacroRuns = [...input.macroRuns];
+        if (!macroRes.alreadyApplied) {
+          input.soap[macroRes.section] = currentSectionHtml.trim()
+            ? currentSectionHtml.trim() + "\n" + macroRes.html
+            : macroRes.html;
+          nextMacroRuns.push({
+            id: macroRes.runId,
+            section: macroRes.section,
+            macroId: macroRes.macroId,
+            macroName: macroRes.buttonName,
+            body: macroRes.html,
+            answers: macroRes.answers,
+            generatedText: macroRes.html,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        }
+        return {
+          macroRuns: nextMacroRuns,
+          section: macroRes.section,
+          xrayLine: macroRes.plainText,
+          xrayDateUs: macroRes.xrayDateUs,
+          alreadyApplied: macroRes.alreadyApplied,
+        };
+      };
+
       for (const v of blockPlan.visits) {
         const coverage = resolvePlanCoverageForDate(plansForCoverage, v.date_us);
         if (!coverage) continue;
         const mriForDate = mriByDate.get(v.date_iso);
+        const xrayForDate = xrayByDate.get(v.date_iso);
 
         if (v.action === "create") {
           const copied = copySourceSoaSections(sourceEnc.soap, sourceEnc.macro_runs, {
@@ -1062,6 +1190,17 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
             priceSchedules: cfg.priceSchedules,
             billingLibrary: cfg.billingLibrary,
           }).charges;
+
+          let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
+          if (xrayForDate) {
+            xrayApplied = applyXrayToDraft({
+              soap: nextSoap,
+              macroRuns: nextMacroRuns,
+              visitDateUs: v.date_us,
+              xray: xrayForDate,
+            });
+            nextMacroRuns = xrayApplied.macroRuns;
+          }
 
           let mriLine = "";
           let mriChargeAdded = false;
@@ -1107,6 +1246,17 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
               date_us: v.date_us,
               objective_html: nextSoap.objective ?? "",
             });
+            if (xrayForDate && xrayApplied) {
+              xrayReviewsApplied.push({
+                visit_date: v.date_us,
+                encounter_id: row.id,
+                xray_completed_date: xrayApplied.xrayDateUs,
+                xray_line: xrayApplied.xrayLine,
+                section: xrayApplied.section,
+                charge_added: false,
+                already_applied: xrayApplied.alreadyApplied,
+              });
+            }
             if (mriForDate) {
               mriReviewsApplied.push({
                 visit_date: v.date_us,
@@ -1164,6 +1314,17 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
               billingLibrary: cfg.billingLibrary,
             }).charges;
 
+            let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
+            if (xrayForDate) {
+              xrayApplied = applyXrayToDraft({
+                soap: nextSoap,
+                macroRuns: nextMacroRuns,
+                visitDateUs: v.date_us,
+                xray: xrayForDate,
+              });
+              nextMacroRuns = xrayApplied.macroRuns;
+            }
+
             let mriLine = "";
             let mriChargeAdded = false;
             if (mriForDate) {
@@ -1194,6 +1355,17 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                 date_us: v.date_us,
                 objective_html: nextSoap.objective ?? "",
               });
+              if (xrayForDate && xrayApplied) {
+                xrayReviewsApplied.push({
+                  visit_date: v.date_us,
+                  encounter_id: enc.id,
+                  xray_completed_date: xrayApplied.xrayDateUs,
+                  xray_line: xrayApplied.xrayLine,
+                  section: xrayApplied.section,
+                  charge_added: false,
+                  already_applied: xrayApplied.alreadyApplied,
+                });
+              }
               if (mriForDate) {
                 mriReviewsApplied.push({
                   visit_date: v.date_us,
@@ -1248,6 +1420,17 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         skipped_count: blockPlan.skipped.length,
         daily_note_objective_headings: [...headingSet],
         mri_reviews_applied: mriReviewsApplied,
+        ...(xrayByDate.size
+          ? {
+              xray_reviews_applied: xrayReviewsApplied,
+              xray_reviews_not_applied: [...xrayByDate.values()]
+                .filter((x) => !xrayReviewsApplied.some((a) => a.visit_date === x.visit_date_us))
+                .map((x) => ({
+                  visit_date: x.visit_date_us,
+                  reason: "No block visit was filled on this date (skipped, outside the block, or no plan coverage).",
+                })),
+            }
+          : {}),
       };
     }
 
