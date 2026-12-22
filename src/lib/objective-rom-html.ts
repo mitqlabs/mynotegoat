@@ -237,8 +237,8 @@ export function romMovementKey(movement: string): string {
     .replace(/\blat\b\.?/g, "lateral")
     .replace(/\bside[\s-]*bending\b/g, "lateral flexion")
     .replace(/\blateral bending\b/g, "lateral flexion")
-    .replace(/\bdorsi[\s-]?flexion\b/g, "dorsiflexion")
-    .replace(/\bplantar[\s-]?flexion\b/g, "plantarflexion")
+    .replace(/\bdorsi[\s_-]?flexion\b/g, "dorsiflexion")
+    .replace(/\bplantar[\s_-]?flexion\b/g, "plantarflexion")
     .replace(/\bhyper[\s-]?extension\b/g, "hyperextension")
     .replace(/\b(?:forward|anterior)\s+flexion\b/g, "flexion")
     .replace(/[^a-z0-9]+/g, " ")
@@ -404,6 +404,33 @@ function ankleAlias(key: string): string | null {
 }
 
 /**
+ * Ankle requests: NoteGoat's ankle macro prints "Flexion: X /50" (plantar
+ * flexion) and "Extension: Y /20" (dorsiflexion), so Plantar Flexion /
+ * Plantarflexion is the note's Flexion and Dorsiflexion is the note's
+ * Extension. Also accepts the macro_choices labels, e.g.
+ * "Ankle Plantar Flexion (50 Norm)".
+ */
+function ankleRequestKey(key: string): string {
+  const k = key
+    .replace(/^(?:(?:left|right|bilateral)\s+)?(?:ankle|foot)(?:\s+foot)?\s+/, "")
+    .replace(/\s+\d+\s+norm$/, "")
+    .replace(/\s+norm$/, "")
+    .trim();
+  if (k === "plantarflexion") return "flexion";
+  if (k === "dorsiflexion") return "extension";
+  return k;
+}
+
+/** Same motion written under its anatomical name in the note itself. */
+function ankleNoteAlias(key: string): string | null {
+  if (key === "flexion") return "plantarflexion";
+  if (key === "plantarflexion") return "flexion";
+  if (key === "extension") return "dorsiflexion";
+  if (key === "dorsiflexion") return "extension";
+  return null;
+}
+
+/**
  * Pick the measurement an update refers to. Exact canonical label match only
  * (so "Right Lat. Flexion" never matches plain "Flexion"); ankle Flexion /
  * Dorsiflexion and Extension / Plantarflexion are treated as the same motion.
@@ -423,10 +450,11 @@ export function matchRomMeasure(
     : inRegion;
   const pool = sided.length ? sided : inRegion;
   const regionPresent = inRegion.length > 0;
-  const want = normalizeSideOrder(romMovementKey(update.movement));
+  let want = normalizeSideOrder(romMovementKey(update.movement));
+  if (rKey === "ankle") want = ankleRequestKey(want);
   let hits = pool.filter((m) => normalizeSideOrder(romMovementKey(m.movement)) === want);
   if (!hits.length && rKey === "ankle") {
-    const alias = ankleAlias(want);
+    const alias = ankleNoteAlias(want);
     if (alias) hits = pool.filter((m) => normalizeSideOrder(romMovementKey(m.movement)) === alias);
   }
   if (!hits.length && wantSide && !/^(right|left)\b/.test(want)) {

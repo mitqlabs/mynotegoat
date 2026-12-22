@@ -281,7 +281,6 @@ test("bug 2: ankle Flexion 0/50 -> 20 (with or without normal) never doubles /50
     { region: "Ankle", movement: "Flexion", degrees: 20 },
     { region: "Ankle", movement: "Flexion", degrees: 20, normal: 50 },
     { region: "Ankle", movement: "Flexion", degrees: "20/50" as unknown as number },
-    { region: "Left Ankle", movement: "Dorsiflexion", degrees: 20 },
     { region: "Ankle/Foot", movement: "Flexion", degrees: 20 },
   ]) {
     const r = applyObjectiveRomUpdates(MACRO_OBJECTIVE, [upd]);
@@ -294,9 +293,16 @@ test("bug 2: ankle Flexion 0/50 -> 20 (with or without normal) never doubles /50
     { region: "Ankle", movement: "Extension", degrees: 15 },
     { region: "Ankle", movement: "Plantarflexion", degrees: 18 },
   ]);
-  assert.match(plain(ext.html), /Extension: 18\/20 degrees/);
+  // GOA-175: Plantarflexion now lands on the note's Flexion (/50), so Extension keeps 15.
+  assert.match(plain(ext.html), /Flexion: 18\/50 degrees \| Extension: 15\/20 degrees/);
   assert.doesNotMatch(plain(ext.html), /Ankle Range of Motion:/);
   assert.equal((plain(ext.html).match(/Extension:/g) ?? []).length >= 2, true);
+  // GOA-175: Dorsiflexion is the note's Extension (/20); Plantarflexion is the note's Flexion (/50).
+  const dorsi = applyObjectiveRomUpdates(MACRO_OBJECTIVE, [{ region: "Left Ankle", movement: "Dorsiflexion", degrees: 20 }]);
+  assert.match(plain(dorsi.html), /Extension: 20\/20 degrees/);
+  assert.doesNotMatch(plain(dorsi.html), /Flexion: 20\/50 degrees/);
+  const plantar = applyObjectiveRomUpdates(MACRO_OBJECTIVE, [{ region: "Ankle", movement: "Plantarflexion", degrees: 18 }]);
+  assert.match(plain(plantar.html), /Flexion: 18\/50 degrees/);
 });
 
 test("other regions: Lumbar (Lat. vs Lateral), Right Shoulder (&nbsp;), Left Knee", () => {
