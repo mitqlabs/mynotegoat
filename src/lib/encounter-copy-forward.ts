@@ -27,7 +27,7 @@ import {
   type RomChipLookup,
 } from "@/lib/objective-rom-html";
 import { macroDatePrefills, type MacroDateContext } from "@/lib/macro-date-sources";
-import { macroRegionPrefills } from "@/lib/macro-region-prefill";
+import { macroRegionPrefills, regionAnswersForOptions } from "@/lib/macro-region-prefill";
 import {
   macroInsertParts,
   renderMacroTemplateWithPromptSpans,
@@ -2037,4 +2037,176 @@ export function suggestRomProgression(initialDegrees: number, finalDegrees: numb
     prev = v;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// 7. "X-Ray Review" macro resolution & rendering (macro only — never a charge)
+// ---------------------------------------------------------------------------
+
+export interface ResolvedXrayReviewMacro {
+  source: "workspace" | "built_in_fallback";
+  macro: MacroTemplate | null;
+  macroId: string;
+  buttonName: string;
+  section: EncounterSection;
+}
+
+/** Find the office's "X-Ray Review" macro in its Macro Library (active only). */
+export function findXrayReviewMacro(library: MacroLibraryConfig): ResolvedXrayReviewMacro {
+  const active = library.templates.filter((t) => t.active);
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const exact = active.find((t) => {
+    const n = norm(t.buttonName);
+    return n === "x ray review" || n === "xray review" || n === "x rays reviewed" || n === "x ray reviewed";
+  });
+  const fuzzy =
+    exact ??
+    active.find((t) => {
+      const n = norm(t.buttonName);
+      return /\bx ?rays?\b/.test(n) && /\breview/.test(n) && !/necess|order|refus|declin/.test(n);
+    });
+  if (fuzzy) {
+    return { source: "workspace", macro: fuzzy, macroId: fuzzy.id, buttonName: fuzzy.buttonName, section: fuzzy.section };
+  }
+  return {
+    source: "built_in_fallback",
+    macro: null,
+    macroId: "built-in-xray-review",
+    buttonName: "X-Ray Review",
+    section: "assessment",
+  };
+}
+
+export interface RenderXrayReviewResult {
+  source: "workspace" | "built_in_fallback";
+  macroId: string;
+  buttonName: string;
+  section: EncounterSection;
+  runId: string;
+  html: string;
+  plainText: string;
+  answers: MacroAnswerMap;
+  regionsUsed: string[];
+  xrayDateUs: string;
+  alreadyApplied: boolean;
+}
+
+function isXrayDateQuestion(q: { label: string; dateInput?: boolean; dateFillFrom?: unknown }): boolean {
+  return Boolean(q.dateInput || q.dateFillFrom) || /\bdate\b/.test(q.label.toLowerCase());
+}
+
+/**
+ * Render NoteGoat's exact "X-Ray Review" macro the same way the encounter page's
+ * macro button does: default first options, date Fill From prefills, region
+ * prefills from the same X-Ray referral as the date, then the explicit X-Ray
+ * date / regions, show-if rules, drop-blank findings, prompt spans and
+ * bilateral pluralization. Never adds a billing charge.
+ */
+export function renderXrayReviewMacro(input: {
+  library: MacroLibraryConfig;
+  /** X-Ray completed/taken date; "" = use NoteGoat's own Fill From prefill. */
+  xrayDateUs: string;
+  /** Explicit regions; empty = use NoteGoat's own region prefill. */
+  regions: string[];
+  renderContext: MacroRenderContext;
+  dateContext: MacroDateContext;
+  existingSectionHtml: string;
+  existingMacroRuns: readonly EncounterMacroRunRecord[];
+  sectionOverride?: EncounterSection;
+}): RenderXrayReviewResult {
+  const resolved = findXrayReviewMacro(input.library);
+  const section = input.sectionOverride ?? resolved.section;
+  const runId = createEncounterMacroRunId();
+  const cleanRegions = input.regions.map((r) => r.trim()).filter(Boolean);
+
+  if (resolved.macro) {
+    const macro = resolved.macro;
+    const answers: MacroAnswerMap = {};
+    for (const q of macro.questions) {
+      answers[q.id] = q.multiSelect ? [] : (q.options[0] ?? "");
+    }
+    // NoteGoat's exact prefill order: dateFillFrom first, then region prefill.
+    Object.assign(answers, macroDatePrefills(macro.questions, input.dateContext));
+    Object.assign(answers, macroRegionPrefills(macro.questions, input.dateContext));
+
+    for (const q of macro.questions) {
+      const label = q.label.toLowerCase();
+      if (isXrayDateQuestion(q)) {
+        if (input.xrayDateUs) answers[q.id] = input.xrayDateUs;
+      } else if (cleanRegions.length > 0 && (q.multiSelect || /region|area|spine|body\s*part|review/i.test(label))) {
+        // Map caller regions ("Cervical", "Right Knee") onto the macro's own
+        // checkbox options ("cervical spine", "right knee") like the UI prefill.
+        const mapped = q.multiSelect ? regionAnswersForOptions({ regions: cleanRegions }, q.options) : cleanRegions;
+        answers[q.id] = q.multiSelect ? (mapped.length ? mapped : cleanRegions) : cleanRegions.join(", ");
+      }
+    }
+
+    const dropBlank = input.library.saltDefaults.dropBlankFindings === true;
+    const insertParts = macroInsertParts(macro.body, macro.questions, answers, { dropBlank });
+    let html = renderMacroTemplateWithPromptSpans(insertParts.template, insertParts.answers, input.renderContext, runId);
+    html = maybePluralizeForLaterality(html, insertParts.answers, macro.questions, macro.buttonName);
+    const plainText = htmlToPlainText(html);
+    const dateUsed =
+      input.xrayDateUs ||
+      macro.questions
+        .filter((q) => isXrayDateQuestion(q))
+        .map((q) => answers[q.id])
+        .find((v): v is string => typeof v === "string" && !!v.trim()) ||
+      "";
+    const regionsUsed = cleanRegions.length
+      ? cleanRegions
+      : macro.questions
+          .filter((q) => q.multiSelect)
+          .flatMap((q) => (Array.isArray(answers[q.id]) ? (answers[q.id] as string[]) : []));
+
+    return {
+      source: "workspace",
+      macroId: macro.id,
+      buttonName: resolved.buttonName,
+      section,
+      runId,
+      html,
+      plainText,
+      answers,
+      regionsUsed,
+      xrayDateUs: dateUsed,
+      alreadyApplied: isXrayMacroAlreadyApplied(input.existingSectionHtml, input.existingMacroRuns, macro.id, dateUsed, plainText),
+    };
+  }
+
+  const regionPhrase = cleanRegions.length > 0 ? " of the " + cleanRegions.join(", ") : "";
+  const html =
+    "<blockquote><strong><u>Radiological Exam<br></u></strong>I have reviewed the x-ray reports" +
+    escapeHtml(regionPhrase) +
+    "&nbsp;taken on " +
+    escapeHtml(input.xrayDateUs) +
+    "&nbsp;with the patient.</blockquote>";
+  const plainText = htmlToPlainText(html);
+  return {
+    source: "built_in_fallback",
+    macroId: resolved.macroId,
+    buttonName: resolved.buttonName,
+    section,
+    runId,
+    html,
+    plainText,
+    answers: { xray_date: input.xrayDateUs, ...(cleanRegions.length ? { regions: cleanRegions } : {}) },
+    regionsUsed: cleanRegions,
+    xrayDateUs: input.xrayDateUs,
+    alreadyApplied: isXrayMacroAlreadyApplied(input.existingSectionHtml, input.existingMacroRuns, resolved.macroId, input.xrayDateUs, plainText),
+  };
+}
+
+function isXrayMacroAlreadyApplied(
+  existingSectionHtml: string,
+  existingMacroRuns: readonly EncounterMacroRunRecord[],
+  macroId: string,
+  xrayDateUs: string,
+  renderedPlain: string,
+): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  if (renderedPlain && norm(htmlToPlainText(existingSectionHtml)).includes(norm(renderedPlain))) return true;
+  return existingMacroRuns.some(
+    (r) => r.macroId === macroId && (!xrayDateUs || htmlToPlainText(r.generatedText).includes(xrayDateUs)),
+  );
 }

@@ -58,6 +58,7 @@ import {
   type OrthopedicUpdatesInput,
   findMriEvaluationTreatment,
   findMriReviewedMacro,
+  findXrayReviewMacro,
   findSpecialistSentMacro,
   hasActivePlanCoverage,
   htmlToPlainText,
@@ -627,6 +628,8 @@ export const reportSessionPlanTool: ToolDef = {
           : null,
       };
     });
+    const xrayReferrals = asMriReferrals(patient.xray_referrals);
+    const xrayMacro = findXrayReviewMacro(cfg.macroLibrary);
     const mriTreatment = findMriEvaluationTreatment(cfg.billingLibrary);
     const todayUs = toUsDateString(now.toISOString().slice(0, 10));
     const mriEvalPrice = mriTreatment
@@ -749,6 +752,25 @@ export const reportSessionPlanTool: ToolDef = {
                 price_list_label: priceListLabelFor(todayUs, cfg.priceSchedules),
               }
             : { found: false },
+        },
+        xray_summary: {
+          referrals: xrayReferrals.map((r) => ({
+            center: r.center,
+            regions: r.regions,
+            sent_date: r.sentDate,
+            scheduled_date: r.scheduledDate,
+            completed_date: r.doneDate,
+            report_received_date: r.reportReceivedDate,
+            report_reviewed_date: r.reportReviewedDate,
+          })),
+          xray_review_macro: {
+            source: xrayMacro.source,
+            macro_id: xrayMacro.macroId,
+            button_name: xrayMacro.buttonName,
+            section: xrayMacro.section,
+          },
+          charge: "none",
+          hint: "For an X-Ray review day inside a treatment block, pass treatment_block.xray_reviews: [{ visit_date, xray_completed_date?, regions? }] to goat_advance_report_phase. It applies only the X-Ray Review macro before close/checkout and adds no billing charge.",
         },
         specialist_sent_summary: {
           referrals_with_sent_date: specSentRefs,
