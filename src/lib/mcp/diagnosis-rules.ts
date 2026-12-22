@@ -27,6 +27,7 @@ import type { BillingMacroLibraryConfig, DiagnosisBundle, DiagnosisMacro } from 
 import { plainText } from "@/lib/goat";
 import { diagnosisCodeKey, type PatientDiagnosisEntry } from "@/lib/patient-diagnoses";
 import { sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
+import { sortDiagnosisCodes } from "@/lib/mcp/diagnosis-order";
 
 export type MvaRole = "driver" | "passenger";
 
@@ -997,10 +998,12 @@ export function buildDiagnosisProposal(input: DiagnosisProposalInput): Diagnosis
     });
   }
 
+  // Mike's auto-order rule: place every code (existing, proposed, and manually
+  // included codes) top-down by region, S codes before M codes within a region.
   return {
     existing_diagnoses: existingDiagnoses,
-    proposed_additions: proposedAdditions,
-    proposed_final_order: finalOrder,
+    proposed_additions: sortDiagnosisCodes(proposedAdditions),
+    proposed_final_order: sortDiagnosisCodes(finalOrder),
     specialist_report_suggestions: specialistSuggestions,
     unbundled_regions: unbundledRegions,
     detected_inputs: {
