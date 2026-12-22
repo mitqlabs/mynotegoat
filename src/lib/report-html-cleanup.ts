@@ -332,6 +332,94 @@ function normalizeSpacing(root: Element) {
   }
 }
 
+/**
+ * PI Discharge Discussion: "MRI report returned positive findings. Patient was
+ * referred to {{SPECIALIST_NAME}}." When there is no specialist / pain
+ * management referral, SPECIALIST_NAME renders as "-" (or blank, "—", "N/A",
+ * "none"), which printed "Patient was referred to -.". Drop that referral
+ * sentence entirely in that case; with a real doctor name it is untouched.
+ */
+const BLANK_REFERRAL_SENTENCE = /[ \t\u00a0]*\bPatient was referred to[ \t\u00a0]*(?:[-\u2010-\u2015\u2212]|n\s*\/\s*a|none)?[ \t\u00a0]*\.(?!\S)/gi;
+const BLANK_NAMES = new Set(["", "-", "n/a", "na", "none"]);
+
+function isBlankReferralName(name: string): boolean {
+  const n = name.replace(/[\u00a0\u200b\uE000]/g, " ").replace(/[\u2010-\u2015\u2212]/g, "-").replace(/\s+/g, " ").trim().toLowerCase();
+  return BLANK_NAMES.has(n) || /^-+$/.test(n);
+}
+
+function omitBlankSpecialistReferralInRoot(root: Element): void {
+  if (!/referred to/i.test(root.textContent ?? "")) return;
+  const doc = root.ownerDocument;
+  const before = root.textContent ?? "";
+  const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
+  const texts: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) texts.push(node as Text);
+  // Sentence inside one text node (the normal case).
+  for (const t of texts) {
+    if (/referred to/i.test(t.data)) t.data = t.data.replace(BLANK_REFERRAL_SENTENCE, "");
+  }
+  // Sentence split across inline tags (e.g. the "-" inside its own <span>):
+  // work on each block's combined text.
+  const blocks = [root, ...Array.from(root.querySelectorAll("*")).filter((el) => BLOCK_TAGS.has(el.tagName.toUpperCase()))];
+  for (const block of blocks) {
+    const nodes: Text[] = [];
+    const w = doc.createTreeWalker(block, 4);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      // Only text that belongs directly to this block (not nested blocks).
+      let owner: Element | null = (n as Text).parentElement;
+      while (owner && owner !== block && !BLOCK_TAGS.has(owner.tagName.toUpperCase())) owner = owner.parentElement;
+      if (owner === block) nodes.push(n as Text);
+    }
+    if (nodes.length < 2) continue;
+    let joined = "";
+    const spans = nodes.map((n) => {
+      const start = joined.length;
+      joined += n.data;
+      return { n, start, end: joined.length };
+    });
+    const re = /[ \t\u00a0]*\bPatient was referred to\b([^.]*?)\./gi;
+    const cuts: Array<{ start: number; end: number }> = [];
+    for (let m = re.exec(joined); m; m = re.exec(joined)) {
+      if (isBlankReferralName(m[1])) cuts.push({ start: m.index, end: m.index + m[0].length });
+    }
+    for (const c of cuts.reverse()) {
+      for (const sp of spans) {
+        const a = Math.max(c.start, sp.start);
+        const b = Math.min(c.end, sp.end);
+        if (b > a) sp.n.data = sp.n.data.slice(0, a - sp.start) + sp.n.data.slice(b - sp.start);
+      }
+    }
+  }
+  if ((root.textContent ?? "") !== before) tidyAfterReferralRemoval(root);
+}
+
+/** After dropping a blank referral sentence: collapse doubled spaces and
+ *  drop spaces left at the start of a paragraph / line. */
+function tidyAfterReferralRemoval(root: Element): void {
+  const doc = root.ownerDocument;
+  const walker = doc.createTreeWalker(root, 4);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = n as Text;
+    t.data = t.data.replace(/([^\s\u00a0])[ \t\u00a0]{2,}(?=\S)/g, "$1 ");
+    // Start of a block, or right after a <br>: no leading spaces.
+    const parent = t.parentElement;
+    // (previousSibling is not implemented by the server DOM parser.)
+    const sibs: Node[] = parent ? Array.from(parent.childNodes) : [];
+    let prevIdx = sibs.indexOf(t) - 1;
+    let prev: Node | null = prevIdx >= 0 ? sibs[prevIdx] : null;
+    // Skip emptied inline wrappers (e.g. the <b></b> that held the "-").
+    while (prev && prev.nodeType === 1 && !BLOCK_TAGS.has((prev as Element).tagName.toUpperCase()) && (prev as Element).tagName.toUpperCase() !== "BR" && ((prev as Element).textContent ?? "") === "") {
+      prevIdx--;
+      prev = prevIdx >= 0 ? sibs[prevIdx] : null;
+    }
+    const atBlockStart = !prev && !!parent && (parent === root || BLOCK_TAGS.has(parent.tagName.toUpperCase()) || parent.tagName.toUpperCase() === "BODY");
+    const afterBr = !!prev && prev.nodeType === 1 && (prev as Element).tagName.toUpperCase() === "BR";
+    if ((atBlockStart || afterBr) && /^[ \t\u00a0]+\S/.test(t.data)) t.data = t.data.replace(/^[ \t\u00a0]+/, "");
+  }
+}
+
+
+
 /** Clean a rendered narrative report body (see the file comment). */
 export function cleanNarrativeReportHtml(html: string): string {
   const doc =
@@ -341,6 +429,7 @@ export function cleanNarrativeReportHtml(html: string): string {
   const root = doc.body;
   removeEmptySections(root);
   stripMarks(root);
+  omitBlankSpecialistReferralInRoot(root);
   removeEmptyElements(root);
   normalizeSpacing(root);
   return root.innerHTML;
