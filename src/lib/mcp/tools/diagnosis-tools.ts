@@ -10,6 +10,7 @@ import { z } from "zod";
 import { normalizeBillingMacroLibrary, type BillingMacroLibraryConfig } from "@/lib/billing-macros";
 import { sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
 import { isImagingFileName } from "@/lib/goat-docs";
+import { insertDiagnosesInOrder } from "@/lib/mcp/diagnosis-order";
 import { diagnosisCodeKey, PATIENT_DIAGNOSES_STORAGE_KEY, type PatientDiagnosisEntry } from "@/lib/patient-diagnoses";
 import { roleLabel } from "@/lib/mcp/access";
 import { extractChiefComplaints } from "@/lib/mcp/chief-complaints";
@@ -694,23 +695,28 @@ export const confirmApplyDiagnosesTool: ToolDef<typeof confirmApplyDiagnosesInpu
         addedEntries.push(entry);
       }
 
-      // Build final ordered list: previewed finalOrderKeys first, then any concurrently-added existing entries
-      const nextList: PatientDiagnosisEntry[] = [];
+      // Build final ordered list: previewed finalOrderKeys first (already in clinical
+      // order), then any concurrently-added existing entries.
+      const previewed: PatientDiagnosisEntry[] = [];
+      const concurrent: PatientDiagnosisEntry[] = [];
       const placed = new Set<string>();
       for (const key of p.finalOrderKeys) {
         const entry = currentByKey.get(key);
         if (entry && !placed.has(key)) {
           placed.add(key);
-          nextList.push(entry);
+          previewed.push(entry);
         }
       }
       for (const entry of current) {
         const key = diagnosisCodeKey(entry.code);
         if (!placed.has(key)) {
           placed.add(key);
-          nextList.push(entry);
+          concurrent.push(entry);
         }
       }
+      // Codes added to the chart after the preview (e.g. manually in NoteGoat) are
+      // placed in their clinical spot too, never left tacked onto the bottom.
+      const nextList: PatientDiagnosisEntry[] = insertDiagnosesInOrder(previewed, concurrent);
 
       // Idempotency: if nothing actually changed vs current, return repeat: true
       const unchanged =

@@ -16,6 +16,7 @@ import {
   runPrepareApplyDiagnoses,
   runSuggestDiagnoses,
 } from "../../src/lib/mcp/tools/diagnosis-tools";
+import { diagnosisRegionOf, insertDiagnosesInOrder, sortDiagnosisCodes } from "../../src/lib/mcp/diagnosis-order";
 import { PATIENT_DIAGNOSES_STORAGE_KEY, type PatientDiagnosisEntry } from "../../src/lib/patient-diagnoses";
 import { buildAccess } from "../../src/lib/mcp/access";
 import { KEYS } from "../../src/lib/mcp/records";
@@ -236,22 +237,24 @@ test("full proposal: Driver #1, Headaches #2, saved Cervical PI Bundle (with M99
   // Saved Cervical PI Bundle includes M99.01, followed immediately by Cervical MRI codes (M99.51, M50.10, M50.20, M50.93)
   const cervicalIdx = codes.indexOf("S13.4XXA");
   assert.equal(cervicalIdx, 2);
+  // Auto-order (Mike, 2026-12-22): S codes first, then structural (disc/stenosis),
+  // then other M (muscle spasm), then general pain, then segmental dysfunction.
   assert.deepEqual(codes.slice(2, 10), [
     "S13.4XXA",
-    "M54.2",
-    "M62.838",
-    "M99.01", // from saved Cervical PI Bundle!
     "M99.51", // positive cervical stenosis
     "M50.10", // cervical herniation/bulge
     "M50.20", // cervical herniation/bulge
     "M50.93", // C7-T1 bulge
+    "M62.838",
+    "M54.2",
+    "M99.01", // from saved Cervical PI Bundle!
   ]);
 
   // Thoracic PI Bundle next
   assert.deepEqual(codes.slice(10, 13), ["S23.3XXA", "M54.6", "M99.02"]);
 
   // Lumbar PI Bundle + Lumbar MRI bulge (M51.16, M51.17), NO M99.53 because stenosis was negated!
-  assert.deepEqual(codes.slice(13, 19), ["S33.5XXA", "M54.50", "M62.830", "M99.03", "M51.16", "M51.17"]);
+  assert.deepEqual(codes.slice(13, 19), ["S33.5XXA", "M51.16", "M51.17", "M62.830", "M54.50", "M99.03"]);
   assert.ok(!codes.includes("M99.53"), "Negated lumbar stenosis must NOT add M99.53");
 
   // Right Shoulder PI Bundle
@@ -669,4 +672,146 @@ test("MCP tools: list_diagnosis_bundles, suggest_diagnoses (with scanned PDF ski
 test("falls back to built-in bundles only when office has no saved bundles", () => {
   const lib = normalizeBillingMacroLibrary(null);
   assert.ok(lib.bundles.length > 0);
+});
+
+// ---- 6. Automatic diagnosis ordering (Mike, 2026-12-22) ----
+
+const dx = (code: string, description = code) => ({ code, description });
+
+test("auto-order: full top-down anatomical order (MVA → Head → Cervical → Thoracic → Lumbar → Shoulder → Elbow → Wrist/Hand → Hip → Knee → Ankle/Foot → other)", () => {
+  const shuffled = [
+    dx("M25.572", "Pain in left ankle and joints of left foot"),
+    dx("M25.561", "Pain in right knee"),
+    dx("E11.9", "Type 2 diabetes mellitus without complications"),
+    dx("M25.551", "Pain in right hip"),
+    dx("S63.501A", "Unspecified sprain of right wrist, initial encounter"),
+    dx("M77.10", "Lateral epicondylitis, unspecified elbow"),
+    dx("S43.401A", "Unspecified sprain of right shoulder joint, initial encounter"),
+    dx("S33.5XXA", "Sprain of ligaments of lumbar spine, initial encounter"),
+    dx("M54.6", "Pain in thoracic spine"),
+    dx("S13.4XXA", "Sprain of ligaments of cervical spine, initial encounter"),
+    dx("G44.309", "Post-traumatic headache, unspecified, not intractable"),
+    dx("V43.52XA", "Car driver injured in collision with other type car in traffic accident, initial encounter"),
+  ];
+  assert.deepEqual(sortDiagnosisCodes(shuffled).map((d) => d.code), [
+    "V43.52XA",
+    "G44.309",
+    "S13.4XXA",
+    "M54.6",
+    "S33.5XXA",
+    "S43.401A",
+    "M77.10",
+    "S63.501A",
+    "M25.551",
+    "M25.561",
+    "M25.572",
+    "E11.9",
+  ]);
+  // Region detection by code
+  assert.equal(diagnosisRegionOf(dx("M54.12")), "cervical");
+  assert.equal(diagnosisRegionOf(dx("M51.24")), "thoracic");
+  assert.equal(diagnosisRegionOf(dx("M51.17")), "lumbar");
+  assert.equal(diagnosisRegionOf(dx("M54.41")), "lumbar");
+  assert.equal(diagnosisRegionOf(dx("M48.06")), "lumbar");
+  assert.equal(diagnosisRegionOf(dx("M99.52")), "thoracic");
+  assert.equal(diagnosisRegionOf(dx("M25.431", "Pain in right wrist")), "wrist_hand");
+  assert.equal(diagnosisRegionOf(dx("S93.492A")), "ankle_foot");
+});
+
+test("auto-order: within a region, S codes before M codes; structural M before general pain before segmental dysfunction", () => {
+  const spine = [
+    dx("M99.01", "Segmental and somatic dysfunction of cervical region"),
+    dx("M54.2", "Cervicalgia"),
+    dx("M50.20", "Other cervical disc displacement, unspecified cervical region"),
+    dx("S13.4XXA", "Sprain of ligaments of cervical spine, initial encounter"),
+    dx("M54.12", "Radiculopathy, cervical region"),
+  ];
+  assert.deepEqual(sortDiagnosisCodes(spine).map((d) => d.code), ["S13.4XXA", "M50.20", "M54.12", "M54.2", "M99.01"]);
+
+  const lumbar = [
+    dx("M99.03"), dx("M54.50"), dx("S39.012A"), dx("M54.16"), dx("M51.16"),
+  ];
+  assert.deepEqual(sortDiagnosisCodes(lumbar).map((d) => d.code), ["S39.012A", "M54.16", "M51.16", "M54.50", "M99.03"]);
+
+  const knee = [dx("M25.561", "Pain in right knee"), dx("M23.91"), dx("S83.511A", "Sprain of anterior cruciate ligament of right knee, initial encounter")];
+  assert.deepEqual(sortDiagnosisCodes(knee).map((d) => d.code), ["S83.511A", "M23.91", "M25.561"]);
+
+  const ankle = [dx("M25.572"), dx("M25.472"), dx("S93.492A")];
+  assert.deepEqual(sortDiagnosisCodes(ankle).map((d) => d.code), ["S93.492A", "M25.472", "M25.572"]);
+
+  // Head: S06 concussion before G44 headache
+  assert.deepEqual(sortDiagnosisCodes([dx("G44.309"), dx("S06.0X0A")]).map((d) => d.code), ["S06.0X0A", "G44.309"]);
+
+  // Stable ties keep original order; nothing dropped or duplicated
+  const ties = [dx("M25.572"), dx("M25.571"), dx("M25.579")];
+  assert.deepEqual(sortDiagnosisCodes(ties).map((d) => d.code), ["M25.572", "M25.571", "M25.579"]);
+  const others = [dx("Z00.00"), dx("E11.9"), dx("V43.52XA")];
+  assert.deepEqual(sortDiagnosisCodes(others).map((d) => d.code), ["V43.52XA", "Z00.00", "E11.9"]);
+
+  // Concurrent manual additions are inserted in place without reshuffling existing entries
+  assert.deepEqual(
+    insertDiagnosesInOrder([dx("V43.52XA"), dx("M25.572"), dx("E11.9")], [dx("S93.492A"), dx("M25.472")]).map((d) => d.code),
+    ["V43.52XA", "S93.492A", "M25.472", "M25.572", "E11.9"],
+  );
+});
+
+test("MCP tools: manually adding S93.492A + M25.472 onto a chart with M25.572 saves S93.492A, M25.472, M25.572", async () => {
+  const savedLib = glendaleSavedLibrary();
+  const kvStore = new Map<string, { value: unknown; updatedAt: string | null }>([
+    ["casemate.billing-macros.v1", { value: savedLib, updatedAt: "ts-1" }],
+    [
+      PATIENT_DIAGNOSES_STORAGE_KEY,
+      {
+        value: {
+          "pat-ankle": [
+            { id: "pdx-ankle-pain", code: "M25.572", description: "Pain in left ankle and joints of left foot", source: "Diagnosis Macro", createdAt: "2026-12-01T00:00:00.000Z" },
+          ],
+        },
+        updatedAt: "ts-dx-1",
+      },
+    ],
+    [KEYS.files, { value: { folders: [], files: [] }, updatedAt: "ts-files-1" }],
+  ]);
+  const patient = {
+    id: "pat-ankle",
+    full_name: "Ankle, Test",
+    dob: "1990-05-10",
+    sex: "Female",
+    phone: null,
+    email: null,
+    address: null,
+    attorney: null,
+    case_status: "Active",
+    date_of_loss: "2026-11-25",
+    matrix: {},
+    alerts: [],
+    is_cash_patient: false,
+    location_id: null,
+    related_cases: null,
+    mri_referrals: [],
+    xray_referrals: [],
+    specialist_referrals: [],
+  } as unknown as PatientRowLite;
+  const caller = makeMockCaller({ kvStore, patient, encounters: [] });
+
+  const manual = [
+    { code: "S93.492A", description: "Sprain of other ligament of left ankle, initial encounter", source: "Manual" },
+    { code: "M25.472", description: "Effusion, left ankle", source: "Manual" },
+  ];
+  const prep = await runPrepareApplyDiagnoses(caller, { patient_id: "pat-ankle", include_codes: manual, include_specialist_pdfs: false }, NOW);
+  assert.equal(prep.ok, true);
+  if (!prep.ok) return;
+  const previewOrder = (prep.data.proposed_final_order as Array<{ code: string }>).map((x) => x.code);
+  assert.deepEqual(previewOrder, ["S93.492A", "M25.472", "M25.572"]);
+  const token = prep.data.confirm_token as string;
+  assert.ok(token);
+
+  const conf = await confirmApplyDiagnosesTool.run(caller, { confirm_token: token }, NOW);
+  assert.equal(conf.ok, true);
+  if (conf.ok) {
+    assert.deepEqual((conf.data.diagnoses as Array<{ code: string }>).map((x) => x.code), ["S93.492A", "M25.472", "M25.572"]);
+  }
+  const savedMap = kvStore.get(PATIENT_DIAGNOSES_STORAGE_KEY)?.value as Record<string, PatientDiagnosisEntry[]>;
+  assert.deepEqual(savedMap["pat-ankle"].map((e) => e.code), ["S93.492A", "M25.472", "M25.572"]);
+  assert.ok(savedMap["pat-ankle"].some((e) => e.id === "pdx-ankle-pain"), "existing entry kept (same id)");
 });
