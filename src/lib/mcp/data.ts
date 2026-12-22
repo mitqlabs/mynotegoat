@@ -131,6 +131,68 @@ export async function loadPatients(caller: McpCaller): Promise<PatientRowLite[] 
   return (await loadPatientData(caller))?.patients ?? null;
 }
 
+/**
+ * Fast single-patient read by exact id when folders are off and reader.patientById
+ * is available; falls back to loadPatients otherwise. Returns undefined on read error,
+ * null when not found.
+ */
+export async function loadPatientById(
+  caller: McpCaller,
+  patientId: string,
+): Promise<PatientRowLite | null | undefined> {
+  const id = patientId.trim();
+  if (!id) return null;
+  if (!foldersOn(caller) && caller.reader.patientById) {
+    const res = await caller.reader.patientById(caller.workspaceId, id);
+    if (!res.ok) return undefined;
+    return res.data;
+  }
+  const all = await loadPatients(caller);
+  if (!all) return undefined;
+  return all.find((p) => p.id === id) ?? null;
+}
+
+/**
+ * Fast-path patient list for tools that accept either an exact patient_id or a
+ * name/case query: when given an exact patient_id (or PT-... id) and folders are off,
+ * fetches ONLY that 1 row instead of paging the entire workspace.
+ */
+export async function loadPatientsForLookup(
+  caller: McpCaller,
+  query: string,
+  opts?: { isExplicitId?: boolean },
+): Promise<PatientRowLite[] | null> {
+  const q = query.trim();
+  if (q && !foldersOn(caller) && caller.reader.patientById && (opts?.isExplicitId || /^PT-/i.test(q))) {
+    const res = await caller.reader.patientById(caller.workspaceId, q);
+    if (!res.ok) return null;
+    if (res.data) return [res.data];
+    if (opts?.isExplicitId) return [];
+  }
+  return loadPatients(caller);
+}
+
+/** Run async work over items with bounded concurrency, preserving input order. */
+export async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (!items.length) return [];
+  const cap = Math.max(1, Math.min(limit, items.length));
+  const out = new Array<R>(items.length);
+  let next = 0;
+  async function worker() {
+    while (true) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: cap }, () => worker()));
+  return out;
+}
+
 /** Several workspace_kv rows. null = couldn't read. */
 export async function loadKv(caller: McpCaller, keys: string[]): Promise<Map<string, unknown> | null> {
   const res = await caller.reader.kv(caller.workspaceId, keys);

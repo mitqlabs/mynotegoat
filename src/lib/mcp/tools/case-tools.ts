@@ -13,6 +13,9 @@ import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { McpCaller } from "@/lib/mcp/session";
 import type { AppointmentRowLite, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, dollars, encounterChargeTotal, normalizeBilling, patientMoney, round2, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
+import { loadKv, loadPatientById } from "@/lib/mcp/data";
+import { normalizeMacroLibrary } from "@/lib/macro-templates";
+import { buildMacroChoicesForExam, type MacroRunLite } from "@/lib/mcp/macro-choices";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { canOpenNotes, chiefComplaintsFor, noteSectionText } from "@/lib/mcp/chief-complaints";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
@@ -505,17 +508,37 @@ export const readEncounterTool: ToolDef<typeof readEncounterInput> = {
   },
   async run(caller, args) {
     if (!canOpenNotes(caller)) return { ok: false, reason: "role", refusal: "Your NoteGoat role can't open encounter notes, so G.O.A.T. can't read notes for you." };
-    const [world, res] = await Promise.all([loadCaseWorld(caller, { appointments: false }), caller.reader.encounterNoteById(caller.workspaceId, args.encounter_id.trim())]);
-    if (!world) return { ok: false, refusal: CANT_VERIFY };
+    const [res, macroKv] = await Promise.all([
+      caller.reader.encounterNoteById(caller.workspaceId, args.encounter_id.trim()),
+      loadKv(caller, ["casemate.macro-library.v1"]),
+    ]);
     if (!res.ok) return { ok: false, refusal: CANT_VERIFY };
     const e = res.data;
     // Same office scoping as the other tools: the note's patient must be one this person can see.
-    const patient = e ? world.patients.find((p) => p.id === e.patient_id) : undefined;
+    const patient = e?.patient_id ? await loadPatientById(caller, e.patient_id) : null;
+    if (patient === undefined) return { ok: false, refusal: CANT_VERIFY };
     if (!e || (e.patient_id && !patient)) return { ok: false, reason: "input", refusal: "G.O.A.T. couldn't find that encounter. Use an encounter id from goat_list_encounters." };
     const soap = e.soap ?? {};
     const sections: Record<string, string> = {};
+    const rawSoap = {
+      subjective: typeof soap.subjective === "string" ? soap.subjective : "",
+      objective: typeof soap.objective === "string" ? soap.objective : "",
+      assessment: typeof soap.assessment === "string" ? soap.assessment : "",
+      plan: typeof soap.plan === "string" ? soap.plan : "",
+    };
     for (const k of ["subjective", "objective", "assessment", "plan"]) sections[k] = noteSectionText(typeof soap[k] === "string" ? (soap[k] as string) : "");
     for (const [k, v] of Object.entries(soap)) if (!(k in sections) && typeof v === "string") sections[k] = noteSectionText(v);
+    const rawMacroLib = macroKv?.get("casemate.macro-library.v1") as { templates?: unknown } | undefined;
+    const macroLibrarySource: "office" | "built_in" =
+      rawMacroLib && Array.isArray(rawMacroLib.templates) && rawMacroLib.templates.length ? "office" : "built_in";
+    const macroLibrary = normalizeMacroLibrary(rawMacroLib);
+    const macroRuns = Array.isArray(e.macro_runs) ? (e.macro_runs as MacroRunLite[]) : [];
+    const macroChoices = buildMacroChoicesForExam(
+      [{ soap: rawSoap, macroRuns }],
+      macroLibrary,
+      macroLibrarySource,
+      { includeSubjectiveFallback: true },
+    );
     const signed = e.signed === true;
     const name = displayName(patient?.full_name ?? e.patient_name);
     return {
@@ -531,6 +554,7 @@ export const readEncounterTool: ToolDef<typeof readEncounterInput> = {
         signed,
         status: signed ? "Signed" : "Unsigned",
         sections,
+        macro_choices: macroChoices,
       },
     };
   },

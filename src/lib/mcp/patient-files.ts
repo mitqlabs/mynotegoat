@@ -22,7 +22,48 @@ export function fileLines(foldersValue: unknown, files: FileRowLite[], patientId
   const folders = normalizeFolders(foldersValue);
   const ids = patientFolderIds(folders, patientId);
   const nameOf = new Map(folders.map((f) => [f.id, f.name]));
-  const mine = files.filter((f) => !f.deleted && ids.has(f.folder_id)).sort((a, b) => (b.created_at_record ?? "").localeCompare(a.created_at_record ?? ""));
+
+  // Merge SQL patient_files rows with casemate.files.v1 KV file entries (where MCP PDF/file saves write).
+  const byId = new Map<string, FileRowLite>();
+  for (const f of files) {
+    if (!f || f.deleted || !ids.has(f.folder_id)) continue;
+    byId.set(f.id, f);
+  }
+  const root = foldersValue && typeof foldersValue === "object" && !Array.isArray(foldersValue)
+    ? (foldersValue as { files?: unknown })
+    : null;
+  if (Array.isArray(root?.files)) {
+    for (const raw of root.files) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+      const id = typeof r.id === "string" ? r.id : "";
+      const folderId = typeof r.folderId === "string" ? r.folderId : typeof r.folder_id === "string" ? r.folder_id : "";
+      const name = typeof r.name === "string" ? r.name : "";
+      const deleted = r.deleted === true;
+      if (!id || !folderId || !name || deleted || !ids.has(folderId)) continue;
+      const mime = typeof r.mimeType === "string" ? r.mimeType : typeof r.mime_type === "string" ? r.mime_type : "";
+      const size = typeof r.sizeBytes === "number" ? r.sizeBytes : typeof r.size_bytes === "number" ? r.size_bytes : null;
+      const created =
+        typeof r.createdAt === "string"
+          ? r.createdAt
+          : typeof r.created_at_record === "string"
+            ? r.created_at_record
+            : typeof r.updatedAt === "string"
+              ? r.updatedAt
+              : null;
+      byId.set(id, {
+        id,
+        folder_id: folderId,
+        name,
+        mime_type: mime,
+        size_bytes: size,
+        deleted: false,
+        created_at_record: created,
+      });
+    }
+  }
+
+  const mine = [...byId.values()].sort((a, b) => (b.created_at_record ?? "").localeCompare(a.created_at_record ?? ""));
   return {
     count: mine.length,
     contents_shared: false,

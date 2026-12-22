@@ -1677,6 +1677,14 @@ export function extractObjectiveOrthopedic(objectiveHtml: string): OrthopedicTes
       }
       const sentenceName = orthoTestName(sentence);
       if (!sentenceName && !inOrtho) continue;
+      if (
+        !sentenceName &&
+        /^(?:positive|negative)\s+findings?\b[\s\S]*\b(?:may\s+indicat(?:e|es)|indicat(?:e|es)|suggest(?:s)?|rule\s+out|patholog(?:y|ies))\b/i.test(
+          sentence,
+        )
+      ) {
+        continue;
+      }
       if (!sentenceName && /\b(flex|exten|rotation|bending|degrees|°)/i.test(sentence)) continue;
       if (!sentenceName && MUSC_KEYWORDS.test(sentence) && !/\btest/i.test(sentence)) continue;
       for (const piece of splitOrthoList(sentence)) {

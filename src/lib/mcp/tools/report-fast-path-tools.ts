@@ -81,7 +81,16 @@ import {
 } from "@/lib/encounter-notes";
 import { normalizeReferralList } from "@/lib/imaging-dates";
 import type { MacroDateContext } from "@/lib/macro-date-sources";
-import { normalizeMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "@/lib/macro-templates";
+import {
+  normalizeMacroLibrary,
+  renderMacroTemplateWithPromptSpans,
+  type MacroLibraryConfig,
+  type MacroRenderContext,
+  type MacroTemplate,
+} from "@/lib/macro-templates";
+import { macroDatePrefills } from "@/lib/macro-date-sources";
+import { macroRegionPrefills } from "@/lib/macro-region-prefill";
+import { createEncounterMacroRunId } from "@/lib/encounter-notes";
 import { dateKey, normalizePriceSchedules, priceFor, priceListLabelFor, toUsDateString, type PriceScheduleConfig } from "@/lib/price-schedules";
 import type { TreatmentPlan } from "@/lib/treatment-plans";
 import {
@@ -96,7 +105,7 @@ import {
 } from "@/lib/treatment-plan-fill";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
-import { loadKv, loadPatients } from "@/lib/mcp/data";
+import { loadKv, loadPatientById, loadPatientsForLookup } from "@/lib/mcp/data";
 import type { EncounterFullRow, EncounterInsertRow } from "@/lib/mcp/encounter-writer";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import type { McpCaller } from "@/lib/mcp/session";
@@ -124,7 +133,7 @@ const reportPatientLookupShape = {
   date_of_loss: z.string().trim().min(1).max(40).optional().describe("Optional Date of Loss to disambiguate cases."),
 };
 
-function reportPatientArgOf(args: Record<string, unknown>): string {
+export function reportPatientArgOf(args: Record<string, unknown>): string {
   const base = patientArgOf(args);
   if (base) return base;
   return typeof args.patient_name === "string" ? args.patient_name.trim() : "";
@@ -181,7 +190,7 @@ export function mriBillingGateError(caller: McpCaller): ToolResult | null {
 
 // ---- Shared loaders & helpers ----------------------------------------------
 
-interface OfficeReportConfig {
+export interface OfficeReportConfig {
   macroLibrary: MacroLibraryConfig;
   billingLibrary: BillingMacroLibraryConfig;
   priceSchedules: PriceScheduleConfig;
@@ -191,7 +200,7 @@ interface OfficeReportConfig {
   macroLibrarySource: "office" | "built_in";
 }
 
-async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportConfig | null> {
+export async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportConfig | null> {
   const kv = await loadKv(caller, [
     MACRO_LIBRARY_KEY,
     BILLING_MACROS_KEY,
@@ -220,11 +229,11 @@ async function loadOfficeReportConfig(caller: McpCaller): Promise<OfficeReportCo
   return { macroLibrary, macroLibrarySource, billingLibrary, priceSchedules, treatmentPlansByPatient, treatmentPlanSettings };
 }
 
-function hasAnySoapText(enc: Pick<EncounterFullRow, "soap">): boolean {
+export function hasAnySoapText(enc: Pick<EncounterFullRow, "soap">): boolean {
   return encounterSections.some((s) => (enc.soap[s] ?? "").trim().length > 0);
 }
 
-function sortEncountersChrono(list: readonly EncounterFullRow[]): EncounterFullRow[] {
+export function sortEncountersChrono(list: readonly EncounterFullRow[]): EncounterFullRow[] {
   return [...list].sort((a, b) => {
     const da = dateKey(a.encounter_date) ?? 0;
     const db = dateKey(b.encounter_date) ?? 0;
@@ -243,26 +252,33 @@ function sortAppointmentsChrono(list: readonly AppointmentRowLite[]): Appointmen
 }
 
 /** Match NoteGoat's exact default saltSourceEncounter: most recent prior encounter with SOAP content. */
-function pickDefaultSourceEncounter(
+export function pickDefaultSourceEncounter(
   allEncounters: readonly EncounterFullRow[],
   targetDateUs: string,
   excludeEncounterId?: string,
+  opts?: { preferExam?: boolean },
 ): EncounterFullRow | null {
   const targetKey = dateKey(targetDateUs) ?? Number.MAX_SAFE_INTEGER;
   const prior = sortEncountersChrono(allEncounters)
     .filter((e) => e.id !== excludeEncounterId && (dateKey(e.encounter_date) ?? 0) < targetKey)
     .reverse();
+  if (opts?.preferExam !== false) {
+    const priorExam = prior.find(
+      (e) => classifyVisitKind(e.appointment_type) !== "regular_visit" && hasAnySoapText(e),
+    );
+    if (priorExam) return priorExam;
+  }
   return prior.find((e) => hasAnySoapText(e)) ?? prior[0] ?? null;
 }
 
-function normalizeDateToUs(raw: string | undefined, todayIso: string): string | null {
+export function normalizeDateToUs(raw: string | undefined, todayIso: string): string | null {
   if (!raw?.trim()) return null;
   const iso = parseDateInput(raw.trim(), todayIso);
   if (!iso) return null;
   return toUsDateString(iso);
 }
 
-function buildRenderContext(patient: PatientRowLite, visitDateUs: string): MacroRenderContext {
+export function buildRenderContext(patient: PatientRowLite, visitDateUs: string): MacroRenderContext {
   const full = displayName(patient.full_name);
   const parts = full.split(/\s+/).filter(Boolean);
   const first = parts[0] ?? "";
@@ -300,7 +316,7 @@ interface MriRefLike {
   reportReviewedDate?: string;
 }
 
-function asMriReferrals(raw: unknown): MriRefLike[] {
+export function asMriReferrals(raw: unknown): MriRefLike[] {
   const arr = Array.isArray(raw) ? raw.filter((x): x is object => Boolean(x) && typeof x === "object") : [];
   return normalizeReferralList(arr) as MriRefLike[];
 }
@@ -352,7 +368,7 @@ function asSpecialistReferralsWithSent(patient: PatientRowLite): Array<{
   return out;
 }
 
-function extractMriRegionsFromPatient(patient: PatientRowLite, mriDateUs?: string): string[] {
+export function extractMriRegionsFromPatient(patient: PatientRowLite, mriDateUs?: string): string[] {
   const refs = asMriReferrals(patient.mri_referrals);
   if (!refs.length) return [];
   // Prefer a referral whose doneDate/scheduledDate/reportReviewedDate matches mriDateUs.
@@ -376,7 +392,7 @@ function extractMriRegionsFromPatient(patient: PatientRowLite, mriDateUs?: strin
   return Array.from(regions);
 }
 
-function buildMacroDateContext(patient: PatientRowLite, visitDateUs: string): MacroDateContext {
+export function buildMacroDateContext(patient: PatientRowLite, visitDateUs: string): MacroDateContext {
   const matrix = (patient.matrix && typeof patient.matrix === "object"
     ? patient.matrix
     : {}) as Record<string, unknown>;
@@ -428,7 +444,7 @@ export const reportSessionPlanTool: ToolDef = {
     const arg = reportPatientArgOf(rawArgs as Record<string, unknown>);
     if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
 
-    const patients = await loadPatients(caller);
+    const patients = await loadPatientsForLookup(caller, arg, { isExplicitId: Boolean((rawArgs as Record<string, unknown>).patient_id) });
     if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
     const picked = pickCase(caller, patients, arg);
     if (!("patient" in picked)) return picked;
@@ -476,7 +492,7 @@ export const reportSessionPlanTool: ToolDef = {
       const existing = encByDate.get(dateUs) ?? [];
       if (existing.length > 0) continue;
       const kind = classifyVisitKind(a.appointment_type);
-      if (kind === "re_exam") unencounteredReExams.push(a);
+      if (kind === "re_exam" || kind === "discharge") unencounteredReExams.push(a);
       timeline.push({
         date: dateUs || a.date,
         visit_kind: kind,
@@ -501,7 +517,8 @@ export const reportSessionPlanTool: ToolDef = {
     // Per-re-exam planning with prior ROM & Musculature baselines.
     const reExams: Array<Record<string, unknown>> = [];
     for (const e of encounters) {
-      if (classifyVisitKind(e.appointment_type) !== "re_exam") continue;
+      const ek = classifyVisitKind(e.appointment_type);
+      if (ek !== "re_exam" && ek !== "discharge") continue;
       const dateUs = toUsDateString(e.encounter_date) || e.encounter_date;
       const source = pickDefaultSourceEncounter(encounters, dateUs, e.id);
       const baselineObj = source?.soap.objective || e.soap.objective || "";
@@ -531,6 +548,7 @@ export const reportSessionPlanTool: ToolDef = {
           ],
           cfg.macroLibrary,
           cfg.macroLibrarySource,
+          { includeSubjectiveFallback: true },
         ),
         current_rom: extractObjectiveRom(e.soap.objective),
         current_musculature: extractObjectiveMusculature(e.soap.objective),
@@ -567,6 +585,7 @@ export const reportSessionPlanTool: ToolDef = {
           source ? [{ soap: source.soap, macroRuns: source.macro_runs }] : [],
           cfg.macroLibrary,
           cfg.macroLibrarySource,
+          { includeSubjectiveFallback: true },
         ),
       });
     }
@@ -753,7 +772,7 @@ interface ExamChargePreview {
   preview: Record<string, unknown> | null;
 }
 
-function previewExamCharge(input: {
+export function previewExamCharge(input: {
   appointmentType: string;
   include: boolean;
   canBill: boolean;
@@ -804,14 +823,286 @@ function previewExamCharge(input: {
   };
 }
 
-function applyReexamObjectiveCleanup(soap: Record<EncounterSection, string>, appointmentType: string): void {
+export function applyReexamObjectiveCleanup(soap: Record<EncounterSection, string>, appointmentType: string): void {
   const kind = classifyVisitKind(appointmentType ?? "");
   if ((kind === "re_exam" || kind === "discharge") && soap.objective) {
     soap.objective = cleanInspectionLines(soap.objective).html;
   }
 }
 
-function examChargeAlreadyOn(charges: readonly EncounterChargeEntry[], charge: EncounterChargeEntry): boolean {
+export interface ReexamSectionOverrides {
+  assessment_macro?: string;
+  assessment_regions?: string[];
+  assessment_text?: string;
+  plan_macro?: string;
+  plan_text?: string;
+}
+
+function findMacroByNameOrId(library: MacroLibraryConfig, section: EncounterSection, query: string): MacroTemplate | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  const pool = (library.templates ?? []).filter((t) => t.active !== false && t.section === section);
+  return (
+    pool.find((t) => t.id.toLowerCase() === q) ??
+    pool.find((t) => t.buttonName.trim().toLowerCase() === q) ??
+    pool.find((t) => t.buttonName.trim().toLowerCase().includes(q)) ??
+    null
+  );
+}
+
+function renderOfficeMacroForSection(input: {
+  template: MacroTemplate;
+  section: EncounterSection;
+  patient: PatientRowLite;
+  visitDateUs: string;
+  regions?: string[];
+  nowIso: string;
+}): { html: string; run: EncounterMacroRunRecord } {
+  const ctx = buildRenderContext(input.patient, input.visitDateUs);
+  const dateCtx = buildMacroDateContext(input.patient, input.visitDateUs);
+  const runId = createEncounterMacroRunId();
+  const questions = input.template.questions ?? [];
+  const answers: Record<string, string | string[]> = {
+    ...macroDatePrefills(questions, dateCtx),
+    ...macroRegionPrefills(questions, dateCtx),
+  };
+  for (const q of questions) {
+    if (input.regions?.length && /mri|x_?ray|region|body|area/i.test(q.id + " " + q.label)) {
+      answers[q.id] = q.multiSelect ? input.regions : input.regions.join(", ");
+      continue;
+    }
+    if (answers[q.id]) continue;
+    if (q.options?.length && !q.multiSelect) {
+      answers[q.id] = q.options[0];
+    }
+  }
+  const html = renderMacroTemplateWithPromptSpans(input.template.body, answers, ctx, runId);
+  const run: EncounterMacroRunRecord = {
+    id: runId,
+    section: input.section,
+    macroId: input.template.id,
+    macroName: input.template.buttonName,
+    body: input.template.body,
+    answers,
+    generatedText: html,
+    createdAt: input.nowIso,
+    updatedAt: input.nowIso,
+  };
+  return { html, run };
+}
+
+function escapeSimpleHtml(v: string): string {
+  return v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function asParagraphHtml(text: string): string {
+  const t = text.trim();
+  if (!t) return "";
+  if (/^<[a-z]/i.test(t)) return t;
+  return "<p>" + escapeSimpleHtml(t) + "</p>";
+}
+
+/**
+ * Re-Exam / Discharge Assessment & Plan auto-selection + optional explicit overrides.
+ * Never blindly leaves Initial Exam "X-Ray Imaging Necessary" Assessment or New Patient
+ * Plan on a Re-Exam or Discharge.
+ */
+export function applyReexamAssessmentAndPlanRules(input: {
+  soap: Record<EncounterSection, string>;
+  macroRuns: EncounterMacroRunRecord[];
+  targetAppointmentType: string;
+  sourceAppointmentType: string;
+  visitDateUs: string;
+  patient: PatientRowLite;
+  macroLibrary: MacroLibraryConfig;
+  protectPlan: boolean;
+  nowIso: string;
+  overrides?: ReexamSectionOverrides;
+}): { assessmentAutoSelected: string | null; planAutoSelected: string | null } {
+  const targetKind = classifyVisitKind(input.targetAppointmentType);
+  const sourceKind = classifyVisitKind(input.sourceAppointmentType);
+  let assessmentAutoSelected: string | null = null;
+  let planAutoSelected: string | null = null;
+  const ov = input.overrides ?? {};
+
+  const replaceSectionRuns = (section: EncounterSection, nextRun?: EncounterMacroRunRecord) => {
+    for (let i = input.macroRuns.length - 1; i >= 0; i--) {
+      if (input.macroRuns[i].section === section) input.macroRuns.splice(i, 1);
+    }
+    if (nextRun) input.macroRuns.push(nextRun);
+  };
+
+  // ---- Assessment ----
+  if (ov.assessment_macro?.trim()) {
+    const tmpl = findMacroByNameOrId(input.macroLibrary, "assessment", ov.assessment_macro);
+    if (tmpl) {
+      const rendered = renderOfficeMacroForSection({
+        template: tmpl,
+        section: "assessment",
+        patient: input.patient,
+        visitDateUs: input.visitDateUs,
+        regions: ov.assessment_regions,
+        nowIso: input.nowIso,
+      });
+      input.soap.assessment = rendered.html;
+      replaceSectionRuns("assessment", rendered.run);
+      assessmentAutoSelected = "Explicit macro: " + tmpl.buttonName;
+    }
+  } else if (ov.assessment_text?.trim()) {
+    input.soap.assessment = asParagraphHtml(ov.assessment_text);
+    replaceSectionRuns("assessment");
+    assessmentAutoSelected = "Explicit assessment text";
+  } else if (targetKind === "re_exam" || targetKind === "discharge") {
+    const targetKey = dateKey(input.visitDateUs);
+    const mriRefs = asMriReferrals(input.patient.mri_referrals);
+    const mriSentToday = targetKey
+      ? mriRefs.filter((r) => r.sentDate && dateKey(r.sentDate) === targetKey)
+      : [];
+    const assessmentPlain = htmlToPlainText(input.soap.assessment ?? "");
+    const isInitialXrayAssessment =
+      /x-?ray\s+imaging\s+necessary|ordering\s+the\s+following\s+x-?rays/i.test(assessmentPlain);
+    const isStaleImagingOrder =
+      isInitialXrayAssessment ||
+      /mri\s+necessary|advanced\s+imaging\s+is\s+being\s+ordered/i.test(assessmentPlain);
+
+    if (mriSentToday.length > 0) {
+      const mriMacro = findMacroByNameOrId(input.macroLibrary, "assessment", "MRI Necessary");
+      const regions = [...new Set(mriSentToday.flatMap((r) => r.regions ?? []).filter(Boolean))];
+      if (mriMacro) {
+        const rendered = renderOfficeMacroForSection({
+          template: mriMacro,
+          section: "assessment",
+          patient: input.patient,
+          visitDateUs: input.visitDateUs,
+          regions,
+          nowIso: input.nowIso,
+        });
+        input.soap.assessment = rendered.html;
+        replaceSectionRuns("assessment", rendered.run);
+        assessmentAutoSelected = "MRI Necessary (matched MR Sent date " + input.visitDateUs + ")";
+      }
+    } else if (targetKind === "discharge" && isStaleImagingOrder) {
+      const tmpl =
+        findMacroByNameOrId(input.macroLibrary, "assessment", "No Further Imaging") ??
+        findMacroByNameOrId(input.macroLibrary, "assessment", "Progress");
+      if (tmpl) {
+        const rendered = renderOfficeMacroForSection({
+          template: tmpl,
+          section: "assessment",
+          patient: input.patient,
+          visitDateUs: input.visitDateUs,
+          nowIso: input.nowIso,
+        });
+        input.soap.assessment = rendered.html;
+        replaceSectionRuns("assessment", rendered.run);
+        assessmentAutoSelected = tmpl.buttonName + " (Discharge)";
+      } else {
+        input.soap.assessment =
+          "<p>Patient has reached maximum therapeutic improvement and no further imaging is indicated at discharge.</p>";
+        replaceSectionRuns("assessment");
+        assessmentAutoSelected = "Discharge Assessment (replaced stale imaging order)";
+      }
+    } else if (targetKind === "re_exam" && isInitialXrayAssessment) {
+      const tmpl =
+        findMacroByNameOrId(input.macroLibrary, "assessment", "Continue Conservative Care") ??
+        findMacroByNameOrId(input.macroLibrary, "assessment", "Progress");
+      if (tmpl) {
+        const rendered = renderOfficeMacroForSection({
+          template: tmpl,
+          section: "assessment",
+          patient: input.patient,
+          visitDateUs: input.visitDateUs,
+          nowIso: input.nowIso,
+        });
+        input.soap.assessment = rendered.html;
+        replaceSectionRuns("assessment", rendered.run);
+        assessmentAutoSelected = tmpl.buttonName + " (replaced Initial Exam X-Ray Assessment)";
+      } else {
+        input.soap.assessment =
+          "<p>Progress slow but steady. Continue conservative chiropractic care.</p>";
+        replaceSectionRuns("assessment");
+        assessmentAutoSelected = "Clean Re-Exam Assessment (replaced Initial Exam X-Ray Assessment)";
+      }
+    }
+  }
+
+  // ---- Plan (only when not protected by an active Treatment Plan) ----
+  if (!input.protectPlan) {
+    const ctx = buildRenderContext(input.patient, input.visitDateUs);
+    const mrLast = ctx.MR_MRS_MS_LAST_NAME || ctx.FULL_NAME || "Patient";
+    if (ov.plan_macro?.trim()) {
+      const tmpl = findMacroByNameOrId(input.macroLibrary, "plan", ov.plan_macro);
+      if (tmpl) {
+        const rendered = renderOfficeMacroForSection({
+          template: tmpl,
+          section: "plan",
+          patient: input.patient,
+          visitDateUs: input.visitDateUs,
+          nowIso: input.nowIso,
+        });
+        input.soap.plan = rendered.html;
+        replaceSectionRuns("plan", rendered.run);
+        planAutoSelected = "Explicit macro: " + tmpl.buttonName;
+      }
+    } else if (ov.plan_text?.trim()) {
+      input.soap.plan = asParagraphHtml(ov.plan_text);
+      replaceSectionRuns("plan");
+      planAutoSelected = "Explicit plan text";
+    } else if (targetKind === "discharge") {
+      const tmpl = findMacroByNameOrId(input.macroLibrary, "plan", "Completed Treatment");
+      if (tmpl) {
+        const rendered = renderOfficeMacroForSection({
+          template: tmpl,
+          section: "plan",
+          patient: input.patient,
+          visitDateUs: input.visitDateUs,
+          nowIso: input.nowIso,
+        });
+        input.soap.plan = rendered.html;
+        replaceSectionRuns("plan", rendered.run);
+        planAutoSelected = tmpl.buttonName + " (Discharge)";
+      } else {
+        input.soap.plan =
+          "<p>" + escapeSimpleHtml(mrLast) + " has completed their course of treatment. They are officially discharged from our care as of today.</p>";
+        replaceSectionRuns("plan");
+        planAutoSelected = "Completed Treatment (Discharge)";
+      }
+    } else if (targetKind === "re_exam") {
+      const planPlain = htmlToPlainText(input.soap.plan ?? "");
+      const looksLikeNewPatientPlan =
+        sourceKind === "initial_exam" &&
+        /an evaluation and examination was performed|comprehensive array of medical modalities|initial evaluation/i.test(
+          planPlain,
+        );
+      if (looksLikeNewPatientPlan) {
+        const tmpl = findMacroByNameOrId(input.macroLibrary, "plan", "Re-Exam");
+        if (tmpl) {
+          const rendered = renderOfficeMacroForSection({
+            template: tmpl,
+            section: "plan",
+            patient: input.patient,
+            visitDateUs: input.visitDateUs,
+            nowIso: input.nowIso,
+          });
+          input.soap.plan = rendered.html;
+          replaceSectionRuns("plan", rendered.run);
+          planAutoSelected = tmpl.buttonName + " (replaced New Patient Plan)";
+        } else {
+          input.soap.plan =
+            "<p>A re-evaluation and examination was performed on " +
+            escapeSimpleHtml(mrLast) +
+            " today. Treatment will continue as per the re-examination findings.</p>";
+          replaceSectionRuns("plan");
+          planAutoSelected = "Clean Re-Exam Plan (replaced New Patient Plan)";
+        }
+      }
+    }
+  }
+
+  return { assessmentAutoSelected, planAutoSelected };
+}
+
+export function examChargeAlreadyOn(charges: readonly EncounterChargeEntry[], charge: EncounterChargeEntry): boolean {
   if (charges.some((c) => c.id === charge.id)) return true;
   if (findExamEvaluationCharge(charges)) return true;
   return charges.some(
@@ -840,6 +1131,7 @@ interface CopyForwardPayload {
   protect_plan: boolean;
   /** Exam evaluation charge to add on confirm (null = none). */
   exam_charge?: EncounterChargeEntry | null;
+  section_overrides?: ReexamSectionOverrides;
 }
 
 export const copyForwardReexamTool: ToolDef = {
@@ -855,15 +1147,20 @@ export const copyForwardReexamTool: ToolDef = {
     ...reportPatientLookupShape,
     encounter_id: z.string().trim().min(1).max(120).optional().describe("Target re-exam encounter id (if already created)."),
     visit_date: z.string().trim().min(1).max(40).optional().describe("Target re-exam date (MM/DD/YYYY or YYYY-MM-DD). Used to locate the encounter or create one from a scheduled re-exam appointment."),
-    source_encounter_id: z.string().trim().min(1).max(120).optional().describe("Optional prior encounter id to copy from. Defaults to NoteGoat's exact Copy SOAP default (most recent prior encounter with SOAP text)."),
+    source_encounter_id: z.string().trim().min(1).max(120).optional().describe("Optional prior encounter id to copy from. Defaults to the most recent prior EXAM (Initial Exam or prior Re-Exam), never a Daily Note."),
     include_exam_charge: z.boolean().optional().describe("Re-Exam / Discharge targets: also add the office's exam evaluation charge (Established Patient Re-Evaluation / Patient Discharge Evaluation) unless one is already on the visit (default: true)."),
+    assessment_macro: z.string().trim().min(1).max(120).optional().describe('Optional Assessment macro name or id (e.g. "MRI Necessary", "Continue Conservative Care", "No Further Imaging", "Progress").'),
+    assessment_regions: z.array(z.string().trim().min(1).max(80)).max(12).optional().describe("Optional body regions for assessment_macro (e.g. MRI Necessary)."),
+    assessment_text: z.string().trim().min(1).max(4000).optional().describe("Optional explicit Assessment text/HTML override."),
+    plan_macro: z.string().trim().min(1).max(120).optional().describe('Optional Plan macro name or id (e.g. "Completed Treatment").'),
+    plan_text: z.string().trim().min(1).max(4000).optional().describe("Optional explicit Plan text/HTML override."),
   }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
     const args = rawArgs as Record<string, unknown>;
     const arg = reportPatientArgOf(args);
     if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
 
-    const patients = await loadPatients(caller);
+    const patients = await loadPatientsForLookup(caller, arg, { isExplicitId: Boolean(args.patient_id) });
     if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
     const picked = pickCase(caller, patients, arg);
     if (!("patient" in picked)) return picked;
@@ -967,6 +1264,25 @@ export const copyForwardReexamTool: ToolDef = {
       previewCopy.nextSoap.objective = cleaned.html;
       inspectionCleanup = cleaned.changes;
     }
+    const sectionOverrides: ReexamSectionOverrides = {
+      ...(str(args.assessment_macro).trim() ? { assessment_macro: str(args.assessment_macro).trim() } : {}),
+      ...(Array.isArray(args.assessment_regions) ? { assessment_regions: args.assessment_regions.map(String) } : {}),
+      ...(str(args.assessment_text).trim() ? { assessment_text: str(args.assessment_text).trim() } : {}),
+      ...(str(args.plan_macro).trim() ? { plan_macro: str(args.plan_macro).trim() } : {}),
+      ...(str(args.plan_text).trim() ? { plan_text: str(args.plan_text).trim() } : {}),
+    };
+    const autoSections = applyReexamAssessmentAndPlanRules({
+      soap: previewCopy.nextSoap,
+      macroRuns: previewCopy.nextMacroRuns,
+      targetAppointmentType: appointmentType,
+      sourceAppointmentType: sourceEnc.appointment_type,
+      visitDateUs: resolvedDateUs,
+      patient,
+      macroLibrary: cfg.macroLibrary,
+      protectPlan,
+      nowIso: now.toISOString(),
+      overrides: sectionOverrides,
+    });
     const examChargePreview = previewExamCharge({
       appointmentType,
       include: args.include_exam_charge !== false,
@@ -994,6 +1310,7 @@ export const copyForwardReexamTool: ToolDef = {
       expected_target_hash: expectedTargetHash,
       protect_plan: protectPlan,
       exam_charge: examChargePreview.charge,
+      ...(Object.keys(sectionOverrides).length ? { section_overrides: sectionOverrides } : {}),
     };
 
     const confirm_token = mintConfirmToken(
@@ -1044,6 +1361,8 @@ export const copyForwardReexamTool: ToolDef = {
           cfg.macroLibrarySource,
         ),
         inspection_cleanup: inspectionCleanup,
+        assessment_auto_selected: autoSections.assessmentAutoSelected,
+        plan_auto_selected: autoSections.planAutoSelected,
         exam_charge_preview: examChargePreview.preview,
         initial_orthopedic_tests: copyInitialOrthopedic,
         previous_orthopedic_tests: copyInitialExam
@@ -1080,9 +1399,8 @@ export const confirmCopyForwardReexamTool: ToolDef = {
     if (!opened.ok) return { ok: false, reason: opened.why === "expired" ? "expired" : "input", refusal: TOKEN_REFUSAL[opened.why] };
     const p = opened.claims.p;
 
-    const [cfg, patients] = await Promise.all([loadOfficeReportConfig(caller), loadPatients(caller)]);
-    if (!cfg || !patients) return { ok: false, reason: "error", refusal: CANT_READ };
-    const patient = patients.find((pt) => pt.id === p.patient_id);
+    const [cfg, patient] = await Promise.all([loadOfficeReportConfig(caller), loadPatientById(caller, p.patient_id)]);
+    if (!cfg || patient === undefined) return { ok: false, reason: "error", refusal: CANT_READ };
     if (!patient) return { ok: false, reason: "other", refusal: "That patient no longer exists. Nothing was saved." };
 
     for (let attempt = 0; attempt < SAVE_TRIES; attempt++) {
@@ -1134,6 +1452,18 @@ export const confirmCopyForwardReexamTool: ToolDef = {
         });
 
         applyReexamObjectiveCleanup(copied.nextSoap, p.appointment_type);
+        const autoSections = applyReexamAssessmentAndPlanRules({
+          soap: copied.nextSoap,
+          macroRuns: copied.nextMacroRuns,
+          targetAppointmentType: p.appointment_type,
+          sourceAppointmentType: sourceEnc.appointment_type,
+          visitDateUs: p.visit_date,
+          patient,
+          macroLibrary: cfg.macroLibrary,
+          protectPlan: p.protect_plan,
+          nowIso,
+          overrides: p.section_overrides,
+        });
         const examChargeToAdd = p.exam_charge ?? null;
         const row: EncounterInsertRow = {
           id: p.new_encounter_id,
@@ -1167,10 +1497,21 @@ export const confirmCopyForwardReexamTool: ToolDef = {
               sections_preserved: copied.preservedSections,
               macros_copied: copied.copiedMacroCount,
               rules_applied: copied.rulesApplied,
+              assessment_auto_selected: autoSections.assessmentAutoSelected,
+              plan_auto_selected: autoSections.planAutoSelected,
               exam_charge_added: examChargeToAdd,
               previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
               previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
               previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
+              macro_choices: buildMacroChoicesForExam(
+                [
+                  { soap: copied.nextSoap, macroRuns: copied.nextMacroRuns },
+                  { soap: sourceEnc.soap, macroRuns: sourceEnc.macro_runs },
+                ],
+                cfg.macroLibrary,
+                cfg.macroLibrarySource,
+                { includeSubjectiveFallback: true },
+              ),
               note: NOTHING_SENT,
             },
           };
@@ -1203,6 +1544,18 @@ export const confirmCopyForwardReexamTool: ToolDef = {
       });
 
       applyReexamObjectiveCleanup(copied.nextSoap, targetEnc.appointment_type);
+      const autoSections = applyReexamAssessmentAndPlanRules({
+        soap: copied.nextSoap,
+        macroRuns: copied.nextMacroRuns,
+        targetAppointmentType: targetEnc.appointment_type,
+        sourceAppointmentType: sourceEnc.appointment_type,
+        visitDateUs: p.visit_date,
+        patient,
+        macroLibrary: cfg.macroLibrary,
+        protectPlan: p.protect_plan,
+        nowIso,
+        overrides: p.section_overrides,
+      });
       const examChargeToAdd =
         p.exam_charge && !examChargeAlreadyOn(targetEnc.charges, p.exam_charge) ? p.exam_charge : null;
       // Idempotency: if the target already has identical plain text for every copied section
@@ -1259,10 +1612,21 @@ export const confirmCopyForwardReexamTool: ToolDef = {
             sections_preserved: copied.preservedSections,
             macros_copied: copied.copiedMacroCount,
             rules_applied: copied.rulesApplied,
+            assessment_auto_selected: autoSections.assessmentAutoSelected,
+            plan_auto_selected: autoSections.planAutoSelected,
             exam_charge_added: examChargeToAdd,
             previous_rom: extractObjectiveRom(sourceEnc.soap.objective),
             previous_musculature: extractObjectiveMusculature(sourceEnc.soap.objective),
-              previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
+            previous_orthopedic_tests: confirmPreviousOrthopedic(sourceEnc.soap.objective),
+            macro_choices: buildMacroChoicesForExam(
+              [
+                { soap: copied.nextSoap, macroRuns: copied.nextMacroRuns },
+                { soap: sourceEnc.soap, macroRuns: sourceEnc.macro_runs },
+              ],
+              cfg.macroLibrary,
+              cfg.macroLibrarySource,
+              { includeSubjectiveFallback: true },
+            ),
             note: NOTHING_SENT,
           },
         };
@@ -1284,7 +1648,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
 // TOOL 4 & 5: goat_update_reexam_findings + goat_confirm_update_reexam_findings
 // ============================================================================
 
-const romUpdateSchema = z.object({
+export const romUpdateSchema = z.object({
   region: z.string().trim().min(1).max(60),
   movement: z.string().trim().min(1).max(80),
   degrees: z
@@ -1297,7 +1661,7 @@ const romUpdateSchema = z.object({
   notes: z.string().trim().max(200).optional(),
 });
 
-const musculatureUpdatesSchema = z.object({
+export const musculatureUpdatesSchema = z.object({
   keep: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
   mark_off: z
     .array(
@@ -1336,7 +1700,7 @@ const orthoRefSchema = z.object({
   reason: z.string().trim().max(160).optional(),
 });
 
-const orthopedicUpdatesSchema = z.object({
+export const orthopedicUpdatesSchema = z.object({
   keep: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
   mark_negative: z
     .array(z.object({ region: z.string().trim().max(60).optional(), match: z.string().trim().min(1).max(300), result_text: z.string().trim().max(120).optional() }))
@@ -1358,7 +1722,7 @@ const orthopedicUpdatesSchema = z.object({
   add: z.array(z.object({ region: z.string().trim().max(60).optional(), text: z.string().trim().min(1).max(400) })).max(50).optional(),
 });
 
-const promptUpdatesSchema = z
+export const promptUpdatesSchema = z
   .array(
     z.object({
       section: z.enum(["subjective", "objective", "assessment", "plan"]).optional().describe("SOAP section of the prompt. Optional when the prompt is unambiguous."),
@@ -1404,6 +1768,7 @@ export const updateReexamFindingsTool: ToolDef = {
     rom_updates: z.array(romUpdateSchema).max(60).optional(),
     musculature_updates: musculatureUpdatesSchema.optional(),
     orthopedic_updates: orthopedicUpdatesSchema.optional().describe("Orthopedic test changes: keep, mark_negative, mark_off / remove, modify (old -> new), add."),
+    ortho_updates: orthopedicUpdatesSchema.optional().describe("Alias for orthopedic_updates."),
     prompt_updates: promptUpdatesSchema.optional().describe("Change any macro prompt chip in place (Subjective Pain, Duration, Frequency, Location, Provocative, Palliative, ...; Objective orthopedic / musculature / other prompts; Assessment / Plan prompts). Values must be exact NoteGoat macro options. The macro prompt chip is kept."),
   }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
@@ -1418,7 +1783,7 @@ export const updateReexamFindingsTool: ToolDef = {
       Boolean(muscUpdates?.modify?.length) ||
       Boolean(muscUpdates?.add?.length) ||
       Boolean(muscUpdates?.keep?.length);
-    const orthoUpdates = args.orthopedic_updates as OrthopedicUpdatesInput | undefined;
+    const orthoUpdates = (args.orthopedic_updates ?? args.ortho_updates) as OrthopedicUpdatesInput | undefined;
     const hasOrtho =
       Boolean(orthoUpdates?.mark_negative?.length) ||
       Boolean(orthoUpdates?.mark_off?.length) ||
@@ -1431,12 +1796,15 @@ export const updateReexamFindingsTool: ToolDef = {
       return { ok: false, reason: "input", refusal: "Please provide rom_updates, musculature_updates, orthopedic_updates and/or prompt_updates to preview." };
     }
 
-    const patients = await loadPatients(caller);
+    const patients = await loadPatientsForLookup(caller, arg, { isExplicitId: Boolean(args.patient_id) });
     if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
     const picked = pickCase(caller, patients, arg);
     if (!("patient" in picked)) return picked;
     const patient = picked.patient;
-    const encRes = await caller.encounters.encountersForPatient(caller.workspaceId, patient.id);
+    const [encRes, officeCfg] = await Promise.all([
+      caller.encounters.encountersForPatient(caller.workspaceId, patient.id),
+      loadOfficeReportConfig(caller),
+    ]);
     if (!encRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
 
     const encIdArg = str(args.encounter_id).trim();
@@ -1459,7 +1827,7 @@ export const updateReexamFindingsTool: ToolDef = {
     }
 
     let nextHtml = targetEnc.soap.objective ?? "";
-    const romCfg = romUpdates.length ? await loadOfficeReportConfig(caller) : null;
+    const romCfg = romUpdates.length ? officeCfg : null;
     const romRes = romUpdates.length
       ? applyObjectiveRomUpdates(
           nextHtml,
@@ -1497,7 +1865,7 @@ export const updateReexamFindingsTool: ToolDef = {
     let promptRes: ReturnType<typeof applyMacroPromptUpdates> | null = null;
     let promptCfg: OfficeReportConfig | null = null;
     if (promptUpdates.length) {
-      promptCfg = await loadOfficeReportConfig(caller);
+      promptCfg = officeCfg;
       if (!promptCfg) return { ok: false, reason: "error", refusal: CANT_READ };
       promptRes = applyMacroPromptUpdates(
         { ...targetEnc.soap, objective: nextHtml },
@@ -1558,6 +1926,25 @@ export const updateReexamFindingsTool: ToolDef = {
         orthopedic_diff: orthoRes.diff,
         initial_orthopedic_tests: initialOrthopedic,
         current_orthopedic_tests: extractObjectiveOrthopedic(targetEnc.soap.objective),
+        ...(officeCfg
+          ? {
+              macro_choices: buildMacroChoicesForExam(
+                [
+                  {
+                    soap: {
+                      ...targetEnc.soap,
+                      ...(promptRes ? promptRes.soap : {}),
+                      objective: nextHtml,
+                    },
+                    macroRuns: promptRes?.macroRuns ?? targetEnc.macro_runs,
+                  },
+                ],
+                officeCfg.macroLibrary,
+                officeCfg.macroLibrarySource,
+                { includeSubjectiveFallback: true },
+              ),
+            }
+          : {}),
         objective_preview: htmlToPlainText(nextHtml).slice(0, 2000),
         ...(promptRes
           ? {
@@ -1720,7 +2107,8 @@ export const applyMriReviewedTool: ToolDef = {
     "Step 1 of 2 (saves NOTHING). Auto-expands NoteGoat's exact 'MRIs reviewed' macro (checking workspace custom macros first, filling the MRI date and regions from the patient's MRI referrals if omitted, applying drop-blank rules) AND resolves the office's exact MRI evaluation charge using the effective-date Price Schedule for that visit date — with duplicate-macro and duplicate-charge protection. Returns a confirm_token for goat_confirm_apply_mri_reviewed.",
   input: z.object({
     ...reportPatientLookupShape,
-    mri_date: z.string().trim().min(1).max(40).describe("The MRI date Mike gives (MM/DD/YYYY or YYYY-MM-DD)."),
+    mri_completed_date: z.string().trim().min(1).max(40).optional().describe("The date the MRI was completed/taken (MM/DD/YYYY or YYYY-MM-DD) — NOT the review visit date. Preferred over mri_date."),
+    mri_date: z.string().trim().min(1).max(40).optional().describe("Backward-compatible alias for mri_completed_date: the date the MRI was completed/taken (MM/DD/YYYY or YYYY-MM-DD), NOT the review visit date."),
     encounter_id: z.string().trim().min(1).max(120).optional().describe("Optional target encounter id. If omitted, resolves by visit_date, then encounter on mri_date, then latest unsigned encounter on/after mri_date."),
     visit_date: z.string().trim().min(1).max(40).optional().describe("Optional visit date of the encounter where the MRI review is documented."),
     regions: z.array(z.string().trim().min(1).max(80)).max(12).optional().describe("Optional MRI body regions (auto-prefilled from the patient's MRI referrals on file if omitted)."),
@@ -1736,12 +2124,13 @@ export const applyMriReviewedTool: ToolDef = {
     const addCharge = args.add_charge !== false;
     const billingErrEarly = addCharge ? mriBillingGateError(caller) : null;
 
-    const mriDateUs = normalizeDateToUs(str(args.mri_date), isoDateInZone(now, caller.timezone));
+    const rawMriDate = str(args.mri_completed_date).trim() || str(args.mri_date).trim();
+    const mriDateUs = normalizeDateToUs(rawMriDate, isoDateInZone(now, caller.timezone));
     if (!mriDateUs) {
-      return { ok: false, reason: "input", refusal: "Please provide a valid mri_date (MM/DD/YYYY or YYYY-MM-DD)." };
+      return { ok: false, reason: "input", refusal: "Please provide a valid mri_completed_date (or mri_date) in MM/DD/YYYY or YYYY-MM-DD format (the date the MRI was taken/completed, not the review date)." };
     }
 
-    const patients = await loadPatients(caller);
+    const patients = await loadPatientsForLookup(caller, arg, { isExplicitId: Boolean(args.patient_id) });
     if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
     const picked = pickCase(caller, patients, arg);
     if (!("patient" in picked)) return picked;
@@ -1913,6 +2302,7 @@ export const applyMriReviewedTool: ToolDef = {
           macro_id: macroRes.macroId,
           button_name: macroRes.buttonName,
           section: macroRes.section,
+          mri_completed_date: mriDateUs,
           mri_date: mriDateUs,
           regions: macroRes.regionsUsed,
           rendered_text: macroRes.plainText,
@@ -2002,6 +2392,7 @@ export const confirmApplyMriReviewedTool: ToolDef = {
             already_saved: true,
             encounter_id: enc.id,
             visit_date: p.visit_date,
+            mri_completed_date: p.mri_date,
             mri_date: p.mri_date,
             macro_applied: false,
             charge_added: false,
@@ -2069,6 +2460,7 @@ export const confirmApplyMriReviewedTool: ToolDef = {
             saved: true,
             encounter_id: enc.id,
             visit_date: p.visit_date,
+            mri_completed_date: p.mri_date,
             mri_date: p.mri_date,
             section: p.section,
             macro_applied: appliedMacroNow,
@@ -2139,7 +2531,7 @@ export const applySpecialistSentMacroTool: ToolDef = {
     const arg = reportPatientArgOf(args);
     if (!arg) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
 
-    const patients = await loadPatients(caller);
+    const patients = await loadPatientsForLookup(caller, arg, { isExplicitId: Boolean(args.patient_id) });
     if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
     const picked = pickCase(caller, patients, arg);
     if (!("patient" in picked)) return picked;

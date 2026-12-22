@@ -26,7 +26,7 @@
 import { z } from "zod";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
-import { loadPatients } from "@/lib/mcp/data";
+import { loadPatientById, loadPatientsForLookup, mapLimit } from "@/lib/mcp/data";
 import type { AppointmentRowLite } from "@/lib/mcp/reader";
 import type { McpCaller } from "@/lib/mcp/session";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
@@ -196,10 +196,10 @@ async function prepare(caller: McpCaller, a: z.infer<typeof previewInput>, now: 
   if (!e.ok) return { ok: false, reason: "input", refusal: e.refusal };
   if (s.iso && e.iso && s.iso > e.iso) return { ok: false, reason: "input", refusal: "Nothing was saved. start_date is after end_date." };
 
-  const patients = await loadPatients(caller);
-  if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
   const who = patientArgOf(a);
   if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT + " Nothing was saved." };
+  const patients = await loadPatientsForLookup(caller, who, { isExplicitId: Boolean(a.patient_id) });
+  if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
   const picked = pickCase(caller, patients, who);
   if (!("patient" in picked)) return picked.ok ? { ok: true, data: { ...picked.data, nothing_saved: true } } : picked;
   const person = picked.patient;
@@ -273,9 +273,11 @@ async function confirm(caller: McpCaller, a: z.infer<typeof confirmInput>, now: 
   const check = openConfirmToken<Claims>(caller.confirmSecret, a.confirm_token, { k: KIND, u: caller.userId, w: caller.workspaceId }, now.getTime());
   if (!check.ok) return { ok: false, reason: check.why === "expired" ? "expired" : "other", refusal: TOKEN_REFUSAL[check.why] };
   const { pid, ids } = check.claims.p;
-  const patients = await loadPatients(caller);
-  if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
-  const person = patients.find((p) => p.id === pid);
+  const [person, apptsRes] = await Promise.all([
+    loadPatientById(caller, pid),
+    caller.reader.appointments(caller.workspaceId, { patientIds: [pid] }),
+  ]);
+  if (person === undefined) return { ok: false, reason: "error", refusal: CANT_READ };
   if (!person) return { ok: false, reason: "other", refusal: "That case isn't in NoteGoat anymore, so nothing was saved." };
 
   const checkedIn: Array<{ appointment_id: string; date: string; time: string; visit: string }> = [];
@@ -283,40 +285,47 @@ async function confirm(caller: McpCaller, a: z.infer<typeof confirmInput>, now: 
   const skipped: Array<{ appointment_id: string; date: string; current_status: string; reason: string }> = [];
   let failed = 0;
 
-  for (const id of ids) {
-    // Re-read right before writing: only a row that is STILL "Scheduled" is touched.
-    const res = await caller.reader.appointments(caller.workspaceId, { patientIds: [pid] });
-    if (!res.ok) {
+  if (!apptsRes.ok) {
+    for (const id of ids) {
       skipped.push({ appointment_id: id, date: "", current_status: "", reason: "Couldn't re-read the appointment, left untouched" });
       failed += 1;
-      continue;
     }
-    const row = res.data.find((x) => x.id === id && x.patient_id === pid);
-    const dateIso = row ? apptDateIso(row.date) : "";
-    const date = dateIso ? usDate(dateIso) : row?.date ?? "";
-    if (!row) {
-      skipped.push({ appointment_id: id, date: "", current_status: "", reason: "Appointment no longer exists" });
-      continue;
+  } else {
+    const byId = new Map(apptsRes.data.filter((x) => x.patient_id === pid).map((x) => [x.id, x]));
+    const toWrite: Array<{ id: string; view: { appointment_id: string; date: string; time: string; visit: string } }> = [];
+    for (const id of ids) {
+      const row = byId.get(id);
+      const dateIso = row ? apptDateIso(row.date) : "";
+      const date = dateIso ? usDate(dateIso) : row?.date ?? "";
+      if (!row) {
+        skipped.push({ appointment_id: id, date: "", current_status: "", reason: "Appointment no longer exists" });
+        continue;
+      }
+      const view = { appointment_id: id, date, time: time12(row.start_time), visit: row.appointment_type || "Appointment" };
+      const label = statusLabel(row.status);
+      if (label === "Checked In") {
+        already.push(view);
+        continue;
+      }
+      if (!isStoredScheduled(row.status)) {
+        skipped.push({ ...view, current_status: label === "Other" ? row.status : label, reason: "Changed since the preview, left untouched" });
+        continue;
+      }
+      toWrite.push({ id, view });
     }
-    const view = { appointment_id: id, date, time: time12(row.start_time), visit: row.appointment_type || "Appointment" };
-    const label = statusLabel(row.status);
-    if (label === "Checked In") {
-      already.push(view);
-      continue;
-    }
-    if (!isStoredScheduled(row.status)) {
-      skipped.push({ ...view, current_status: label === "Other" ? row.status : label, reason: "Changed since the preview, left untouched" });
-      continue;
-    }
-    // Guarded write: UPDATE ... WHERE status = 'Scheduled' (compare-and-swap).
-    const w = await caller.appointmentStatus.checkInScheduledAppointment(caller.workspaceId, pid, id);
-    if (w.ok) {
-      checkedIn.push(view);
-    } else if (w.conflict) {
-      skipped.push({ ...view, current_status: "", reason: "Changed right before saving, left untouched" });
-    } else {
-      failed += 1;
-      skipped.push({ ...view, current_status: "Scheduled", reason: "Couldn't save: " + w.error });
+    const results = await mapLimit(toWrite, 6, async ({ id, view }) => ({
+      view,
+      w: await caller.appointmentStatus.checkInScheduledAppointment(caller.workspaceId, pid, id),
+    }));
+    for (const { view, w } of results) {
+      if (w.ok) {
+        checkedIn.push(view);
+      } else if (w.conflict) {
+        skipped.push({ ...view, current_status: "", reason: "Changed right before saving, left untouched" });
+      } else {
+        failed += 1;
+        skipped.push({ ...view, current_status: "Scheduled", reason: "Couldn't save: " + w.error });
+      }
     }
   }
 

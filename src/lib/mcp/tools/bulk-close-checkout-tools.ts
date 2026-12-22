@@ -24,7 +24,7 @@ import type { EncounterChargeEntry } from "@/lib/encounter-notes";
 import { toUsDateString } from "@/lib/price-schedules";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
-import { loadPatients } from "@/lib/mcp/data";
+import { loadPatientsForLookup, mapLimit } from "@/lib/mcp/data";
 import type { EncounterFullRow } from "@/lib/mcp/encounter-writer";
 import type { AppointmentRowLite } from "@/lib/mcp/reader";
 import type { McpCaller } from "@/lib/mcp/session";
@@ -529,7 +529,7 @@ export const closeAndCheckoutEncountersTool: ToolDef = {
       return { ok: false, reason: "input", refusal: `start_date (${startIso}) is after end_date (${endIso}).` };
     }
 
-    const patients = await loadPatients(caller);
+    const patients = await loadPatientsForLookup(caller, patientQuery, { isExplicitId: Boolean(args.patient_id) });
     if (!patients) return { ok: false, reason: "error", refusal: CANT_READ };
     const picked = pickCase(caller, patients, patientQuery);
     if (!("patient" in picked)) return picked.ok ? { ok: true, data: { ...picked.data, saved: false } } : picked;
@@ -659,8 +659,8 @@ export const confirmCloseAndCheckoutEncountersTool: ToolDef = {
     const blockedMissingCharges: Array<Extract<ExecuteCloseCheckoutResult, { status: "blocked_missing_charges" }>> = [];
     const skipped: Array<Extract<ExecuteCloseCheckoutResult, { status: "skipped" }>> = [];
 
-    for (const target of p.targets) {
-      const res = await executeCloseAndCheckoutTarget(
+    const results = await mapLimit(p.targets, 6, (target) =>
+      executeCloseAndCheckoutTarget(
         caller,
         {
           encounter_id: target.encounter_id,
@@ -670,7 +670,9 @@ export const confirmCloseAndCheckoutEncountersTool: ToolDef = {
           action: target.action,
         },
         nowIso,
-      );
+      ),
+    );
+    for (const res of results) {
       if (res.status === "ok") completed.push(res);
       else if (res.status === "blocked_missing_charges") blockedMissingCharges.push(res);
       else skipped.push(res);

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { AppointmentRowLite, EncounterNoteTextRow, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
-import { loadPatientData } from "@/lib/mcp/data";
+import { foldersOn, loadPatientById, loadPatientData, type PatientData } from "@/lib/mcp/data";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { canOpenNotes, chiefComplaintsFor } from "@/lib/mcp/chief-complaints";
 import { patientFilesFor } from "@/lib/mcp/patient-files";
@@ -98,7 +98,17 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
   async run(caller, args, now) {
     const who = patientArgOf(args);
     if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
-    const data0 = await loadPatientData(caller);
+    let data0: PatientData | null = null;
+    if (!foldersOn(caller) && caller.reader.patientById && (args.patient_id || /^PT-/i.test(who))) {
+      const single = await loadPatientById(caller, who);
+      if (single === undefined) return { ok: false, refusal: CANT_VERIFY };
+      if (single) {
+        data0 = { patients: [single], folderOf: new Map(), folders: { people: {}, notes: [], todos: [] } };
+      }
+    }
+    if (!data0) {
+      data0 = await loadPatientData(caller);
+    }
     if (!data0) return { ok: false, refusal: CANT_VERIFY };
     const patients = data0.patients;
     const pick = pickPatient(caller, patients, who);
