@@ -24,7 +24,9 @@ import { appointmentRowFrom, patientRowFrom } from "@/lib/cloud-rows";
 import { closedDateHit } from "@/lib/closed-date-booking";
 import { bookingType, finishDraft, firstOpenTime, parseBookingTime, snapToOfficeHours, type BookingDraft } from "@/lib/goat-booking";
 import { resolveRequestedDay } from "@/lib/goat-howto";
+import { normalizeAttorneyKey } from "@/lib/attorney-name";
 import { normalizeCaseStatusSettings } from "@/lib/case-statuses";
+import { isSelfRepresentedAttorney } from "@/lib/attorney-picker";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { normalizeKeyDates } from "@/lib/key-dates";
 import { isObviouslyBadPatientName, officeDefaultsForDraft, reviewCasePopup, scheduleCaseLabel } from "@/lib/new-patient-intake";
@@ -42,7 +44,7 @@ import { TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/con
 import { CANT_VERIFY, CASE_STATUSES_KEY, type McpCaller } from "@/lib/mcp/session";
 import { loadKv, loadPatients } from "@/lib/mcp/data";
 import { roleLabel } from "@/lib/mcp/access";
-import { KEYS, toScheduleRecord } from "@/lib/mcp/records";
+import { KEYS, normalizeContacts, toScheduleRecord } from "@/lib/mcp/records";
 import { intakeIndexOf } from "@/lib/mcp/tools/case-context";
 import { pickPatient } from "@/lib/mcp/tools/read-tools";
 import {
@@ -144,8 +146,14 @@ const NOTHING_SENT = "No text or email is sent by G.O.A.T.+.";
 // ---- Add New Patient ---------------------------------------------------------------
 
 const newPatientInput = z.object({
-  first_name: z.string().min(1).max(60).describe("Patient's first name."),
-  last_name: z.string().min(1).max(60).describe("Patient's last name."),
+  first_name: z.string().max(60).optional().describe("Patient's first name. Required unless full_name is given."),
+  last_name: z.string().max(60).optional().describe("Patient's last name. Required unless full_name is given."),
+  full_name: z.string().max(120).optional().describe('Full name instead of first_name + last_name: "First Last" or "Last, First".'),
+  doi: z.string().max(20).optional().describe("Same as date_of_injury (either name works)."),
+  dob: z.string().max(20).optional().describe("Same as date_of_birth (either name works)."),
+  location_id: z.string().max(80).optional().describe("Same as location (location id or name)."),
+  case_number: z.string().max(40).optional().describe("Optional. NoteGoat builds the Case # itself from the date of injury and name; if given it must match that, otherwise it is refused."),
+  case_status: z.string().max(40).optional().describe("Optional. A new case always starts with the office's starting Case Status (Active), the same as + Case."),
   phone: z.string().max(40).optional().describe("Patient's phone number (10 digits). Optional: leave it out (or blank) when there is no phone."),
   date_of_injury: z.string().max(20).optional().describe("MM/DD/YYYY. Leave out when not known yet (it can be added later in NoteGoat). Ignored for cash patients."),
   date_of_loss: z.string().max(20).optional().describe("Same as date_of_injury (either name works)."),
@@ -186,9 +194,24 @@ function dupSummary(p: { id: string; full_name: string; dob: string; date_of_los
 }
 
 async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatientInput>, now: Date): Promise<ToolResult> {
-  const first = cleanString(a.first_name).replace(/\s+/g, " ");
-  const last = cleanString(a.last_name).replace(/\s+/g, " ");
+  let first = cleanString(a.first_name).replace(/\s+/g, " ");
+  let last = cleanString(a.last_name).replace(/\s+/g, " ");
+  const fullIn = cleanString(a.full_name).replace(/\s+/g, " ");
+  if ((!first || !last) && fullIn) {
+    if (fullIn.includes(",")) {
+      const [l, f] = fullIn.split(",").map((x) => x.trim());
+      last = last || l;
+      first = first || f;
+    } else {
+      const parts = fullIn.split(" ");
+      if (parts.length >= 2) {
+        first = first || parts.slice(0, -1).join(" ");
+        last = last || parts[parts.length - 1];
+      }
+    }
+  }
   const problems: string[] = [];
+  if (!first || !last) problems.push("Both a first and last name are needed (first_name + last_name, or full_name).");
   if (isObviouslyBadPatientName(first, last)) problems.push("That doesn't look like a real first and last name.");
   const phoneRaw = cleanString(a.phone);
   const phoneProblem = optionalPatientPhoneProblem(phoneRaw);
@@ -197,7 +220,7 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
   const caseType = cleanString(a.case_type).toLowerCase();
   if (caseType && !/^(pi|personal injury|personal-injury|cash|cash patient|non-pi|non pi)$/.test(caseType)) problems.push('case_type must be "PI" or "Cash".');
   const cash = a.cash_patient === true || /^cash|^non/.test(caseType);
-  const doiIn = cleanString(a.date_of_injury) || cleanString(a.date_of_loss);
+  const doiIn = cleanString(a.date_of_injury) || cleanString(a.date_of_loss) || cleanString(a.doi);
   let doi = "";
   if (!cash && doiIn) {
     const iso = realDate(doiIn);
@@ -206,8 +229,9 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
     else doi = iso;
   }
   let dob = "";
-  if (cleanString(a.date_of_birth)) {
-    const iso = realDate(a.date_of_birth);
+  const dobIn = cleanString(a.date_of_birth) || cleanString(a.dob);
+  if (dobIn) {
+    const iso = realDate(dobIn);
     if (!iso || iso >= today) problems.push("Date of birth must be a real past date like 07/21/1985 (or left out).");
     else dob = iso;
   }
@@ -224,10 +248,10 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
   let locationId = "";
   if (locs.length === 1) locationId = locs[0].id;
   else if (locs.length > 1) {
-    const v = cleanString(a.location).toLowerCase();
+    const v = (cleanString(a.location) || cleanString(a.location_id)).toLowerCase();
     const hit = v ? locs.find((l) => l.id.toLowerCase() === v || l.nickname.trim().toLowerCase() === v || l.name.trim().toLowerCase() === v) : undefined;
     if (hit) locationId = hit.id;
-    else problems.push(v ? `There is no location called "${a.location}".` : "Which location is this patient at?");
+    else problems.push(v ? `There is no location called "${cleanString(a.location) || cleanString(a.location_id)}".` : "Which location is this patient at?");
     if (!hit) problems.push(`The locations are: ${locs.map((l) => locationLabel(l)).join(", ")}.`);
   }
   if (visitIso && caller.access.access("appointments") !== "edit") {
@@ -237,7 +261,7 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
 
   const [patients, kv] = await Promise.all([
     loadPatients(caller),
-    loadKv(caller, [KEYS.schedule, APPOINTMENT_TYPES_KEY, KEYS.keyDates, CASE_STATUSES_KEY]),
+    loadKv(caller, [KEYS.schedule, APPOINTMENT_TYPES_KEY, KEYS.keyDates, CASE_STATUSES_KEY, KEYS.contacts]),
   ]);
   if (!patients || !kv) return { ok: false, refusal: CANT_VERIFY, reason: "error" };
 
@@ -252,6 +276,16 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
   const sameDob = dob ? sameName.filter((p) => duplicateDateIso(p.dob) === dob && !sameCase.has(p.id)) : [];
   const exact = [...patients.filter((p) => sameCase.has(p.id)), ...sameDob];
   const nameOnly = sameName.filter((p) => !exact.some((e) => e.id === p.id));
+  // Same phone + same date of injury (a different spelling of the name) is also surfaced.
+  const phoneKey = phoneDigits(phoneRaw);
+  const phoneDoi = phoneKey.length === 10 && doi
+    ? patients.filter((p) => phoneDigits(p.phone ?? "") === phoneKey && duplicateDateIso(p.date_of_loss) === doi && !sameCase.has(p.id) && !sameName.includes(p))
+    : [];
+  const potentialDuplicates = [
+    ...exact.map((p) => ({ ...dupSummary(p), why: "Same name and same date of birth or injury" })),
+    ...nameOnly.map((p) => ({ ...dupSummary(p), why: "Same name" })),
+    ...phoneDoi.map((p) => ({ ...dupSummary(p), why: "Same phone and same date of injury" })),
+  ].slice(0, 8);
   if (exact.length && a.allow_duplicate !== true) {
     return {
       ok: true,
@@ -260,6 +294,7 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
         duplicate_found: true,
         question: "A chart with the same name and the same date of birth or injury is already in NoteGoat. Ask whether to add this as another case anyway. If they say yes, call goat_prepare_new_patient again with allow_duplicate set to true. Do not save without asking.",
         matches: exact.slice(0, 5).map(dupSummary),
+        potential_duplicates: potentialDuplicates,
       },
     };
   }
@@ -278,6 +313,10 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
   const id = `PT-${now.getTime()}-${String(randomInt(1000)).padStart(3, "0")}`;
   const caseSettings = normalizeCaseStatusSettings(kv.get(CASE_STATUSES_KEY));
   const caseStatus = (caseSettings.statuses.find((s) => s.name.trim().toLowerCase() === "active")?.name ?? caseSettings.statuses[0]?.name ?? "Active") as PatientRecord["caseStatus"];
+  const wantStatus = cleanString(a.case_status);
+  if (wantStatus && wantStatus.toLowerCase() !== String(caseStatus).toLowerCase()) {
+    return { ok: false, reason: "input", refusal: `Nothing was saved. A new case always starts as ${caseStatus}, the same as + Case. Change the Case Status on the patient file after it's added.` };
+  }
   const lien = caseSettings.lienOptions.find((o) => o.trim().toLowerCase() === "pending") ?? caseSettings.lienOptions[0] ?? "Not Set";
 
   if (visitIso) {
@@ -324,7 +363,29 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
     }
   }
 
-  const attorneyText = cleanString(a.attorney).replace(/\s+/g, " ");
+  let attorneyText = cleanString(a.attorney).replace(/\s+/g, " ");
+  let attorneyMatch: Record<string, unknown> | null = null;
+  if (!cash && attorneyText && isSelfRepresentedAttorney(attorneyText)) attorneyText = "Self";
+  if (!cash && attorneyText && attorneyText !== "Self") {
+    // Same Contacts filter and name key as the + Case attorney dropdown on the Patient List.
+    const contactKey = (v: string) => v.trim().replace(/\s+/g, " ").toLowerCase();
+    const firms = normalizeContacts(kv.get(KEYS.contacts)).filter((c) => contactKey(c.category) === "attorney");
+    const key = contactKey(attorneyText);
+    let hits = firms.filter((c) => contactKey(c.name) === key);
+    if (!hits.length) {
+      const core = normalizeAttorneyKey(attorneyText);
+      hits = core ? firms.filter((c) => normalizeAttorneyKey(c.name) === core) : [];
+    }
+    const names = [...new Set(hits.map((c) => c.name.trim()))];
+    if (names.length === 1) {
+      attorneyText = names[0];
+      attorneyMatch = { matched: true, contact_name: names[0], contact_phone: hits[0].phone ? formatUsPhoneInput(phoneDigits(hits[0].phone)) : "" };
+    } else if (names.length > 1) {
+      return { ok: true, data: { nothing_saved: true, needs_choice: true, attorney_choices: names, question: `More than one attorney in Contacts matches "${attorneyText}". Ask which one.` } };
+    } else {
+      attorneyMatch = { matched: false, note: `"${attorneyText}" is not in Contacts. It will be saved as typed, the same as typing a new attorney in + Case.` };
+    }
+  }
   const attorney = cash ? "" : attorneyText || "Self";
   const record = buildNewPatientRecord(
     {
@@ -349,6 +410,11 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
     { id, createdAtIso: now.toISOString(), todayIso: today, caseNumberFormat: caller.office.caseNumberFormat, existingCaseSeqs: patients.map((p) => p.matrix?.caseSeq) },
   );
   if (!record) return { ok: false, reason: "input", refusal: "Nothing was saved. Both a first and last name are needed." };
+  const wantCase = cleanString(a.case_number).replace(/\s+/g, "").toUpperCase();
+  const builtCase = cash ? "" : caseNumberOf(record);
+  if (wantCase && wantCase !== builtCase.toUpperCase()) {
+    return { ok: false, reason: "input", refusal: `Nothing was saved. NoteGoat builds the Case # itself from the date of injury and name${builtCase ? ` (${builtCase})` : " (blank until there is a date of injury)"}, the same as + Case. Leave case_number out.` };
+  }
 
   // Where the new chart shows up (the Intake rule from #339, computed the same way as the Patient List).
   const intakeAppts = [...dayAppts, ...(visit ? [visit] : [])].map((v) => ({
@@ -390,6 +456,8 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
         shows_up_in: cash ? "The Patient List (cash patient)." : inIntake ? "New Patient Intake, until a visit is checked in (the same rule as the New Patient screen)." : "The Patient List.",
       },
       warnings,
+      potential_duplicates: potentialDuplicates,
+      ...(attorneyMatch ? { attorney_match: attorneyMatch } : {}),
       confirm_token: token,
       expires_in_minutes: PREVIEW_MINUTES,
       next_step: "Show the person this preview in plain words and ask if they want it saved. Only after a clear yes, call goat_confirm_new_patient with this confirm_token, unchanged. To change anything, call goat_prepare_new_patient again. Nothing is saved until then.",
@@ -417,7 +485,12 @@ async function confirmNewPatient(caller: McpCaller, a: { confirm_token: string }
       patient_id: patient.id,
       patient_url: `/patients/${patient.id}`,
       name: displayName(patient.fullName),
+      full_name: displayName(patient.fullName),
+      phone: hasPatientPhone(patient.phone) ? patient.phone : "No phone",
+      date_of_injury: patient.dateOfLoss ? usDate(patient.dateOfLoss) : "",
+      case_status: patient.caseStatus,
       case_number: patient.isCashPatient ? "" : caseNumberOf(patient),
+      patient_page_url: `https://www.mynotegoat.com/patients/${patient.id}`,
       first_visit: visit ? visitWords(visit) : null,
       activity_log: "Logged in NoteGoat's Activity Log as G.O.A.T.+: Added Patient.",
       note: NOTHING_SENT,
