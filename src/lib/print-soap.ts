@@ -97,28 +97,132 @@ function blankSpacer(tag: string) {
   return `<${t} class="soap-blank"><br></${t}>`;
 }
 
-function decorateBlock(tag: string, inner: string) {
-  const body = inner.trim();
+function decorateBlock(tag: string, inner: string, balanced?: string) {
+  const trimmed = inner.trim();
+  const body = balanced ?? closeOpenInline(trimmed);
   const text = visibleText(body);
+  // Heading detection looks at the line as stored, before carried
+  // formatting is reopened around it, so layout classes stay the same.
   if (!text) return isBlankSpacer(body) ? blankSpacer(tag) : "";
   const classes: string[] = [];
   const hasImage = /<img\b/i.test(body);
   if (!hasImage && text.length <= KEEP_TOGETHER_CHARS) classes.push("soap-keep");
-  if (isHeadingLine(text, body)) classes.push("soap-heading");
+  if (isHeadingLine(visibleText(trimmed), trimmed)) classes.push("soap-heading");
   const classAttr = classes.length ? ` class="${classes.join(" ")}"` : "";
   return `<${tag}${classAttr}>${body}</${tag}>`;
 }
 
 const BLANK_PIECE = "@@SOAP_BLANK@@";
 
-function splitOnBreaks(inner: string) {
+const INLINE_TAG_NAMES = "span|b|strong|u|i|em|font";
+
+/**
+ * A line break that the editor wrapped in formatting of its own, e.g.
+ * `<strong><u><br></u></strong>` right after a bold + underlined exam
+ * heading. The wrappers hold no text, so they are removed and the break
+ * is left bare. Left in place, splitting at the `<br>` strands the
+ * opening `<strong><u>` at the end of one line, and bold + underline can
+ * bleed into every following line. Formatting that spans a `<br>` with
+ * real text on either side (`<strong>a<br>b</strong>`) is untouched.
+ */
+function unwrapEmptyBreakWrappers(html: string) {
+  const open = `<(?:${INLINE_TAG_NAMES})\\b[^>]*>`;
+  const close = `<\/(?:${INLINE_TAG_NAMES})\\s*>`;
+  const pair = new RegExp(
+    `(?:${open}(?:\\s|&nbsp;|&#160;)*)+<br\\s*\/?\\s*>(?:(?:\\s|&nbsp;|&#160;)*${close})+`,
+    "gi",
+  );
+  let prev = html;
+  for (let i = 0; i < 10; i++) {
+    const next = prev.replace(pair, "<br>");
+    if (next === prev) break;
+    prev = next;
+  }
+  return prev;
+}
+
+type InlineFrame = { name: string; open: string };
+
+const INLINE_TAG = new RegExp(`<(\/)?(${INLINE_TAG_NAMES})\\b[^>]*>`, "gi");
+
+/** Remove formatting pairs left empty by balancing, e.g. <strong><u></u></strong>. */
+function dropEmptyInlinePairs(html: string) {
+  const pair = new RegExp("<(" + INLINE_TAG_NAMES + ")>\\s*</\\1\\s*>", "gi");
+  let prev = html;
+  for (let i = 0; i < 10; i++) {
+    const next = prev.replace(pair, "");
+    if (next === prev) break;
+    prev = next;
+  }
+  return prev;
+}
+
+/**
+ * Balance inline formatting in each line produced by splitting at `<br>`.
+ * Formatting still open at the end of a line is closed there and reopened
+ * at the start of the next text line, so a bold / underlined block that
+ * runs across lines looks the same, but no line can leave a tag open that
+ * spills into later lines or sections. Closing tags with no matching open
+ * tag in the same line are dropped.
+ */
+type BalancedPiece = { raw: string; html: string };
+
+function balanceInlinePieces(pieces: string[]): BalancedPiece[] {
+  let carried: InlineFrame[] = [];
+  return pieces.map((piece) => {
+    if (piece === BLANK_PIECE) return { raw: piece, html: piece };
+    const stack: InlineFrame[] = carried.map((f) => ({ ...f }));
+    let out = stack.map((f) => f.open).join("");
+    let last = 0;
+    for (const m of piece.matchAll(INLINE_TAG)) {
+      const index = m.index ?? 0;
+      out += piece.slice(last, index);
+      last = index + m[0].length;
+      const name = m[2].toLowerCase();
+      if (!m[1]) {
+        out += m[0];
+        stack.push({ name, open: m[0] });
+        continue;
+      }
+      let at = -1;
+      for (let i = stack.length - 1; i >= 0; i--) {
+        if (stack[i].name === name) {
+          at = i;
+          break;
+        }
+      }
+      if (at === -1) continue; // stray closing tag
+      // Close (and later reopen) any tags opened inside this one.
+      const inner = stack.slice(at + 1);
+      for (let i = stack.length - 1; i >= at; i--) out += `</${stack[i].name}>`;
+      stack.length = at;
+      for (const f of inner) {
+        out += f.open;
+        stack.push(f);
+      }
+    }
+    out += piece.slice(last);
+    carried = stack.map((f) => ({ ...f }));
+    for (let i = stack.length - 1; i >= 0; i--) out += `</${stack[i].name}>`;
+    return { raw: piece, html: dropEmptyInlinePairs(out) };
+  });
+}
+
+function splitOnBreaks(source: string) {
+  return splitLinesOnBreaks(unwrapEmptyBreakWrappers(source));
+}
+
+function splitLinesOnBreaks(inner: string) {
   const parts = inner
     .split(/<br\s*\/?\s*>/gi)
     .map((part) => part.trim());
   // Keep interior blank lines (`a<br><br>b`); drop leading / trailing
   // `<br>`s and pieces that are only closing tags.
   const kept = parts.filter((part) => visibleText(part).length > 0);
-  if (kept.length <= 1 || parts.length <= 1) return kept;
+  // A single text line split off from tag-only pieces (e.g.
+  // `<strong><br>Bold</strong>`) still goes through the carry logic so
+  // those tags are not lost.
+  if (parts.length <= 1 || kept.length === 0) return kept;
   const out: string[] = [];
   let started = false;
   let pendingBlank = false;
@@ -165,21 +269,26 @@ function inlineTagsOf(part: string) {
   return (part.match(/<\/?(?:span|b|strong|u|i|em|font)\b[^>]*>/gi) ?? []).join("");
 }
 
-function renderPiece(tag: string, piece: string) {
-  return piece === BLANK_PIECE ? blankSpacer(tag) : decorateBlock(tag, piece);
+function renderPiece(tag: string, piece: BalancedPiece) {
+  return piece.html === BLANK_PIECE ? blankSpacer(tag) : decorateBlock(tag, piece.raw, piece.html);
+}
+
+/** Inline formatting left open at the end of a whole block is closed there. */
+function closeOpenInline(html: string) {
+  return balanceInlinePieces([html])[0].html;
 }
 
 function paragraphsFrom(inner: string) {
   const pieces = splitOnBreaks(inner);
   const source = pieces.length ? pieces : [inner];
-  return source.map((piece) => renderPiece("p", piece)).join("");
+  return balanceInlinePieces(source).map((piece) => renderPiece("p", piece)).join("");
 }
 
 function rewriteList(html: string) {
   return html.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (_match, inner: string) => {
     const pieces = splitOnBreaks(inner);
     if (pieces.length <= 1) return decorateBlock("li", inner);
-    return pieces.map((piece) => renderPiece("li", piece)).join("");
+    return balanceInlinePieces(pieces).map((piece) => renderPiece("li", piece)).join("");
   });
 }
 
@@ -205,7 +314,10 @@ function rewriteTopLevel(html: string): string {
       } else {
         const pieces = splitOnBreaks(inner);
         if (pieces.length <= 1) out += decorateBlock(tag, inner);
-        else out += pieces.map((piece) => renderPiece(tag === "li" ? "li" : "p", piece)).join("");
+        else
+          out += balanceInlinePieces(pieces)
+            .map((piece) => renderPiece(tag === "li" ? "li" : "p", piece))
+            .join("");
       }
     }
     last = index + full.length;
