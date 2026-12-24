@@ -968,7 +968,9 @@ async function loadCaseForReport(
           specialistPatientRefused: asObj(patientOverride.specialist).patientRefused === true,
           xrayCompletedPriorCare: asObj(patientOverride.xray).completedPriorCare === true,
           mriCompletedPriorCare: asObj(patientOverride.mriCt).completedPriorCare === true,
+          mriNotNeeded: asObj(patientOverride.mriCt).notNeeded === true,
         },
+        legacyMriFindings: typeof matrix.mriCtFindings === "string" ? matrix.mriCtFindings : "",
         ...(opts.periodStartIso || opts.periodEndIso
           ? {
               period: {

@@ -420,8 +420,65 @@ function tidyAfterReferralRemoval(root: Element): void {
 
 
 
+/**
+ * NO MRI failsafe. PI Discharge Discussion templates hardcode
+ * "At this time, patient was referred for further imaging to rule out disc
+ * and other musculoskeletal injuries. MRI report returned positive findings."
+ * On a case marked NO MRI that line is false, so drop it (either sentence,
+ * together or alone) even when the template was never wrapped in a
+ * {{#if HAS_MRI}} condition. Surrounding sentences are untouched.
+ */
+const SP = "(?:\\s|\\u00a0|&nbsp;)*";
+const MRI_REFERRAL_SENTENCE = "At this time," + SP + "(?:the" + SP + ")?patient was referred for further imaging to rule out disc and other musculoskeletal injuries" + SP + "\\.?";
+const MRI_POSITIVE_SENTENCE = "MRI(?:" + SP + "\\/" + SP + "CT)?" + SP + "reports?" + SP + "returned" + SP + "positive" + SP + "findings" + SP + "\\.?";
+const NO_MRI_SENTENCES = new RegExp(
+  "[ \\t\\u00a0]*(?:" + MRI_REFERRAL_SENTENCE + "(?:" + SP + MRI_POSITIVE_SENTENCE + ")?|" + MRI_POSITIVE_SENTENCE + ")",
+  "gi",
+);
+
+function directBlockTexts(root: Element, block: Element): Text[] {
+  const nodes: Text[] = [];
+  const w = root.ownerDocument.createTreeWalker(block, 4);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    let owner: Element | null = (n as Text).parentElement;
+    while (owner && owner !== block && !BLOCK_TAGS.has(owner.tagName.toUpperCase())) owner = owner.parentElement;
+    if (owner === block) nodes.push(n as Text);
+  }
+  return nodes;
+}
+
+function omitNoMriSentencesInRoot(root: Element): void {
+  if (!/further imaging|positive findings/i.test(root.textContent ?? "")) return;
+  const before = root.textContent ?? "";
+  const blocks = [root, ...Array.from(root.querySelectorAll("*")).filter((el) => BLOCK_TAGS.has(el.tagName.toUpperCase()))];
+  for (const block of blocks) {
+    const nodes = directBlockTexts(root, block);
+    if (!nodes.length) continue;
+    let joined = "";
+    const spans = nodes.map((n) => {
+      const start = joined.length;
+      joined += n.data;
+      return { n, start, end: joined.length };
+    });
+    const cuts: Array<{ start: number; end: number }> = [];
+    const re = new RegExp(NO_MRI_SENTENCES.source, "gi");
+    for (let m = re.exec(joined); m; m = re.exec(joined)) {
+      if (!m[0].trim()) { re.lastIndex++; continue; }
+      cuts.push({ start: m.index, end: m.index + m[0].length });
+    }
+    for (const c of cuts.reverse()) {
+      for (const sp of spans) {
+        const a = Math.max(c.start, sp.start);
+        const b = Math.min(c.end, sp.end);
+        if (b > a) sp.n.data = sp.n.data.slice(0, a - sp.start) + sp.n.data.slice(b - sp.start);
+      }
+    }
+  }
+  if ((root.textContent ?? "") !== before) tidyAfterReferralRemoval(root);
+}
+
 /** Clean a rendered narrative report body (see the file comment). */
-export function cleanNarrativeReportHtml(html: string): string {
+export function cleanNarrativeReportHtml(html: string, options: { noMri?: boolean } = {}): string {
   const doc =
     typeof DOMParser === "undefined"
       ? parseServerHtmlDocument(`<!doctype html><html><body>${html}</body></html>`)
@@ -430,6 +487,7 @@ export function cleanNarrativeReportHtml(html: string): string {
   removeEmptySections(root);
   stripMarks(root);
   omitBlankSpecialistReferralInRoot(root);
+  if (options.noMri) omitNoMriSentencesInRoot(root);
   removeEmptyElements(root);
   normalizeSpacing(root);
   return root.innerHTML;

@@ -38,7 +38,7 @@ const autoFieldCategories: FieldCategory[] = [
   },
   {
     label: "Findings",
-    tokens: ["XRAY_FINDINGS", "MRI_CT_FINDINGS", "SPECIALIST_RECOMMENDATIONS"],
+    tokens: ["XRAY_FINDINGS", "MRI_CT_FINDINGS", "HAS_MRI", "SPECIALIST_RECOMMENDATIONS"],
   },
   {
     label: "Billing",
@@ -399,6 +399,29 @@ export function ReportTemplateSettingsPanel() {
   /** Wrap the editor's current selection in {{#if FIELD}}...{{/if}}.
    *  Falls back to inserting an empty conditional block at the cursor
    *  if no text is selected (the user can then type into it). */
+  /** Insert an If / Else block for a condition at the caret. A highlighted
+   *  selection becomes the If part. */
+  const insertIfElseBlock = (fieldToken: string, ifPlaceholder: string, elsePlaceholder: string) => {
+    if (!selectedTemplate) return;
+    const upper = fieldToken.toUpperCase();
+    let selectedText = "";
+    if (typeof window !== "undefined") {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0 && !sel.isCollapsed) selectedText = sel.toString();
+    }
+    const block = "{{#if " + upper + "}}" + (selectedText || ifPlaceholder) + "{{else}}" + elsePlaceholder + "{{/if}}";
+    if (bodyEditorRef.current) {
+      bodyEditorRef.current.insertText(block);
+    } else {
+      updateTemplate(selectedTemplate.id, { body: selectedTemplate.body + block });
+    }
+    setInsertFlash(block.length > 40 ? block.slice(0, 37) + "..." : block);
+    setTimeout(() => setInsertFlash(null), 1500);
+  };
+
+  /** Insert an {{else}} marker at the caret (inside an existing {{#if}} block). */
+  const insertElseMarker = () => insertTextAtCursor("{{else}}");
+
   const wrapSelectionConditional = (fieldOrPromptToken: string) => {
     if (!selectedTemplate) return;
     const upper = fieldOrPromptToken.toUpperCase();
@@ -665,6 +688,33 @@ export function ReportTemplateSettingsPanel() {
               <p className="mt-1 text-[11px] text-amber-900">
                 Highlight a sentence in the editor, flip this on, then click any field (including from the Encounter Section Picker below). The selection gets wrapped in <code className="font-mono">{`{{#if FIELD}}...{{/if}}`}</code> so it only appears in the generated narrative when that field has a value. Remember to turn it back OFF for normal inserts.
               </p>
+            </div>
+
+            {/* If / Else blocks. {{#if FIELD}}If Text{{else}}Else Text{{/if}}
+                prints the If text when the field has a value and the Else
+                text when it doesn't (an empty Else hides the block). */}
+            <div className="mb-3 rounded-lg border border-[var(--line-soft)] bg-white p-2" data-testid="if-else-blocks">
+              <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.15em] text-[var(--text-muted)]">
+                If / Else Blocks
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  className="rounded-full border border-[var(--brand-primary)] bg-[color-mix(in_srgb,var(--brand-primary)_8%,transparent)] px-3 py-1 text-xs font-semibold text-[var(--brand-primary)] transition hover:bg-[color-mix(in_srgb,var(--brand-primary)_16%,transparent)]"
+                  onClick={() => insertIfElseBlock("HAS_MRI", "[Text When Patient Has MRI]", "[Text When No MRI]")}
+                  type="button"
+                  data-testid="insert-if-else-has-mri"
+                >
+                  If / Else: Has MRI
+                </button>
+                <button
+                  className="rounded-full border border-[var(--line-soft)] bg-white px-3 py-1 text-xs font-semibold transition hover:border-[var(--brand-primary)] hover:bg-[color-mix(in_srgb,var(--brand-primary)_4%,transparent)]"
+                  onClick={insertElseMarker}
+                  type="button"
+                  data-testid="insert-else"
+                >
+                  Insert Else
+                </button>
+              </div>
             </div>
 
             <input

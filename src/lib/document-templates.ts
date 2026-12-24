@@ -453,6 +453,16 @@ function escapeHtml(value: string) {
  * this for SOAP values that are already sanitised HTML and need to keep
  * their `<b>`, `<u>`, `<p>` formatting intact.
  */
+/**
+ * Split a conditional block's content at its own {{else}} marker.
+ * elseBranch is null when the block has no {{else}}.
+ */
+export function splitElseBranch(content: string): { ifBranch: string; elseBranch: string | null } {
+  const m = /\{\{\s*else\s*\}\}/i.exec(content);
+  if (!m) return { ifBranch: content, elseBranch: null };
+  return { ifBranch: content.slice(0, m.index), elseBranch: content.slice(m.index + m[0].length) };
+}
+
 const VOID_HTML_TAGS = new Set([
   "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
 ]);
@@ -539,8 +549,23 @@ export function renderDocumentTemplate(
     const [fullMatch, tokenRaw, content] = match;
     const token = tokenRaw.toUpperCase();
     const value = context[token];
-    const replacement =
-      typeof value === "string" && value.trim().length > 0 ? content : droppedConditionalRemainder(content);
+    const truthy = typeof value === "string" && value.trim().length > 0;
+    // Optional {{else}} branch: {{#if TOKEN}}A{{else}}B{{/if}}.
+    // Only an {{else}} at this block's own level counts; innermost blocks
+    // (with their own {{else}}) are already resolved by earlier passes.
+    const branches = splitElseBranch(content);
+    let replacement: string;
+    if (truthy) {
+      replacement = branches.ifBranch;
+    } else if (branches.elseBranch === null) {
+      // No else: drop the block (old behavior, unchanged).
+      replacement = droppedConditionalRemainder(content);
+    } else if (branches.elseBranch.replace(/<[^>]*>/g, "").trim().length > 0) {
+      replacement = branches.elseBranch;
+    } else {
+      // Empty else: hide the block, keeping unbalanced tags intact.
+      replacement = droppedConditionalRemainder(branches.elseBranch);
+    }
     result = result.slice(0, match.index) + replacement + result.slice(match.index + fullMatch.length);
   }
   // PASS 2: Plain auto-field tokens.

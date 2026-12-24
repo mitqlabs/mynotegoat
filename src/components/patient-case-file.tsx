@@ -3512,7 +3512,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         specialistPatientRefused: specialistFollowUpOverride.patientRefused,
         xrayCompletedPriorCare: xrayFollowUpOverride.completedPriorCare === true,
         mriCompletedPriorCare: mriCtFollowUpOverride.completedPriorCare === true,
+        mriNotNeeded: mriCtFollowUpOverride.notNeeded === true,
       },
+      legacyMriFindings: mriCtFindings,
       promptValues,
       ...(period
         ? { period: { startDate: periodIsoToUs(period.range.startIso), endDate: periodIsoToUs(period.range.endIso) } }
