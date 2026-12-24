@@ -29,6 +29,20 @@ export interface VCardInput {
   /** ORG line — e.g. office name. Lets the contact appear under a
    *  company in iCloud Contacts. */
   organization?: string;
+  /** Fax number. Emitted as TEL;TYPE=FAX (used by NoteGoat Contacts). */
+  fax?: string;
+  /** Further emails after `email` (e.g. a firm's paralegal addresses).
+   *  Duplicates of the primary email are skipped. */
+  additionalEmails?: string[];
+  /** vCard CATEGORIES (e.g. "Attorney"). */
+  categories?: string[];
+  /** Show the card as a company in Apple Contacts (X-ABShowAs:COMPANY).
+   *  Used for firms, clinics and imaging centers saved from Contacts. */
+  company?: boolean;
+  /** Full display name used as-is for FN (instead of "first last").
+   *  Lets a directory entry like "Hale & Ortega Law Group" keep its
+   *  exact name. */
+  fullName?: string;
 }
 
 /** Escape characters that have special meaning in vCard text values. */
@@ -63,7 +77,7 @@ function normalizeBirthday(value: string): string {
 export function buildVCard(input: VCardInput): string {
   const firstName = (input.firstName ?? "").trim();
   const lastName = (input.lastName ?? "").trim();
-  const fullName = [firstName, lastName].filter(Boolean).join(" ");
+  const fullName = input.fullName?.trim() || [firstName, lastName].filter(Boolean).join(" ");
 
   const lines: string[] = [];
   lines.push("BEGIN:VCARD");
@@ -86,6 +100,21 @@ export function buildVCard(input: VCardInput): string {
   if (input.email?.trim()) {
     lines.push(`EMAIL;TYPE=INTERNET:${escape(input.email.trim())}`);
   }
+  if (input.additionalEmails?.length) {
+    const seen = new Set([input.email?.trim().toLowerCase() ?? ""]);
+    for (const raw of input.additionalEmails) {
+      const email = (raw ?? "").trim();
+      if (!email || seen.has(email.toLowerCase())) continue;
+      seen.add(email.toLowerCase());
+      lines.push(`EMAIL;TYPE=INTERNET:${escape(email)}`);
+    }
+  }
+  if (input.fax?.trim()) {
+    const digits = input.fax.replace(/\D/g, "");
+    if (digits) {
+      lines.push(`TEL;TYPE=FAX:${digits.length === 10 ? `+1${digits}` : `+${digits}`}`);
+    }
+  }
   const bday = input.dob ? normalizeBirthday(input.dob) : "";
   if (bday) {
     lines.push(`BDAY:${bday}`);
@@ -97,6 +126,13 @@ export function buildVCard(input: VCardInput): string {
   }
   if (input.note?.trim()) {
     lines.push(`NOTE:${escape(input.note.trim())}`);
+  }
+  const categories = (input.categories ?? []).map((c) => c.trim()).filter(Boolean);
+  if (categories.length) {
+    lines.push(`CATEGORIES:${categories.map(escape).join(",")}`);
+  }
+  if (input.company) {
+    lines.push("X-ABShowAs:COMPANY");
   }
   lines.push("END:VCARD");
   // vCard spec mandates CRLF line endings, including a trailing CRLF
@@ -115,7 +151,7 @@ export function downloadVCard(input: VCardInput, filename?: string): void {
   if (typeof window === "undefined") return;
   const text = buildVCard(input);
   const derived =
-    [input.firstName, input.lastName]
+    [input.fullName || input.firstName, input.fullName ? "" : input.lastName]
       .filter(Boolean)
       .join("-")
       .replace(/[^A-Za-z0-9_-]+/g, "")
