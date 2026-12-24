@@ -26,6 +26,7 @@
  * (edit Patient List and My Files), and Demo-only while that's on.
  */
 import { hash } from "node:crypto";
+import { attorneyContactForCase } from "@/lib/self-represented-contact";
 import { z } from "zod";
 import { mainEmailOf } from "@/lib/contact-email";
 import { normalizeContactDirectory } from "@/lib/contact-directory";
@@ -289,7 +290,7 @@ async function buildFor(
     contactEmail = c ? mainEmailOf(c) : "";
     doc = buildImagingRequestDocument({ ...base, mode: a.type === "xray" ? "xray" : "mri", entry, imagingCenterContact: c });
   }
-  const att = findAttorneyContact(contacts, values.attorney);
+  const att = attorneyContactForCase(values.attorney, findAttorneyContact(contacts, values.attorney), asObj((row as { matrix?: unknown }).matrix));
   const filesRaw = asObj(kv.get(KEYS.files));
   const folderId = patientFolderIdFor(asList(filesRaw.folders), person.id);
   const fileName = patientFileNameFor(doc.title, {

@@ -58,7 +58,10 @@ export type PatientMatrixField =
   | "caseNumberFormat"
   | "caseSeq"
   // Extra dates of injury (a second accident during care): ISO dates, comma-separated (lib/additional-dois).
-  | "additionalDois";
+  | "additionalDois"
+  // Self Represented patients only: their own attorney phone / email (lib/self-represented-contact).
+  | "selfAttorneyPhone"
+  | "selfAttorneyEmail";
 
 export interface PatientRecord {
   id: string;
@@ -291,6 +294,8 @@ const matrixFieldList: PatientMatrixField[] = [
   "goatMailMessageId",
   "caseNumberFormat",
   "additionalDois",
+  "selfAttorneyPhone",
+  "selfAttorneyEmail",
   "caseSeq",
 ];
 

@@ -5,6 +5,7 @@
  * encounter list, billing, and chief complaints.
  */
 import { z } from "zod";
+import { attorneyContactIsEditable, readSelfRepresentedContact } from "@/lib/self-represented-contact";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { AppointmentRowLite, EncounterNoteTextRow, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
@@ -182,6 +183,13 @@ export const patientSnapshotTool: ToolDef<typeof snapshotInput> = {
         case_summary: {
           status: p.case_status || "Active",
           attorney: summary.attorney,
+          // Self Represented: this patient's own Attorney Phone / Email saved on the case page.
+          ...(attorneyContactIsEditable(p.attorney) && !p.is_cash_patient
+            ? {
+                attorney_phone: readSelfRepresentedContact(p.matrix).phone,
+                attorney_email: readSelfRepresentedContact(p.matrix).email,
+              }
+            : {}),
           date_of_injury: p.is_cash_patient ? "" : p.date_of_loss || "",
           key_dates: caseDates,
         },
