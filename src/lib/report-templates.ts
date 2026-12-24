@@ -1,4 +1,5 @@
 import { documentFontOptions } from "@/lib/document-templates";
+import { isBlankOffice } from "@/lib/office-starter";
 
 /** Which earlier answer reveals this question. Office-configured, not hard-coded. */
 export interface NarrativePromptShowWhen {
@@ -269,6 +270,8 @@ export function normalizeLibrary(value: unknown): NarrativeReportLibrary {
 }
 
 export function getDefaultNarrativeReportLibrary(): NarrativeReportLibrary {
+  // A new office starts with no narrative report templates (office-starter.ts).
+  if (isBlankOffice()) return { templates: [] };
   return {
     templates: [createDefaultTemplate()],
   };

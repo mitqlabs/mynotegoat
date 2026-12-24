@@ -12,6 +12,7 @@
  */
 
 import { unionMerge } from "@/lib/kv-merge";
+import { isBlankOffice } from "@/lib/office-starter";
 
 export const MARKETING_REPS_KEY = "casemate.marketing-reps.v1";
 
@@ -29,6 +30,8 @@ export interface MarketingRep {
 }
 
 export function getDefaultMarketingReps(): MarketingRep[] {
+  // A new office starts with no reps; it adds its own (office-starter.ts).
+  if (isBlankOffice()) return [];
   return [{ id: DEFAULT_REP_ID, name: DEFAULT_MARKETING_REP_NAME, sort: 0, updatedAt: "" }];
 }
 

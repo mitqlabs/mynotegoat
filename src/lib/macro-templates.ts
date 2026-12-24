@@ -1,4 +1,5 @@
 import { readMacroDateSource, type MacroDateSourceId } from "@/lib/macro-date-sources";
+import { isBlankOffice } from "@/lib/office-starter";
 import { applyDropBlankFindings, macroHasDropBlank } from "@/lib/macro-drop-blank";
 import { normalizeNpObjectiveTrim, type NpObjectiveTrimConfig } from "@/lib/np-objective-trim";
 import {
@@ -223,7 +224,8 @@ function defaultMacroTemplate(
 }
 
 export function getDefaultMacroLibrary(): MacroLibraryConfig {
-  return {
+  const blank = isBlankOffice();
+  const library: MacroLibraryConfig = {
     setName: "Default PI Macros",
     enabledAutoFields: [...macroAutoFields],
     saltDefaults: {
@@ -304,6 +306,10 @@ export function getDefaultMacroLibrary(): MacroLibraryConfig {
       ),
     ],
   };
+  // A new office starts with no macros; it builds its own (office-starter.ts).
+  // The auto-fill fields and SALT switches are settings, not content, so they stay.
+  if (blank) return { ...library, setName: "My Macros", templates: [] };
+  return library;
 }
 
 function normalizeQuestion(value: unknown): MacroQuestion | null {

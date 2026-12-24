@@ -9,6 +9,7 @@ import { statusDisplayLabel } from "@/lib/case-statuses";
 import { DEFAULT_MARKETING_VISIT_TYPES } from "@/lib/marketing";
 import { resolveCaseBucket, type MarketingCaseBucket } from "@/lib/marketing-settings";
 import { appConfirm } from "@/components/app-dialog";
+import { isBlankOffice } from "@/lib/office-starter";
 
 /**
  * Settings → Admin → Marketing. For now, just the customizable "Type of
@@ -27,6 +28,7 @@ export function MarketingVisitTypesSection({ isOpen, onToggle }: { isOpen: boole
   const { caseStatuses } = useCaseStatuses();
   const { reps, addRep, renameRep, removeRep, moveRep } = useMarketingReps();
   const [repDraft, setRepDraft] = useState("");
+  const blankOffice = isBlankOffice();
   const [draft, setDraft] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
 
@@ -77,9 +79,19 @@ export function MarketingVisitTypesSection({ isOpen, onToggle }: { isOpen: boole
         <div className="lg:col-span-2">
           <h4 className="text-sm font-semibold text-[var(--text-muted)]">Our Reps</h4>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            The people who do marketing visits. These are the choices in the “Our Rep” dropdown;
-            the first one, Dr. Mike, is picked for you on a new entry. Edit a name to rename it
-            (Tab or Enter to save). Renaming or deleting a rep never changes entries already logged.
+            {blankOffice ? (
+              <>
+                The people who do marketing visits. These are the choices in the “Our Rep” dropdown;
+                the first one is picked for you on a new entry. Edit a name to rename it
+                (Tab or Enter to save). Renaming or deleting a rep never changes entries already logged.
+              </>
+            ) : (
+              <>
+                The people who do marketing visits. These are the choices in the “Our Rep” dropdown;
+                the first one, Dr. Mike, is picked for you on a new entry. Edit a name to rename it
+                (Tab or Enter to save). Renaming or deleting a rep never changes entries already logged.
+              </>
+            )}
           </p>
           <div className="mt-2 flex flex-col gap-2">
             {reps.map((rep, index) => (

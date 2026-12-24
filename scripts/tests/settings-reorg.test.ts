@@ -115,7 +115,7 @@ test("old ?tab= links still work", () => {
 });
 
 test("every ?section= used by links in the app still resolves", () => {
-  const files = ["src/components/onboarding-modal.tsx", "src/components/setup-checklist.tsx", "src/components/patient-case-file.tsx", "src/lib/goat-compliance.ts"];
+  const files = ["src/lib/setup-walkthrough.ts", "src/components/setup-checklist.tsx", "src/components/patient-case-file.tsx", "src/lib/goat-compliance.ts"];
   for (const f of files) {
     for (const m of readFileSync(f, "utf8").matchAll(/section=([A-Za-z]+)/g)) {
       assert.ok(settingsTabForSection(m[1]), `${f}: ${m[1]}`);

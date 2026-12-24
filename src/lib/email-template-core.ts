@@ -10,6 +10,7 @@
  * Nothing here sends anything. The result is only the subject and body that a
  * mailto: link hands to the person's own mail app.
  */
+import { isBlankOffice } from "@/lib/office-starter";
 import {
   type AttorneyUpdateInput,
   attorneyUpdateFieldLabels,
@@ -82,6 +83,8 @@ const SEED_STAMP = "2026-12-09T00:00:00.000Z";
  * the starters end up with ONE copy of each. Plain wording the office edits.
  */
 export function getDefaultEmailTemplates(): EmailTemplate[] {
+  // A new office starts with no email templates; it writes its own (office-starter.ts).
+  if (isBlankOffice()) return [];
   const mk = (id: string, kind: EmailTemplateKind, name: string, subject: string, body: string): EmailTemplate => ({
     id: `EMAIL-${id}`,
     kind,

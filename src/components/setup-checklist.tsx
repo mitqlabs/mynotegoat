@@ -17,6 +17,7 @@ import { useOnboarding } from "@/hooks/use-onboarding";
 import { useReportTemplates } from "@/hooks/use-report-templates";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
 import { hasMacroInEverySection } from "@/lib/onboarding";
+import { isBlankOffice } from "@/lib/office-starter";
 import { patients } from "@/lib/mock-data";
 
 type Item = {
@@ -142,8 +143,10 @@ export function SetupChecklist() {
   ]);
 
   const allDone = items.every((item) => item.done);
+  // A new (blank) office follows the Setup Walkthrough instead, which lets the
+  // owner skip what they won't use. Existing offices: unchanged.
   const shouldHide =
-    manuallyDismissed || allDone || Boolean(onboardingState.completedAt && allDone);
+    isBlankOffice() || manuallyDismissed || allDone || Boolean(onboardingState.completedAt && allDone);
   const messaging = (
     <MessagingSetupEntry complete={messagingDone} href="/settings?section=textReminders" />
   );
