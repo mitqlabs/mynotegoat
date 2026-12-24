@@ -70,6 +70,8 @@ export interface FileRowLite {
   size_bytes: number | null;
   deleted: boolean | null;
   created_at_record: string | null;
+  /** Storage object path (read by goat_read_file; goat_list_files never returns it). */
+  storage_path?: string | null;
 }
 
 /** One connector activity row (audit_log). */
@@ -127,7 +129,7 @@ export const ENCOUNTER_COLUMNS =
 /** Note text columns, read only by the chief complaints lookup and goat_read_encounter. */
 export const NOTE_TEXT_COLUMNS =
   "id, patient_id, patient_name, provider, appointment_type, encounter_date, start_time, diagnoses, charges, signed, signed_at, soap, macro_runs";
-export const FILE_COLUMNS = "id, folder_id, name, mime_type, size_bytes, deleted, created_at_record";
+export const FILE_COLUMNS = "id, folder_id, name, mime_type, size_bytes, deleted, created_at_record, storage_path";
 export const APPOINTMENT_COLUMNS =
   "id, patient_id, patient_name, provider, location, appointment_type, room, date, start_time, duration_min, status";
 
