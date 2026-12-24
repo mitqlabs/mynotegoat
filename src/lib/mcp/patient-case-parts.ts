@@ -41,8 +41,21 @@ export function generalNotesFor(caller: McpCaller, world: CaseWorld, p: PatientR
     ...entries.map((n) => ({ date: usDate(n.date), author: n.author, text: n.text, iso: n.date })),
     ...folderNotes.map((n) => ({ date: usDate(n.date), author: n.author, text: n.text, iso: n.date, folder_note: true })),
   ].sort((a, b) => b.iso.localeCompare(a.iso));
-  if (rows.length) return { count: rows.length, newest_first: rows.slice(0, cap).map((r) => ({ ...r, iso: undefined })) };
-  if (has(m.notes)) return { count: 1, newest_first: [{ date: "", author: "", text: m.notes }] };
+  // The old free-form Notes text, shown on the patient page as "Earlier Notes":
+  // casemate.case-notes.v1[patientId] once saved there, else the legacy matrix.notes.
+  // It stays listed even after dated notes (e.g. a referral Auto-Note) exist.
+  const legacyMap = world.kv.get(KEYS.legacyCaseNotes);
+  const legacyStored = legacyMap && typeof legacyMap === "object" && !Array.isArray(legacyMap) && Object.prototype.hasOwnProperty.call(legacyMap, p.id)
+    ? String((legacyMap as Record<string, unknown>)[p.id] ?? "")
+    : null;
+  const earlier = (legacyStored !== null ? legacyStored : (m.notes ?? "")).trim();
+  const earlierRows = has(earlier) ? [{ date: "", author: "", text: earlier, earlier_notes: true }] : [];
+  if (rows.length || earlierRows.length) {
+    return {
+      count: rows.length + earlierRows.length,
+      newest_first: [...rows.slice(0, cap).map((r) => ({ ...r, iso: undefined })), ...earlierRows],
+    };
+  }
   return { count: 0, newest_first: [] };
 }
 

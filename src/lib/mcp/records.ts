@@ -10,6 +10,7 @@ import type { AppointmentRowLite, EncounterRowLite, PatientRowLite } from "@/lib
 
 export const KEYS = {
   caseNotes: "casemate.case-note-entries.v1",
+  legacyCaseNotes: "casemate.case-notes.v1",
   tasks: "casemate.tasks.v1",
   cleared: "casemate.cleared-tasks.v1",
   overrides: "casemate.patient-follow-up-overrides.v1",
@@ -207,6 +208,12 @@ export function normalizeFolders(value: unknown): FolderLite[] {
 /** A patient's folder plus every folder inside it. */
 export function patientFolderIds(folders: FolderLite[], patientId: string): Set<string> {
   const ids = new Set(folders.filter((f) => f.patientId === patientId).map((f) => f.id));
+  // Files saved by G.O.A.T.+ before the patient's folder record existed sit in
+  // "SYSTEM-PATIENT-<id>" (the id the upload button gives that folder). Count
+  // it even when the folder record is missing, so those files still list.
+  const canonical = "SYSTEM-PATIENT-" + patientId;
+  const claimedByOther = folders.some((f) => f.id === canonical && f.patientId && f.patientId !== patientId);
+  if (patientId && !claimedByOther) ids.add(canonical);
   let grew = true;
   while (grew) {
     grew = false;

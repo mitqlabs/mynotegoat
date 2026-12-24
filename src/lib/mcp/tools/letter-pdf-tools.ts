@@ -50,6 +50,7 @@ import { pickCase } from "@/lib/mcp/tools/referral-write-tools";
 import {
   DOCUMENT_TEMPLATES_KEY,
   patientFileNameFor,
+  patientFolderForSave,
   patientFolderIdFor,
   referralPdfGate,
   storagePathFor,
@@ -446,7 +447,8 @@ async function confirmLetter(caller: McpCaller, a: z.infer<typeof confirmInput>,
       }
       const stamp = now.toISOString();
       const record = { id: c.fid, folderId: b.folderId, name: b.fileName, storagePath, mimeType: "application/pdf", sizeBytes: bytes.byteLength, createdAt: stamp, updatedAt: stamp };
-      const next = { ...raw, folders: asList(raw.folders), files: [...files, record] };
+      const placed = patientFolderForSave(asList(raw.folders), b.person, b.folderId, stamp);
+      const next = { ...raw, folders: placed.folders, files: [...files, { ...record, folderId: placed.folderId }] };
       const saved = await caller.files.kvReplace(caller.workspaceId, KEYS.files, next, snap.updatedAt);
       if (saved.ok) listed = true;
       else if (!saved.conflict) break;

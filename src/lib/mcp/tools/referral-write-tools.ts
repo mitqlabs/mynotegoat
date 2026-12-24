@@ -362,9 +362,40 @@ async function planAutoNote(
   return note ? { text: note.text, date: note.date, autoKey: note.autoKey } : null;
 }
 
+/**
+ * The stored Notes log as a list, keeping its stored shape. Normally the flat
+ * array the Notes box writes. Also accepts a JSON-string copy of that array
+ * and an object wrapper ({ entries: [...] }), so an older/odd stored shape is
+ * appended to instead of being treated as empty and overwritten.
+ * null = a shape we don't recognise: callers must not write.
+ */
+export function notesListOf(value: unknown): { list: unknown[]; wrap: (next: unknown[]) => unknown } | null {
+  if (value === null || value === undefined) return { list: [], wrap: (n) => n };
+  if (Array.isArray(value)) return { list: value, wrap: (n) => n };
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (Array.isArray(parsed)) return { list: parsed, wrap: (n) => n };
+    } catch {
+      /* not JSON */
+    }
+    return null;
+  }
+  if (typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    for (const k of ["entries", "notes", "items"]) {
+      if (Array.isArray(o[k])) return { list: o[k] as unknown[], wrap: (n) => ({ ...o, [k]: n }) };
+    }
+    if (Object.keys(o).length === 0) return { list: [], wrap: (n) => n };
+  }
+  return null;
+}
+
 export async function notesExisting(caller: McpCaller): Promise<{ autoKey?: string }[]> {
   const snap = await caller.referrals.notesSnapshot(caller.workspaceId);
-  return snap.ok ? normalizeEntries(snap.data.value) : [];
+  if (!snap.ok) return [];
+  const stored = notesListOf(snap.data.value);
+  return normalizeEntries(stored ? stored.list : snap.data.value);
 }
 
 /** Append the planned Auto-Note to the Notes log, the same entry fireAutoNote saves. */
@@ -373,11 +404,14 @@ export async function writeAutoNote(caller: McpCaller, person: PatientRowLite, p
   for (let i = 0; i < SAVE_TRIES; i += 1) {
     const snap = await caller.referrals.notesSnapshot(ws);
     if (!snap.ok) return false;
-    const rawList = asList(snap.data.value);
+    const stored = notesListOf(snap.data.value);
+    // Never replace a Notes list we can't read as a list: that would wipe it.
+    if (!stored) return false;
+    const rawList = stored.list;
     if (normalizeEntries(rawList).some((e) => e.autoKey === plan.autoKey)) return true;
     const made = makeEntry({ patientId: person.id, text: plan.text, author: AUTO_NOTE_AUTHOR, authorUserId: caller.userId, now });
     if (!made) return false;
-    const res = await caller.referrals.notesReplace(ws, [...rawList, { ...made, date: plan.date, autoKey: plan.autoKey }], snap.data.updatedAt);
+    const res = await caller.referrals.notesReplace(ws, stored.wrap([...rawList, { ...made, date: plan.date, autoKey: plan.autoKey }]), snap.data.updatedAt);
     if (res.ok) return true;
     if (!res.conflict) return false;
   }
@@ -456,7 +490,15 @@ const addInput = z.object({
   ...patientLookupShape,
   type: typeArg,
   contact: z.string().min(1).max(160).describe("The specialist (type specialist) or imaging center (type mri_ct / xray): its Contacts id, or its name as in Contacts."),
-  sent_date: z.string().min(1).max(20).describe('Sent Date: MM/DD/YYYY, YYYY-MM-DD, "today", "tomorrow" or "yesterday".'),
+  sent_date: z
+    .string()
+    .max(20)
+    .optional()
+    .describe('Sent Date: MM/DD/YYYY, YYYY-MM-DD, "today", "tomorrow" or "yesterday". Optional, like the patient page: leave it out (or pass "") to add the referral with no Sent Date, e.g. an outside specialist the patient already saw. With no Sent Date, no "referral sent" Auto-Note is added.'),
+  already_seen: z
+    .boolean()
+    .optional()
+    .describe("true = the patient already saw this outside specialist / had this imaging done elsewhere, so no referral was sent: saves no Sent Date and adds no Auto-Note. Don't combine with sent_date."),
   regions: z.array(regionArg).min(1).max(12).optional().describe('MRI / CT and X-Ray only: body parts, e.g. ["cervical", "lumbar", "left shoulder"] or [{region:"Shoulder", side:"Left"}].'),
   study: z.enum(["MRI", "CT"]).optional().describe("MRI / CT only: MRI (default) or CT."),
   include_imaging: z.boolean().optional().describe("Specialist only: the Include Imaging checkbox. true = the specialist referral PDF includes the X-Ray and MRI / CT findings that exist."),
@@ -504,10 +546,10 @@ function entryName(type: ReferralType, e: Record<string, unknown>): string {
 
 function describeEntry(type: ReferralType, e: Record<string, unknown>): string {
   if (type === "specialist") {
-    return "Specialist " + str(e.specialist) + ", Sent " + str(e.sentDate) + ", Include Imaging " + (specialistIncludesImaging(e) ? "checked" : "unchecked");
+    return "Specialist " + str(e.specialist) + ", Sent " + (str(e.sentDate) || "(no Sent Date)") + ", Include Imaging " + (specialistIncludesImaging(e) ? "checked" : "unchecked");
   }
   const label = type === "xray" ? "X-Ray" : str(e.modalityLabel) || "MRI";
-  return label + " " + regionsSummary(e.regions, e.lateralityByRegion) + " at " + str(e.center) + ", Sent " + str(e.sentDate);
+  return label + " " + regionsSummary(e.regions, e.lateralityByRegion) + " at " + str(e.center) + ", Sent " + (str(e.sentDate) || "(no Sent Date)");
 }
 
 function sameReferral(type: ReferralType, a: Record<string, unknown>, entry: Record<string, unknown>): boolean {
@@ -533,8 +575,13 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
   const type = a.type;
 
   const today = isoDateInZone(now, caller.timezone);
-  const sentIso = realDateIso(a.sent_date, today);
-  if (!sentIso) return { ok: false, reason: "input", refusal: "Nothing was saved. The Sent Date must be a real date like 12/21/2026." };
+  const sentGiven = (a.sent_date ?? "").trim();
+  if (a.already_seen === true && sentGiven) {
+    return { ok: false, reason: "input", refusal: "Nothing was saved. already_seen means no referral was sent, so don't also give a sent_date. Leave out sent_date, or leave out already_seen." };
+  }
+  const sentIso = sentGiven ? realDateIso(sentGiven, today) : "";
+  if (sentIso === null) return { ok: false, reason: "input", refusal: "Nothing was saved. The Sent Date must be a real date like 12/21/2026." };
+  const sentUs = sentIso ? usDate(sentIso) : "";
 
   const m = matchReferralContact(loaded.contacts, type, a.contact);
   if (!m.ok) {
@@ -548,7 +595,7 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
     const s: SpecialistEntry = {
       id: "sp-" + now.getTime(),
       specialist: m.contact.name,
-      sentDate: usDate(sentIso),
+      sentDate: sentUs,
       scheduledDate: "",
       completedDate: "",
       reportReceivedDate: "",
@@ -568,7 +615,7 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
     if (rp.noSide.length) warnings.push("No side was given for " + rp.noSide.join(" and ") + ". The entry will show it without Left, Right or Both. Ask if that's right.");
     const study = type === "xray" ? "X-Ray" : a.study ?? "MRI";
     const img: ImagingEntry = {
-      sentDate: usDate(sentIso),
+      sentDate: sentUs,
       center: m.contact.name,
       ...(mode === "mri" ? { isCt: study === "CT" } : {}),
       regions: rp.regions,

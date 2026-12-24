@@ -30,7 +30,7 @@ import { loadPatients } from "@/lib/mcp/data";
 import { roleLabel } from "@/lib/mcp/access";
 import type { McpCaller } from "@/lib/mcp/session";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
-import { pickCase } from "@/lib/mcp/tools/referral-write-tools";
+import { notesListOf, pickCase } from "@/lib/mcp/tools/referral-write-tools";
 import { patientSummary } from "@/lib/mcp/tools/read-tools";
 import { displayName, isoDateInZone, parseDateInput, usDate, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
 
@@ -146,10 +146,11 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
 
   const snap = await caller.referrals.notesSnapshot(caller.workspaceId);
   if (!snap.ok) return { ok: false, reason: "error", refusal: CANT_READ };
-  if (snap.data.value !== null && snap.data.value !== undefined && !Array.isArray(snap.data.value)) {
+  const storedPreview = notesListOf(snap.data.value);
+  if (!storedPreview) {
     return { ok: false, reason: "other", refusal: "G.O.A.T. couldn't read the Notes list just now. Nothing was saved." };
   }
-  const existing = (Array.isArray(snap.data.value) ? snap.data.value : []).map(asObj);
+  const existing = storedPreview.list.map(asObj);
 
   const author = noteAuthor(caller);
   const stamp = now.toISOString();
@@ -244,17 +245,17 @@ async function confirmAdd(caller: McpCaller, a: z.infer<typeof confirmInput>, no
   for (let i = 0; i < SAVE_TRIES && !saved; i += 1) {
     const snap = await caller.referrals.notesSnapshot(ws);
     if (!snap.ok) return { ok: false, reason: "error", refusal: CANT_READ };
-    const value = snap.data.value;
-    if (value !== null && value !== undefined && !Array.isArray(value)) {
+    const stored = notesListOf(snap.data.value);
+    if (!stored) {
       return { ok: false, reason: "other", refusal: "G.O.A.T. couldn't read the Notes list just now. Nothing was saved." };
     }
-    const rawList: unknown[] = Array.isArray(value) ? value : [];
+    const rawList: unknown[] = stored.list;
     if (rawList.some((e) => str(asObj(e).id) === entry.id)) {
       repeat = true;
       saved = true;
       break;
     }
-    const res = await caller.referrals.notesReplace(ws, [...rawList, entry], snap.data.updatedAt);
+    const res = await caller.referrals.notesReplace(ws, stored.wrap([...rawList, entry]), snap.data.updatedAt);
     if (res.ok) {
       saved = true;
       break;
