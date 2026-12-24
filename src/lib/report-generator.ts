@@ -1,5 +1,7 @@
+import { painManagementReferralFlag, xrayFindingsFlag } from "@/lib/report-condition-flags";
 import { renderDocumentTemplate } from "@/lib/document-templates";
 import { cleanNarrativeReportHtml, markEmptyTemplateTokens, normalizeMultilineText } from "@/lib/report-html-cleanup";
+import { isNoMriPatient, patientHasMri } from "@/lib/no-mri";
 import { encounterSections, type EncounterChargeEntry, type EncounterNoteRecord, type EncounterSection } from "@/lib/encounter-notes";
 
 type NarrativeOfficeContext = {
@@ -111,7 +113,14 @@ export interface NarrativeReportBuildInput {
      *  in the report instead of disappearing as if nothing happened. */
     xrayCompletedPriorCare?: boolean;
     mriCompletedPriorCare?: boolean;
+    /** "No MRI" checked on the MRI / CT panel (mriCt.notNeeded). */
+    mriNotNeeded?: boolean;
   };
+  /** Raw legacy MRI / CT findings field (matrix.mriCtFindings), before
+   *  facility-name cleanup, so an imported "No MRI" status is still seen. */
+  legacyMriFindings?: string;
+  /** Contact directory, to tell which referred specialist is Pain Management. */
+  contacts?: ReadonlyArray<{ name: string; category: string; subCategory?: string }>;
   promptValues?: Record<string, string>;
   /** Set when the report covers one treatment period (MM/DD/YYYY; end may
    *  be "" while the period is open). Adds PERIOD_START_DATE /
@@ -906,8 +915,28 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
     }
   }
 
+  // ── MRI condition ({{#if HAS_MRI}}...{{else}}...{{/if}}) + NO MRI failsafe ──
+  const mriState = {
+    mriNotNeeded: input.followUpOverrides?.mriNotNeeded === true,
+    mriReferrals: input.mriReferrals,
+    legacyMriFindings: input.legacyMriFindings ?? "",
+  };
+  const noMri = isNoMriPatient(mriState);
+  context.HAS_MRI = patientHasMri(mriState) ? "yes" : "";
+  context.HAS_XRAY_FINDINGS = xrayFindingsFlag(input.patient.xrayFindings);
+  context.HAS_PM_REFERRAL = painManagementReferralFlag(input.specialistReferrals, input.contacts);
+  if (noMri && /^\s*(-|n\/?a|none)?\s*$/i.test(context.MRI_CT_FINDINGS ?? "")) {
+    // So an existing {{#if MRI_CT_FINDINGS}} block is false on a NO MRI case
+    // (the empty-findings placeholder "-" would otherwise count as a value).
+    context.MRI_CT_FINDINGS = "";
+  }
+  if (noMri) context[NO_MRI_CONTEXT_KEY] = "yes";
+
   return { context, rawHtmlTokens };
 }
+
+/** Internal context flag read by renderNarrativeReportBody (never a template token). */
+export const NO_MRI_CONTEXT_KEY = "__NO_MRI_PATIENT";
 
 /**
  * Render a narrative report template, then tidy it:
@@ -923,5 +952,7 @@ export function renderNarrativeReportBody(
   rawHtmlTokens?: Set<string>,
 ) {
   const marked = markEmptyTemplateTokens(templateBody, context);
-  return cleanNarrativeReportHtml(renderDocumentTemplate(marked, context, rawHtmlTokens));
+  return cleanNarrativeReportHtml(renderDocumentTemplate(marked, context, rawHtmlTokens), {
+    noMri: context[NO_MRI_CONTEXT_KEY] === "yes",
+  });
 }
