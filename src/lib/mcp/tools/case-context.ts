@@ -61,7 +61,7 @@ export async function loadCaseWorld(caller: McpCaller, opts: { appointments: boo
   const wantAppts = opts.appointments && caller.access.canView("appointments");
   const [data, kv, apptRes] = await Promise.all([
     opts.patientData ? Promise.resolve(opts.patientData) : loadPatientData(caller),
-    loadKv(caller, [KEYS.tasks, KEYS.cleared, KEYS.overrides, KEYS.dashboard, KEYS.caseNotes, KEYS.billing]),
+    loadKv(caller, [KEYS.tasks, KEYS.cleared, KEYS.overrides, KEYS.dashboard, KEYS.caseNotes, KEYS.legacyCaseNotes, KEYS.billing]),
     wantAppts ? caller.reader.appointments(caller.workspaceId, opts.patientIds ? { patientIds: opts.patientIds, includeUnlinked: opts.includeUnlinked } : {}) : Promise.resolve(null),
   ]);
   if (!data || !kv) return null;

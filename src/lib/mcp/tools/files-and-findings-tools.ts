@@ -35,7 +35,8 @@ import { KEYS, normalizeContacts } from "@/lib/mcp/records";
 import type { McpCaller } from "@/lib/mcp/session";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { patientSummary } from "@/lib/mcp/tools/read-tools";
-import { patientFolderIdFor, referralPdfGate, storagePathFor } from "@/lib/mcp/tools/referral-pdf-tools";
+import { patientFolderForSave,
+  patientFolderIdFor, referralPdfGate, storagePathFor } from "@/lib/mcp/tools/referral-pdf-tools";
 import {
   COLUMN,
   TYPE_LABEL,
@@ -388,7 +389,8 @@ async function confirmUploadFile(caller: McpCaller, a: z.infer<typeof confirmUpl
         createdAt: stamp,
         updatedAt: stamp,
       };
-      const next = { ...raw, folders: asList(raw.folders), files: [...files, record] };
+      const placed = patientFolderForSave(asList(raw.folders), person, c.folderId, stamp);
+      const next = { ...raw, folders: placed.folders, files: [...files, { ...record, folderId: placed.folderId }] };
       const saved = await caller.files.kvReplace(caller.workspaceId, KEYS.files, next, snap.updatedAt);
       if (saved.ok) listed = true;
       else if (!saved.conflict) break;

@@ -135,6 +135,45 @@ export function patientFolderIdFor(folders: unknown[], patientId: string): strin
   return f ? str(f.id) : "SYSTEM-PATIENT-" + patientId;
 }
 
+const PATIENT_FOLDERS_ROOT_ID = "SYSTEM-PATIENT-FOLDERS-ROOT";
+
+/**
+ * The folder a Patient Files save should list the file in, plus the folders
+ * list to save. Same folder the upload button uses (patientFolderIdFor). When
+ * the patient has no folder record yet (e.g. a patient just added with
+ * goat_create_patient, before any browser opened the case and ran
+ * syncPatientFolders), the upload button / sync would create
+ * "SYSTEM-PATIENT-<id>". Without that folder record the Patient Files lists
+ * (goat_list_files, goat_read_file) can't find the file, so create the same
+ * record here, named the way syncPatientFolders names it.
+ */
+export function patientFolderForSave(
+  folders: unknown[],
+  patient: { id: string; full_name: string; date_of_loss: string; matrix: Record<string, string> | null },
+  wantedFolderId: string,
+  stamp: string,
+): { folderId: string; folders: unknown[] } {
+  const live = folders.map(asObj).filter((f) => f.deleted !== true);
+  const own = live.find((f) => f.patientId === patient.id && f.isSystemFolder === true);
+  if (own && str(own.id)) return { folderId: str(own.id), folders };
+  if (live.some((f) => str(f.id) === wantedFolderId)) return { folderId: wantedFolderId, folders };
+  const canonical = "SYSTEM-PATIENT-" + patient.id;
+  // A soft-deleted folder with this id: don't revive or duplicate it.
+  if (folders.map(asObj).some((f) => str(f.id) === canonical)) return { folderId: canonical, folders };
+  const caseNumber = caseNumberOf({ dateOfLoss: patient.date_of_loss, fullName: patient.full_name, matrix: (patient.matrix ?? undefined) as PatientRecord["matrix"] });
+  const [lastName = "", firstName = ""] = patient.full_name.split(",").map((s) => s.trim());
+  const folder = {
+    id: canonical,
+    name: (caseNumber + " " + lastName + ", " + firstName).trim(),
+    parentId: folders.map(asObj).some((f) => str(f.id) === PATIENT_FOLDERS_ROOT_ID) ? PATIENT_FOLDERS_ROOT_ID : null,
+    isSystemFolder: true,
+    patientId: patient.id,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  return { folderId: canonical, folders: [...folders, folder] };
+}
+
 // ---- Building the document ------------------------------------------------------------
 
 const pickInput = {
@@ -392,7 +431,8 @@ async function confirmMake(caller: McpCaller, a: z.infer<typeof confirmMakeInput
       }
       const stamp = now.toISOString();
       const record = { id: c.fid, folderId: b.folderId, name: b.fileName, storagePath, mimeType: "application/pdf", sizeBytes: bytes.byteLength, createdAt: stamp, updatedAt: stamp };
-      const next = { ...raw, folders: asList(raw.folders), files: [...files, record] };
+      const placed = patientFolderForSave(asList(raw.folders), b.person, b.folderId, stamp);
+      const next = { ...raw, folders: placed.folders, files: [...files, { ...record, folderId: placed.folderId }] };
       const saved = await caller.files.kvReplace(caller.workspaceId, KEYS.files, next, snap.updatedAt);
       if (saved.ok) listed = true;
       else if (!saved.conflict) break;

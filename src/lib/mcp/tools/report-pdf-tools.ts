@@ -94,6 +94,7 @@ import { patientSummary } from "@/lib/mcp/tools/read-tools";
 import {
   DOCUMENT_TEMPLATES_KEY,
   patientFileNameFor,
+  patientFolderForSave,
   patientFolderIdFor,
   pdfFileNameForTitle,
   storagePathFor,
@@ -1616,7 +1617,8 @@ async function runConfirmSaveReportPdf(
         createdAt: stamp,
         updatedAt: stamp,
       };
-      const next = { ...raw, folders: asList(raw.folders), files: [...files, record] };
+      const placed = patientFolderForSave(asList(raw.folders), loaded.person, loaded.folderId, stamp);
+      const next = { ...raw, folders: placed.folders, files: [...files, { ...record, folderId: placed.folderId }] };
       const saved = await caller.files.kvReplace(caller.workspaceId, KEYS.files, next, snap.updatedAt);
       if (saved.ok) listed = true;
       else if (!saved.conflict) break;
