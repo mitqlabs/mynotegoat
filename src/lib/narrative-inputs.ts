@@ -164,6 +164,21 @@ function promptTokensIn(text: string): string[] {
   return [...text.matchAll(PROMPT_TOKEN_RE)].map((match) => match[1].toUpperCase());
 }
 
+const RULE_MARKER_RE = /(\{\{#if\s+[A-Z0-9_]+\}\}|\{\{else\}\}|\{\{\/if\}\})/;
+
+/**
+ * A line holding an If / Else rule is tidied branch by branch, so a blank
+ * question in "Show This" never takes the "Otherwise" text or the rule
+ * markers with it. Lines without {{else}} behave exactly as before.
+ */
+function omitInRuleText(text: string, states: Map<string, TokenState>): string {
+  if (!text.includes("{{else}}")) return omitInBlockText(text, states);
+  return text
+    .split(RULE_MARKER_RE)
+    .map((piece, index) => (index % 2 ? piece : omitInBlockText(piece, states)))
+    .join("");
+}
+
 function splitSentences(text: string): string[] {
   const out: string[] = [];
   let start = 0;
@@ -257,7 +272,7 @@ export function omitInactivePromptSentences(
   const flush = () => {
     if (!block.length) return;
     const text = block.filter((part) => part.kind === "text").map((part) => part.value).join("");
-    const next = promptTokensIn(text).length ? omitInBlockText(text, states) : null;
+    const next = promptTokensIn(text).length ? omitInRuleText(text, states) : null;
     out += next === null || next === text ? block.map((part) => part.value).join("") : next;
     block = [];
   };

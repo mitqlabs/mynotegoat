@@ -971,6 +971,7 @@ async function loadCaseForReport(
           mriNotNeeded: asObj(patientOverride.mriCt).notNeeded === true,
         },
         legacyMriFindings: typeof matrix.mriCtFindings === "string" ? matrix.mriCtFindings : "",
+        contacts,
         ...(opts.periodStartIso || opts.periodEndIso
           ? {
               period: {

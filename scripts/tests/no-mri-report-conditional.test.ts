@@ -174,10 +174,13 @@ test("browser and G.O.A.T.+ both pass the No MRI flag + legacy findings", () => 
   }
   assert.match(readFileSync("src/lib/narrative-document.ts", "utf8"), /renderNarrativeReportBody\(/);
 });
-test("template editor offers Title Case If / Else: Has MRI", () => {
-  const src = readFileSync("src/components/report-template-settings-panel.tsx", "utf8");
-  assert.match(src, /If \/ Else: Has MRI/);
-  assert.match(src, /Insert Else/);
+test("template editor offers the Has MRI rule preset, If / Else button and Otherwise marker", () => {
+  const panel = readFileSync("src/components/report-template-settings-panel.tsx", "utf8");
+  const rules = readFileSync("src/components/report-template-creator/rules-tab.tsx", "utf8");
+  const catalog = readFileSync("src/lib/report-template-catalog.ts", "utf8");
+  assert.match(panel, /Add If \/ Else Rule/);
+  assert.match(catalog, /Has MRI \/ No MRI/);
+  assert.match(rules, /Add Otherwise At Cursor/);
 });
 
 console.log(pass + " passed, " + fail + " failed");

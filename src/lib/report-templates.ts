@@ -102,6 +102,9 @@ export const narrativeReportAutoFields: NarrativeReportAutoField[] = [
   // on file and is not marked No MRI, "" otherwise. Use with
   // {{#if HAS_MRI}}...{{else}}...{{/if}}.
   { token: "HAS_MRI", label: "Has MRI" },
+  // Same kind of condition flag: "yes" or "".
+  { token: "HAS_XRAY_FINDINGS", label: "Has X-Ray Findings" },
+  { token: "HAS_PM_REFERRAL", label: "Has Pain Management Referral" },
   { token: "SPECIALIST_RECOMMENDATIONS", label: "Specialist Recommendations" },
   { token: "BILLED_AMOUNT", label: "Billed Amount" },
   { token: "PAID_AMOUNT", label: "Paid Amount" },

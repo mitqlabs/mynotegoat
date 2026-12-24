@@ -16,6 +16,16 @@ export interface RichTextTemplateEditorHandle {
   /** Insert inline HTML at the caret, on the same line, with one space
    *  before it when the caret sits right after text. */
   insertInlineHtml: (html: string) => void;
+  /** The highlighted part of the editor, or null when nothing is highlighted. */
+  getSelectedContent: () => EditorSelection | null;
+  /** Replace a range from getSelectedContent with HTML. */
+  replaceRange: (range: Range, html: string) => void;
+}
+
+export interface EditorSelection {
+  text: string;
+  html: string;
+  range: Range;
 }
 
 type RichTextTemplateEditorProps = {
@@ -36,6 +46,10 @@ type RichTextTemplateEditorProps = {
    *  under this key BEFORE any React state update runs. See
    *  src/lib/draft-recovery.ts for the full rationale. */
   draftKey?: string;
+  /** Extra buttons at the start of the formatting toolbar. */
+  toolbarExtra?: ReactNode;
+  /** Hide the small "Editor" caption above the toolbar. */
+  hideTitle?: boolean;
 };
 
 function escapeHtml(value: string) {
@@ -195,6 +209,8 @@ export const RichTextTemplateEditor = forwardRef<
     onElementClick,
     readOnly = false,
     draftKey,
+    toolbarExtra,
+    hideTitle = false,
   },
   ref,
 ) {
@@ -509,7 +525,22 @@ export const RichTextTemplateEditor = forwardRef<
     emitChange();
   };
 
+  const getSelectedContent = (): EditorSelection | null => {
+    const editor = editorRef.current;
+    const range = lastSelectionRangeRef.current;
+    if (!editor || !range || range.collapsed || !editor.contains(range.commonAncestorContainer)) return null;
+    const holder = document.createElement("div");
+    holder.appendChild(range.cloneContents());
+    const text = range.toString();
+    return text.trim() ? { text, html: holder.innerHTML, range: range.cloneRange() } : null;
+  };
+
   useImperativeHandle(ref, () => ({
+    getSelectedContent,
+    replaceRange: (range: Range, html: string) => {
+      if (editorRef.current?.contains(range.commonAncestorContainer)) lastSelectionRangeRef.current = range;
+      insertHtml(html);
+    },
     focus: () => {
       editorRef.current?.focus();
     },
@@ -528,8 +559,9 @@ export const RichTextTemplateEditor = forwardRef<
   return (
     <div className={`rounded-xl border border-[var(--line-soft)] bg-white ${className}`}>
       <div className={`${readOnly ? "hidden" : ""}`}>
-        <p className="px-2 pt-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Editor</p>
+        {hideTitle ? null : <p className="px-2 pt-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Editor</p>}
         <div className="flex flex-wrap items-center gap-1 border-b border-[var(--line-soft)] bg-[var(--bg-soft)] px-2 py-1.5">
+        {toolbarExtra}
         <select
           className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1 text-sm"
           defaultValue=""

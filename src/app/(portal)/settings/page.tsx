@@ -2903,6 +2903,21 @@ export default function SettingsPage() {
     return () => window.removeEventListener("notegoat:open-sms-templates", open);
   }, []);
 
+  // Template Creator → Page Setup → "Edit Letterhead" opens Document Templates.
+  const openDocumentTemplatesRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    openDocumentTemplatesRef.current = () => {
+      if (!showSection("documents")) selectTab("all");
+      setExpandedSections((current) => ({ ...current, documents: true, templates: true }));
+      window.setTimeout(() => document.getElementById("settings-document-templates")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    };
+  });
+  useEffect(() => {
+    const open = () => openDocumentTemplatesRef.current();
+    window.addEventListener("notegoat:open-document-templates", open);
+    return () => window.removeEventListener("notegoat:open-document-templates", open);
+  }, []);
+
   // The G.O.A.T. section opens for either "goat" or the old "goatPage" link,
   // so one tap has to set both or an old link would keep it stuck open.
   const toggleGoatSection = () => {
@@ -4548,6 +4563,7 @@ export default function SettingsPage() {
 
       <SettingsSection
         hidden={!showSection("documents")}
+        id="settings-document-templates"
         isOpen={sectionIsOpen("documents")}
         onToggle={() => toggleSection("documents")}
         title="Document Templates"
