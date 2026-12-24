@@ -109,3 +109,18 @@ export function isRelatedCaseSearchable(status: string | undefined | null): bool
   const s = (status ?? "").trim().toLowerCase();
   return s === "" || s === "active";
 }
+
+/** Discharged = case status "Discharged" (trimmed, any capitalization). */
+export function isDischargedCaseStatus(status: string | undefined | null): boolean {
+  return (status ?? "").trim().toLowerCase() === "discharged";
+}
+
+/**
+ * Related Cases search with the "Discharged Only" checkbox (Mike, 12/24).
+ * Unchecked (default): exactly isRelatedCaseSearchable, i.e. active cases only.
+ * Checked: ONLY discharged cases (never active ones).
+ */
+export function isRelatedCaseSearchableFor(status: string | undefined | null, dischargedOnly: boolean): boolean {
+  if (dischargedOnly) return isDischargedCaseStatus(status);
+  return isRelatedCaseSearchable(status);
+}

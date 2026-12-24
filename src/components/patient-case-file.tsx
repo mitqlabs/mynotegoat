@@ -18,7 +18,7 @@ import { usableLegacyMriFindings } from "@/lib/legacy-mri";
 import { isPaidFilled, PAID_GREEN } from "@/lib/paid-status";
 import { NO_OFFICE_LABEL } from "@/lib/location-filter";
 import { type MaritalStatus } from "@/lib/marital-status";
-import { isRelatedCaseSearchable, matchesPatientListQuery } from "@/lib/patient-name-match";
+import { isRelatedCaseSearchableFor, matchesPatientListQuery } from "@/lib/patient-name-match";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type MouseEvent } from "react";
@@ -1295,6 +1295,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   );
 
   const [relatedCaseDraft, setRelatedCaseDraft] = useState("");
+  // Related Cases search: unchecked = active cases only (as before); checked = discharged cases only.
+  const [relatedCaseDischargedOnly, setRelatedCaseDischargedOnly] = useState(false);
   const [relatedCases, setRelatedCases] = useState<RelatedCaseEntry[]>(
     () => (patient.relatedCases ?? []).map((entry) => ({
       patientId: entry.patientId,
@@ -1764,7 +1766,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     return allPatients
       .filter((entry) => entry.id !== patient.id)
       .filter((entry) => !usedPatientIds.has(entry.id))
-      .filter((entry) => isRelatedCaseSearchable(entry.caseStatus))
+      .filter((entry) => isRelatedCaseSearchableFor(entry.caseStatus, relatedCaseDischargedOnly))
       .filter((entry) => {
         if (!query) {
           return true;
@@ -1776,7 +1778,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         ]);
       })
       .slice(0, 8);
-  }, [patient.id, relatedCaseDraft, relatedCases]);
+  }, [patient.id, relatedCaseDraft, relatedCases, relatedCaseDischargedOnly]);
   // This patient's notes straight from the cloud — one small query, about a
   // second — so the appointments table can show Open Encounter right away.
   // Without it the table waited for the ENTIRE encounter table (2,000+ notes,
@@ -3755,7 +3757,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       setRelatedCaseMessage("Select a patient from search results.");
       return;
     }
-    if (!isRelatedCaseSearchable(targetPatient.caseStatus)) {
+    if (!isRelatedCaseSearchableFor(targetPatient.caseStatus, relatedCaseDischargedOnly)) {
       setRelatedCaseMessage("Select a patient from search results.");
       return;
     }
@@ -5426,7 +5428,20 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         <article className="panel-card min-w-0 p-3" style={hiddenStyle("relatedCases")} data-testid="case-related-cases">
           <h2 className="border-b border-[var(--line-soft)] pb-2 text-lg font-semibold text-[var(--text-main)]">Related Cases</h2>
             <>
-              <div className="mt-3 flex min-w-0 gap-2">
+              <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-[var(--text-muted)]">
+                <input
+                  checked={relatedCaseDischargedOnly}
+                  data-testid="related-cases-discharged-only"
+                  onChange={(event) => {
+                    setRelatedCaseDischargedOnly(event.target.checked);
+                    setSelectedRelatedPatientId(null);
+                    setRelatedCaseMessage("");
+                  }}
+                  type="checkbox"
+                />
+                Discharged Only
+              </label>
+              <div className="mt-2 flex min-w-0 gap-2">
                 <div className="relative min-w-0 w-full">
                   <input
                     className="w-full rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2"
