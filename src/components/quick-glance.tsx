@@ -587,10 +587,16 @@ export function CaseQuickGlance({
   legacyReviewed,
   caseRefused,
   rbSent,
+  chiefComplaints,
 }: {
   doi: string;
   additionalDois?: string[];
   ie: string;
+  /**
+   * Chief Complaints from the case's Initial Exam note (lib/chief-complaints,
+   * the same helper G.O.A.T.+ uses). Empty or missing hides the row.
+   */
+  chiefComplaints?: string[];
   /** Case-level "Patient Refused" boxes (follow-up overrides), per category. */
   caseRefused?: RefusedCategories;
   /** The case's R&B (Report & Bill) sent date, shown right after DC. */
@@ -789,6 +795,21 @@ export function CaseQuickGlance({
 
       {/* XR and MR side by side once the card itself is wide enough (container
           query, so a narrow column or phone stacks them); PM stays below, full width. */}
+      {(chiefComplaints ?? []).length > 0 && (
+        <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 text-xs" data-testid="case-chief-complaints" data-quick-glance="chief-complaints">
+          <span className="mr-0.5 font-semibold text-[var(--text-muted)]">Chief Complaints</span>
+          {(chiefComplaints ?? []).map((c) => (
+            <span
+              className="inline-flex max-w-full items-center truncate rounded-full border border-[var(--line-soft)] px-2 py-0.5 font-semibold text-[var(--text-main)]"
+              key={c}
+              title={c}
+            >
+              {c.charAt(0).toUpperCase() + c.slice(1)}
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="mt-3 grid grid-cols-1 items-stretch gap-2 text-xs @min-[26rem]:grid-cols-2" data-quick-glance="imaging">
         {groups.slice(0, 2).map(renderGroup)}
       </div>

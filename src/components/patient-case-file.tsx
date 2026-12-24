@@ -29,6 +29,7 @@ import { useCasePatientPhoto } from "@/components/case-header-photo";
 import { PatientFileHeader } from "@/components/patient-file-header";
 import { ScrollLock } from "@/components/scroll-lock";
 import { CaseQuickGlance } from "@/components/quick-glance";
+import { caseChiefComplaints } from "@/lib/chief-complaints";
 import { GoatPanel } from "@/components/goat-panel";
 import type { GoatContext, GoatSection } from "@/lib/goat";
 import { encounterToGoat, goatPeople, goatToday, imagingToGoat, planToGoat, specialistToGoat } from "@/lib/goat-context";
@@ -118,7 +119,7 @@ import {
   renderDocumentTemplate,
   type DocumentTemplateScope,
 } from "@/lib/document-templates";
-import { createEncounterMacroRunId, encounterSections } from "@/lib/encounter-notes";
+import { createEncounterMacroRunId, encounterSections, isNoteSoapHydrated } from "@/lib/encounter-notes";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { NarrativeInputsModal } from "@/components/narrative-inputs-modal";
 import {
@@ -1892,6 +1893,22 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     [initialExam, patientAppointmentRecords, patientEncounterRecords],
   );
   const effectiveInitialExam = initialExamInfo.date;
+  // Chief Complaints quick glance: read from this patient's already-loaded
+  // notes (same shared helper G.O.A.T.+'s snapshot uses). Hidden when none.
+  const chiefComplaintsGlance = useMemo(() => {
+    if (!canView("encounters") || sectionHidden("appointments")) return [];
+    const picked = caseChiefComplaints(
+      patientEncounterRecords.map((note) => ({
+        id: note.id,
+        encounterDate: note.encounterDate,
+        appointmentType: note.appointmentType,
+        soap: note.soap,
+        hydrated: isNoteSoapHydrated(note),
+      })),
+      effectiveInitialExam,
+    );
+    return picked?.complaints ?? [];
+  }, [canView, sectionHidden, patientEncounterRecords, effectiveInitialExam]);
   // Case info (Attorney, Attorney Phone, Date Of Injury, Case #): hidden behind
   // "+ Case" until there's something in it; nothing is lost, only not shown.
   const caseInfoMissing = !dateOfLoss.trim() && (!attorney.trim() || attorney.trim().toLowerCase() === "self");
@@ -5402,6 +5419,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         specialist: followUpOverridesByPatientId[patient.id]?.specialist,
       }}
           rbSent={rbSentDate}
+          chiefComplaints={chiefComplaintsGlance}
         />
 
       <div className="flex min-w-0 flex-col gap-5">
