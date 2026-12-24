@@ -57,9 +57,17 @@ import {
 import { useComplianceOptions } from "@/hooks/use-compliance-options";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { AttorneyEmailCopy } from "@/components/attorney-email-copy";
+import { CopyEmailButton } from "@/components/copy-email-button";
+import { EmailTemplateMenu } from "@/components/email-template-menu";
 import { AttorneyUpdateButton } from "@/components/attorney-update-button";
 import { AttorneyFirmSelect } from "@/components/attorney-firm-select";
 import { compareAttorneyPickerNames, isSelfRepresentedAttorney, SELF_ATTORNEY_VALUE } from "@/lib/attorney-picker";
+import {
+  attorneyContactForCase,
+  attorneyContactIsEditable,
+  readSelfRepresentedContact,
+  selfRepresentedContactPatch,
+} from "@/lib/self-represented-contact";
 import { ContactEmailLine, findEmailContact } from "@/components/contact-email-line";
 import { DATE_SORT_KEYS, useDateSortPreference } from "@/hooks/use-date-sort-preference";
 import { useCaseNotesText } from "@/hooks/use-case-note-entries";
@@ -1071,6 +1079,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const [patientAlerts, setPatientAlerts] = useState<string[]>(patient.alerts ?? []);
   const [alertDraft, setAlertDraft] = useState("");
   const [attorney, setAttorney] = useState(patient.attorney);
+  // Self Represented only: this patient's own Attorney Phone / Email (saved on the patient, never in Contacts).
+  const [selfAttorneyPhone, setSelfAttorneyPhone] = useState(() => formatUsPhoneInput(readSelfRepresentedContact(patient.matrix).phone));
+  const [selfAttorneyEmail, setSelfAttorneyEmail] = useState(() => readSelfRepresentedContact(patient.matrix).email);
   const [showAddAttorneyPrompt, setShowAddAttorneyPrompt] = useState(false);
   const [showAddAttorneyForm, setShowAddAttorneyForm] = useState(false);
   const [dismissedAttorneyDrafts, setDismissedAttorneyDrafts] = useState<string[]>([]);
@@ -2497,7 +2508,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     }
     return reportTemplates.templates.find((template) => template.id === narrativePromptTemplateId) ?? null;
   }, [narrativePromptTemplateId, reportTemplates.templates]);
-  const attorneyPhone = matchedAttorneyContact?.phone ?? "";
+  // Self Represented: show this patient's own saved phone; any other attorney: from Contacts, as before.
+  const selfRepresentedAttorney = attorneyContactIsEditable(attorney);
+  const attorneyPhone = selfRepresentedAttorney ? selfAttorneyPhone : (matchedAttorneyContact?.phone ?? "");
+  const caseAttorneyContact = attorneyContactForCase(
+    attorney,
+    matchedAttorneyContact,
+    selfRepresentedContactPatch(selfAttorneyPhone, selfAttorneyEmail),
+  );
 
   const openTemplateSettings = (scope: DocumentTemplateScope) => {
     router.push(`/settings?section=documents&scope=${scope}`);
@@ -2566,7 +2584,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       patientEmail,
       caseNumber,
       attorney,
-      attorneyContact: matchedAttorneyContact,
+      attorneyContact: caseAttorneyContact,
       xrayFindings: xrayFindingsForTemplates,
       mriFindings: mriCtFindingsForTemplates,
       specialistRecommendations: specialistRecommendationsForTemplates,
@@ -3413,9 +3431,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         email: patientEmail,
         caseNumber,
         attorney,
-        attorneyPhone: matchedAttorneyContact?.phone ?? "",
-        attorneyFax: matchedAttorneyContact?.fax ?? "",
-        attorneyEmail: (matchedAttorneyContact ? mainEmailOf(matchedAttorneyContact) : ""),
+        attorneyPhone: selfRepresentedAttorney ? selfAttorneyPhone : (matchedAttorneyContact?.phone ?? ""),
+        attorneyFax: selfRepresentedAttorney ? "" : (matchedAttorneyContact?.fax ?? ""),
+        attorneyEmail: (caseAttorneyContact ? mainEmailOf(caseAttorneyContact) : ""),
         attorneyAddress: matchedAttorneyContact?.address ?? "",
         caseStatus,
         lienStatus: resolvedLienStatus,
@@ -3686,7 +3704,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           patientDoi: dateOfLoss,
           caseNumber,
           attorneyName: attorney,
-          attorneyPhone: matchedAttorneyContact?.phone ?? "",
+          attorneyPhone: selfRepresentedAttorney ? selfAttorneyPhone : (matchedAttorneyContact?.phone ?? ""),
           providerName: officeSettings.doctorName,
           diagnoses: narrativeReportDiagnoses.map((d) => ({ code: d.code, description: d.description })),
           charges: allCharges,
@@ -4482,6 +4500,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       matrix: {
         initialExam: toIsoDateFromUsDate(initialExam),
         additionalDois: serializeAdditionalDois(overrides.additionalDois ?? additionalDois),
+        ...selfRepresentedContactPatch(formatUsPhoneInput(selfAttorneyPhone), selfAttorneyEmail),
         lien: resolvedLienStatus,
         priorCare: priorCare.trim(),
         xrayFindings: xrayFindings.trim(),
@@ -4565,6 +4584,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         else if (k === "matrix.redReqSigned") setRedReqSignedDate(toUsDate(v ?? ""));
         else if (k === "matrix.review") setReviewStatus(v);
         else if (k === "matrix.additionalDois") setAdditionalDois(parseAdditionalDois(v));
+        else if (k === "matrix.selfAttorneyPhone") setSelfAttorneyPhone(formatUsPhoneInput(v ?? ""));
+        else if (k === "matrix.selfAttorneyEmail") setSelfAttorneyEmail(v ?? "");
         base[k] = incoming[k];
       }
     };
@@ -5101,23 +5122,65 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           {showCaseFields && (
             <label className="grid gap-1 self-start">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Phone</span>
-              <input
-                className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]"
-                readOnly
-                placeholder="(000) 000-0000"
-                value={attorneyPhone}
-              />
+              {selfRepresentedAttorney ? (
+                <input
+                  className="rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-[var(--text-main)]"
+                  data-testid="patient-attorney-phone-self"
+                  disabled={patientReadOnly}
+                  inputMode="tel"
+                  onChange={(event) => setSelfAttorneyPhone(formatUsPhoneInput(event.target.value))}
+                  placeholder="(000) 000-0000"
+                  type="tel"
+                  value={selfAttorneyPhone}
+                />
+              ) : (
+                <input
+                  className="rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]"
+                  data-testid="patient-attorney-phone"
+                  readOnly
+                  placeholder="(000) 000-0000"
+                  value={attorneyPhone}
+                />
+              )}
             </label>
           )}
 
           {showCaseFields && (
             <div className="grid min-w-0 gap-1 self-start @min-[21rem]:col-span-2 @md:col-span-1">
               <span className="text-sm font-semibold text-[var(--text-muted)]">Attorney Email</span>
-              <AttorneyEmailCopy
-                contact={matchedAttorneyContact}
-                key={matchedAttorneyContact?.name ?? ""}
-                update={{ patient: attorneyUpdatePatient, appointments: patientAppointmentRecords, overrides: followUpOverridesByPatientId[patient.id] ?? null }}
-              />
+              {selfRepresentedAttorney ? (
+                <div className="flex min-w-0 items-center gap-1.5" data-testid="attorney-email-self">
+                  <input
+                    aria-label="Attorney Email"
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 text-[var(--text-main)]"
+                    data-testid="patient-attorney-email-self"
+                    disabled={patientReadOnly}
+                    inputMode="email"
+                    onChange={(event) => setSelfAttorneyEmail(event.target.value)}
+                    type="email"
+                    value={selfAttorneyEmail}
+                  />
+                  {selfAttorneyEmail.trim() && (
+                    <>
+                      <EmailTemplateMenu
+                        align="right"
+                        attorney={{ patient: attorneyUpdatePatient, appointments: patientAppointmentRecords, overrides: followUpOverridesByPatientId[patient.id] ?? null }}
+                        className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]"
+                        testId="attorney-email-mailto"
+                        to={selfAttorneyEmail.trim()}
+                        variant="A"
+                      />
+                      <CopyEmailButton className="flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] text-[var(--brand-primary)] hover:bg-[var(--bg-soft)]" testId="attorney-email-copy" value={selfAttorneyEmail.trim()} />
+                    </>
+                  )}
+                </div>
+              ) : (
+                <AttorneyEmailCopy
+                  contact={matchedAttorneyContact}
+                  key={matchedAttorneyContact?.name ?? ""}
+                  update={{ patient: attorneyUpdatePatient, appointments: patientAppointmentRecords, overrides: followUpOverridesByPatientId[patient.id] ?? null }}
+                />
+              )}
             </div>
           )}
 

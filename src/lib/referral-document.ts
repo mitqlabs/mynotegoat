@@ -9,6 +9,7 @@
  */
 import { doiTokens, parseAdditionalDois, serializeAdditionalDois } from "@/lib/additional-dois";
 import { compareAttorneyPickerNames, isSelfRepresentedAttorney } from "@/lib/attorney-picker";
+import { attorneyContactForCase } from "@/lib/self-represented-contact";
 import { renderCaseNumber } from "@/lib/case-number";
 import { mainEmailOf } from "@/lib/contact-email";
 import { renderDocumentTemplate, type DocumentTemplate, type DocumentTemplateHeader } from "@/lib/document-templates";
@@ -606,7 +607,7 @@ export function caseDocValuesFromRow(row: CaseRowForDocs, contacts: readonly Con
     patientEmail: row.email ?? "",
     caseNumber,
     attorney,
-    attorneyContact: findAttorneyContact(contacts, attorney),
+    attorneyContact: attorneyContactForCase(attorney, findAttorneyContact(contacts, attorney), matrix),
     xrayFindings,
     mriFindings,
     specialistRecommendations: specialistRecommendationsForTemplates(specialistReferrals, matrix.specialistRecommendations ?? ""),

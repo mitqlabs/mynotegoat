@@ -21,8 +21,8 @@ const SELF_ALIASES = new Set([
 ]);
 
 /** "Self", "self", "pro se", "pro-se", and "self-represented" are the SELF option. */
-export function isSelfRepresentedAttorney(value: string): boolean {
-  const key = value
+export function isSelfRepresentedAttorney(value: string | null | undefined): boolean {
+  const key = (value ?? "")
     .trim()
     .toLowerCase()
     .replace(/\./g, "")

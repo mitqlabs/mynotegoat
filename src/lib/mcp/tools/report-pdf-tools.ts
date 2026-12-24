@@ -24,6 +24,7 @@
  *                                   Sends NOTHING.
  */
 import { hash } from "node:crypto";
+import { attorneyContactForCase } from "@/lib/self-represented-contact";
 import { z } from "zod";
 import { mainEmailOf } from "@/lib/contact-email";
 import { normalizeContactDirectory } from "@/lib/contact-directory";
@@ -790,7 +791,7 @@ async function loadCaseForReport(
   const overridesMap = asObj(kv.get(KEYS.overrides));
   const patientOverride = asObj(overridesMap[person.id]);
 
-  const attorneyContact = findAttorneyContact(contacts, person.attorney ?? "");
+  const attorneyContact = attorneyContactForCase(person.attorney ?? "", findAttorneyContact(contacts, person.attorney ?? ""), person.matrix);
   const attorneyEmail = attorneyContact ? mainEmailOf(attorneyContact) : "";
   const attorneyPhone = attorneyContact?.phone ?? "";
   const attorneyName = (person.attorney ?? "").trim();

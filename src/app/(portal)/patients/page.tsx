@@ -14,6 +14,7 @@ import { usePatientPackages } from "@/hooks/use-patient-packages";
 import { formatCashAmount } from "@/lib/cash-payments";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
 import { isSelfRepresentedAttorney, SELF_ATTORNEY_VALUE } from "@/lib/attorney-picker";
+import { readSelfRepresentedContact, selfRepresentedContactPatch } from "@/lib/self-represented-contact";
 import { isoToUsDate } from "@/components/us-date-input";
 import { buildNewPatientIntakeIndex, isInNewPatientIntake } from "@/lib/patient-list-intake";
 import { findDuplicateCases } from "@/lib/patient-duplicate";
@@ -1019,6 +1020,10 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       setNewPatientMessage("Could not create patient. Check required fields and try again.");
       return;
     }
+    // Self Represented: an Attorney Phone typed in + Case is this patient's own, saved on their record.
+    if (!newPatientDraft.isCashPatient && isSelfRepresentedAttorney(attorneyName) && attorneyPhone) {
+      updatePatientRecordById(createdPatient.id, { matrix: selfRepresentedContactPatch(attorneyPhone, readSelfRepresentedContact(createdPatient.matrix).email) });
+    }
 
     // Book the first visit. The patient is already saved; if this fails we
     // say so and leave the patient in place (book it from the Schedule).
@@ -1431,7 +1436,11 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       const doi = patient?.dateOfLoss ?? "";
       return {
         attorney,
-        attorneyPhone: matched ? formatUsPhoneInput(matched.phone) : "",
+        attorneyPhone: matched
+          ? formatUsPhoneInput(matched.phone)
+          : isSelfRepresentedAttorney(attorney)
+            ? formatUsPhoneInput(readSelfRepresentedContact(patient?.matrix).phone)
+            : "",
         dateOfLoss: isoToUsDate(doi) || (/^\d{2}\/\d{2}\/\d{4}$/.test(doi) ? doi : ""),
         evalDate: "",
         evalTime: "",
@@ -1439,7 +1448,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     }
     return {
       attorney: newPatientDraft.attorney,
-      attorneyPhone: isSelfRepresentedAttorney(newPatientDraft.attorney) ? "" : newPatientDraft.attorneyPhone,
+      attorneyPhone: newPatientDraft.attorneyPhone,
       dateOfLoss: newPatientDraft.dateOfLoss,
       evalDate: newPatientDraft.evalDate,
       evalTime: newPatientDraft.evalTime,
@@ -1523,11 +1532,19 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const attorneyName = isSelfRepresentedAttorney(draft.attorney)
       ? SELF_ATTORNEY_VALUE
       : cleanAttorneyLabel(draft.attorney || patient.attorney || "Self");
+    const intakeSelfPhone = isSelfRepresentedAttorney(attorneyName) ? formatUsPhoneInput(draft.attorneyPhone) : "";
     updatePatientRecordById(intakeId, {
       attorney: attorneyName || "Self",
       dateOfLoss: reviewed.dateOfLossIso,
       lastUpdate: new Date().toISOString().slice(0, 10),
-      ...(reviewed.initialExamIso ? { matrix: { initialExam: reviewed.initialExamIso } } : {}),
+      ...(reviewed.initialExamIso || intakeSelfPhone
+        ? {
+            matrix: {
+              ...(reviewed.initialExamIso ? { initialExam: reviewed.initialExamIso } : {}),
+              ...(intakeSelfPhone ? selfRepresentedContactPatch(intakeSelfPhone, readSelfRepresentedContact(patient.matrix).email) : {}),
+            },
+          }
+        : {}),
     });
     // Move any appointment saved under this patient's profile id (pf-<id>)
     // onto the case id, so the case page lists it.
@@ -1630,6 +1647,10 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     if (!created) {
       setCaseMessage("Could not add that case.");
       return;
+    }
+    const addedSelfPhone = !cash && isSelfRepresentedAttorney(draft.attorney) ? formatUsPhoneInput(draft.attorneyPhone) : "";
+    if (addedSelfPhone) {
+      updatePatientRecordById(created.id, { matrix: selfRepresentedContactPatch(addedSelfPhone, readSelfRepresentedContact(created.matrix).email) });
     }
     if (reviewed.visit) {
       const office = loadOfficeSettings();
@@ -1908,6 +1929,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       const contact = key && !isSelfRepresentedAttorney(patient.attorney)
         ? attorneyContacts.find((c) => normalizeAttorneyKey(c.name) === key)
         : undefined;
+      if (isSelfRepresentedAttorney(patient.attorney)) return readSelfRepresentedContact(patient.matrix).phone || "-";
       return contact?.phone || "-";
     }
     if (id === "discharge") {
