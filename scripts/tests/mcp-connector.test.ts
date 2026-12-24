@@ -1400,7 +1400,7 @@ test("tools only used the reader's read methods", () => {
 // ---- Chief complaints and goat_read_encounter ------------------------------
 test("chief complaints: extractor returns only the Chief Complaints section", () => {
   const hit = extractChiefComplaints(CC_HTML);
-  assert.deepEqual(hit?.complaints, ["neck", "upper back", "low back", "right knee", "left shoulder"]);
+  assert.deepEqual(hit?.complaints, ["Neck", "Upper Back", "Low Back", "Left Shoulder", "Right Knee"]);
   assert.doesNotMatch(hit!.text, /Abrasions|driver/);
   assert.equal(extractChiefComplaints("<p>No heading here.</p>"), null);
 });
@@ -1416,13 +1416,13 @@ test("goat_case_read and goat_get_patient: chief_complaints from notes, unsigned
     assert.equal(cc.date, "11/20/2026");
     assert.equal(cc.visit_type, "Office Visit");
     assert.equal(cc.signed, true);
-    assert.deepEqual(cc.complaints, ["neck", "upper back", "low back", "right knee", "left shoulder"]);
+    assert.deepEqual(cc.complaints, ["Neck", "Upper Back", "Low Back", "Left Shoulder", "Right Knee"]);
     assert.equal(cc.entries, undefined);
     assert.equal(cc.latest, undefined);
     assert.equal(cc.later_complaints.entries.length, 1);
     assert.equal(cc.later_complaints.entries[0].encounter_id, "e2");
     assert.equal(cc.later_complaints.entries[0].from_unsigned_note, true);
-    assert.deepEqual(cc.later_complaints.entries[0].complaints, ["neck", "low back"]);
+    assert.deepEqual(cc.later_complaints.entries[0].complaints, ["Neck", "Low Back"]);
     assert.doesNotMatch(JSON.stringify(cc), /Feeling better|Continue care|Abrasions/);
   }
   const none = (await ok(caseReadTool, await callerFor("tok-owner"), { patient: "p6" })).data.chief_complaints;

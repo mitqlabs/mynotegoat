@@ -145,7 +145,7 @@ export function extractChiefComplaints(html: string): ChiefComplaintSection | nu
           ? splitComplaints(text, { lines: body.map((l) => l.text) })
           : splitComplaints(text);
     if (!complaints.length) continue;
-    return { text, complaints };
+    return { text, complaints: orderComplaints(complaints) };
   }
   return null;
 }
@@ -251,4 +251,57 @@ export function caseChiefComplaints(notes: ChiefComplaintNote[], initialExam?: s
     };
   }
   return null;
+}
+
+/**
+ * Top-down anatomical order for Chief Complaints, matching NoteGoat's diagnosis
+ * ordering (mcp/diagnosis-order.ts): Head → Neck → Upper/Mid Back → Low Back →
+ * Shoulder → Elbow/Arm → Wrist/Hand → Hip → Knee/Thigh → Ankle/Foot.
+ */
+const COMPLAINT_REGION_PATTERNS: Array<[number, RegExp]> = [
+  [0, /\b(headaches?|head|migraines?|tmj|jaw|face|facial)\b/i],
+  [1, /\b(neck|cervical)\b/i],
+  [2, /\b(upper[\s-]*back|mid[\s-]*back|middle[\s-]*back|thoracic|ribs?)\b/i],
+  [3, /\b(low(er)?[\s-]*back|lumbar|sacrum|sacral|sacroiliac|si joint|tailbone|coccyx)\b/i],
+  [4, /\bshoulders?\b/i],
+  [5, /\b(elbows?|arms?|forearms?)\b/i],
+  [6, /\b(wrists?|hands?|fingers?|thumbs?)\b/i],
+  [7, /\b(hips?|pelvi\w*|groin|buttocks?)\b/i],
+  [8, /\b(knees?|thighs?|legs?)\b/i],
+  [9, /\b(ankles?|foot|feet|toes?|cal(f|ves)|heels?)\b/i],
+];
+
+/** Region rank for one complaint; unrecognized complaints rank after every region. */
+export function complaintRegionRank(complaint: string): number {
+  for (const [rank, re] of COMPLAINT_REGION_PATTERNS) if (re.test(complaint)) return rank;
+  return COMPLAINT_REGION_PATTERNS.length;
+}
+
+/** Stable top-down sort: same-region items (e.g. Right / Left Shoulder) and unrecognized items keep their original order. */
+export function sortComplaintsTopDown(complaints: string[]): string[] {
+  return complaints
+    .map((c, i) => ({ c, i, r: complaintRegionRank(c) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.c);
+}
+
+const COMPLAINT_ACRONYMS = new Set(["TMJ", "SI", "MRI", "CT"]);
+const TITLE_SMALL_WORDS = new Set(["of", "the", "and", "in", "on", "to", "a", "an", "with"]);
+
+/** Clean Title Case for one complaint; all-caps acronyms like TMJ are kept. */
+export function titleCaseComplaint(complaint: string): string {
+  let wordIndex = 0;
+  return complaint.replace(/[A-Za-z][A-Za-z']*/g, (word) => {
+    if (COMPLAINT_ACRONYMS.has(word.toUpperCase())) return word.toUpperCase();
+    const idx = wordIndex++;
+    if (word.length >= 2 && word === word.toUpperCase()) return word;
+    const lower = word.toLowerCase();
+    if (idx > 0 && TITLE_SMALL_WORDS.has(lower)) return lower;
+    return lower.charAt(0).toUpperCase() + lower.slice(1);
+  });
+}
+
+/** Sort top-down, then Title Case. Used for every Chief Complaints list the helper returns. */
+export function orderComplaints(complaints: string[]): string[] {
+  return sortComplaintsTopDown(complaints).map(titleCaseComplaint);
 }

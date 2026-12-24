@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { caseChiefComplaints, extractChiefComplaints, extractChiefComplaintsFromSoap } from "../../src/lib/chief-complaints";
+import { caseChiefComplaints, extractChiefComplaints, extractChiefComplaintsFromSoap, sortComplaintsTopDown, titleCaseComplaint } from "../../src/lib/chief-complaints";
 import { resolveSession, type McpCaller } from "../../src/lib/mcp/session";
 import type { EncounterNoteTextRow, McpBackend, McpReader, McpUser, PatientRowLite } from "../../src/lib/mcp/reader";
 import { runTool } from "../../src/lib/mcp/server";
@@ -21,13 +21,13 @@ const test = (n: string, f: () => unknown) => tests.push([n, f]);
 test("macro: multiple complaints, HTML stripped", () => {
   const hit = extractChiefComplaints(MACRO("neck, upper back, low back, and right shoulder"));
   assert.ok(hit);
-  assert.deepEqual(hit!.complaints, ["neck", "upper back", "low back", "right shoulder"]);
+  assert.deepEqual(hit!.complaints, ["Neck", "Upper Back", "Low Back", "Right Shoulder"]);
   assert.ok(!/[<>]/.test(hit!.text));
   assert.ok(!/Cervical Exam|Abrasions/.test(hit!.text), "stops at the next section heading");
 });
 
 test("macro: single complaint", () => {
-  assert.deepEqual(extractChiefComplaints(MACRO("low back"))!.complaints, ["low back"]);
+  assert.deepEqual(extractChiefComplaints(MACRO("low back"))!.complaints, ["Low Back"]);
 });
 
 test("macro body straight from the office macro library fixture", () => {
@@ -35,24 +35,24 @@ test("macro body straight from the office macro library fixture", () => {
   const macro = lib.find((m) => m.buttonName === "Chief Complaints");
   assert.ok(macro?.body, "Chief Complaints macro exists");
   const html = macro!.body!.replace("{{MR_MRS_MS_LAST_NAME}}", "Ms. Sample").replace("[[what_are_your_chief_complaints]]", "headaches, neck, left knee");
-  assert.deepEqual(extractChiefComplaints(html)!.complaints, ["headaches", "neck", "left knee"]);
+  assert.deepEqual(extractChiefComplaints(html)!.complaints, ["Headaches", "Neck", "Left Knee"]);
   const unfilled = macro!.body!.replace("{{MR_MRS_MS_LAST_NAME}}", "Ms. Sample");
   assert.equal(extractChiefComplaints(unfilled), null, "an unanswered placeholder is not a complaint");
 });
 
 test("bullet and one-per-line formats", () => {
   const bullets = "<p><strong><u>Chief Complaints</u></strong></p><ul><li>neck</li><li>low back</li><li>right knee</li></ul><p><u>Head Exam</u></p>";
-  assert.deepEqual(extractChiefComplaints(bullets)!.complaints, ["neck", "low back", "right knee"]);
+  assert.deepEqual(extractChiefComplaints(bullets)!.complaints, ["Neck", "Low Back", "Right Knee"]);
   const lines = "<p><u>Chief Complaints</u></p><p>- neck</p><p>- low back</p><p><b>Cervical Exam</b></p>";
-  assert.deepEqual(extractChiefComplaints(lines)!.complaints, ["neck", "low back"]);
+  assert.deepEqual(extractChiefComplaints(lines)!.complaints, ["Neck", "Low Back"]);
 });
 
 test("inline 'Chief Complaints:' line and comma list", () => {
-  assert.deepEqual(extractChiefComplaints("<p>Chief Complaints: neck, mid-back, left hip</p>")!.complaints, ["neck", "mid-back", "left hip"]);
+  assert.deepEqual(extractChiefComplaints("<p>Chief Complaints: neck, mid-back, left hip</p>")!.complaints, ["Neck", "Mid-Back", "Left Hip"]);
 });
 
 test("entities decoded, nbsp cleaned", () => {
-  assert.deepEqual(extractChiefComplaints("<p><u>Chief Complaints</u></p><p>neck,&nbsp;low back</p>")!.complaints, ["neck", "low back"]);
+  assert.deepEqual(extractChiefComplaints("<p><u>Chief Complaints</u></p><p>neck,&nbsp;low back</p>")!.complaints, ["Neck", "Low Back"]);
 });
 
 test("no Chief Complaints macro → null / empty", () => {
@@ -66,7 +66,7 @@ test("no Chief Complaints macro → null / empty", () => {
 test("Subjective fallback when Objective has no section", () => {
   const hit = extractChiefComplaintsFromSoap({ objective: "<p>Normal</p>", subjective: "<p>Chief Complaints: neck, low back</p>" });
   assert.equal(hit?.section, "subjective");
-  assert.deepEqual(hit?.complaints, ["neck", "low back"]);
+  assert.deepEqual(hit?.complaints, ["Neck", "Low Back"]);
 });
 
 const notes = [
@@ -79,7 +79,7 @@ test("case: prefers the Initial Exam / New Patient note", () => {
   const picked = caseChiefComplaints(notes, "01/05/2026");
   assert.equal(picked?.noteId, "np");
   assert.equal(picked?.fallback, false);
-  assert.deepEqual(picked?.complaints, ["neck", "low back", "right shoulder"]);
+  assert.deepEqual(picked?.complaints, ["Neck", "Low Back", "Right Shoulder"]);
 });
 
 test("case: falls back to another note when the Initial Exam has no section", () => {
@@ -160,7 +160,7 @@ test("snapshot: chief_complaints from the Initial Exam macro", async () => {
   const d = await snap("Sam Sample");
   assert.equal(d.chief_complaints.available, true);
   assert.equal(d.chief_complaints.found, true);
-  assert.deepEqual(d.chief_complaints.complaints, ["neck", "low back", "right shoulder"]);
+  assert.deepEqual(d.chief_complaints.complaints, ["Neck", "Low Back", "Right Shoulder"]);
   assert.equal(d.chief_complaints.encounter_id, "n1");
   assert.ok(noteReads <= 1, "reads the patient's notes at most once");
   const ui = caseChiefComplaints(noteRows.filter((n) => n.patient_id === "p1").map((n) => ({ id: n.id, encounterDate: n.encounter_date, appointmentType: n.appointment_type, soap: n.soap })), "01/05/2026");
@@ -171,6 +171,33 @@ test("snapshot: no Chief Complaints → found false, empty", async () => {
   const d = await snap("Eve Empty");
   assert.equal(d.chief_complaints.found, false);
   assert.equal(d.chief_complaints.complaints, undefined);
+});
+
+
+test("sorts top-down anatomically and Title Cases (Mike's example)", () => {
+  assert.deepEqual(extractChiefComplaints(MACRO("neck, low back, right shoulder, headaches"))!.complaints, ["Headaches", "Neck", "Low Back", "Right Shoulder"]);
+});
+
+test("full top-down order: head, neck, upper/mid back, low back, shoulder, elbow/arm, wrist/hand, hip, knee, ankle/foot; others last", () => {
+  const input = "dizziness, left foot, right knee, left shoulder, low back, right wrist, mid-back, neck, right hip, left elbow, headaches, right shoulder";
+  assert.deepEqual(
+    extractChiefComplaints(MACRO(input))!.complaints,
+    ["Headaches", "Neck", "Mid-Back", "Low Back", "Left Shoulder", "Right Shoulder", "Left Elbow", "Right Wrist", "Right Hip", "Right Knee", "Left Foot", "Dizziness"],
+  );
+});
+
+test("same-region Right/Left keep original order; unrecognized keep original order at the end", () => {
+  assert.deepEqual(sortComplaintsTopDown(["left knee", "right knee", "numbness", "tingling"]), ["left knee", "right knee", "numbness", "tingling"]);
+  assert.deepEqual(sortComplaintsTopDown(["right knee", "left knee", "neck"]), ["neck", "right knee", "left knee"]);
+});
+
+test("Title Case keeps acronyms like TMJ and handles hyphens / slashes", () => {
+  assert.equal(titleCaseComplaint("tmj"), "TMJ");
+  assert.equal(titleCaseComplaint("TMJ"), "TMJ");
+  assert.equal(titleCaseComplaint("MID-BACK"), "MID-BACK");
+  assert.equal(titleCaseComplaint("mid-back"), "Mid-Back");
+  assert.equal(titleCaseComplaint("right arm/forearm"), "Right Arm/Forearm");
+  assert.equal(titleCaseComplaint("pain in the neck"), "Pain in the Neck");
 });
 
 (async () => {
