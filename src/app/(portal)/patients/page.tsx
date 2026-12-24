@@ -39,6 +39,7 @@ import {
   reviewStatusTone,
 } from "@/lib/review-status";
 import { useCaseStatuses } from "@/hooks/use-case-statuses";
+import { yearForSelectedStatus } from "@/lib/case-list-subpoena-year";
 import { useComplianceOptions } from "@/hooks/use-compliance-options";
 import { ColorPillMenu } from "@/components/color-pill-menu";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
@@ -2595,7 +2596,21 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
               Status
               <select
                 className="w-full min-w-0 truncate rounded-xl border border-[var(--line-soft)] bg-white px-3 py-2 font-normal text-[var(--text-primary)]"
-                onChange={(event) => { setStatusDraft(event.target.value); setStatus(event.target.value); }}
+                onChange={(event) => {
+                  const nextStatus = event.target.value;
+                  setStatusDraft(nextStatus);
+                  setStatus(nextStatus);
+                  // Subpoena statuses: show every year (older subpoena cases).
+                  const nextYear = yearForSelectedStatus(nextStatus, yearDraft, caseStatuses);
+                  if (nextYear !== yearDraft) {
+                    setYearDraft(nextYear);
+                    setYear(nextYear);
+                    if (nextYear === "ALL") {
+                      setFromMon("");
+                      setToMon("");
+                    }
+                  }
+                }}
                 value={statusDraft}
               >
                 <option value="ALL">ALL</option>
