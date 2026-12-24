@@ -13,6 +13,8 @@ import type { ContactEmail, ContactRecord } from "@/lib/mock-data";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { ConsolidateAttorneysModal } from "@/components/consolidate-attorneys-modal";
 import { AddressFieldGroup } from "@/components/address-field-group";
+import { AddToContactsButton, AddToContactsIcon } from "@/components/add-to-contacts-button";
+import { contactToVCardInput } from "@/lib/contact-vcard";
 import { ScrollLock } from "@/components/scroll-lock";
 import {
   CONTACT_SORT_STORAGE_KEY,
@@ -732,6 +734,17 @@ export default function ContactsPage() {
                   {contact.subCategory ? (
                     <p className="truncate text-[11.5px] leading-4 text-[var(--text-muted)]">{contact.subCategory}</p>
                   ) : null}
+                  <div className="mt-1.5">
+                    <AddToContactsButton
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--line-soft)] bg-[var(--bg-panel)] px-2 text-[11.5px] font-semibold text-[var(--brand-primary)] transition-colors hover:bg-[var(--bg-soft)]"
+                      label={`Add ${contact.name} to Phone Contacts`}
+                      title={`Add ${contact.name} to your phone or Mac contacts (saves a .vcf you can share)`}
+                      vcard={() => contactToVCardInput(contact, { categoryLabel: categoryLabel(contact.category) })}
+                    >
+                      <AddToContactsIcon />
+                      Add to Phone
+                    </AddToContactsButton>
+                  </div>
                   {(contact.phone || contact.fax || contact.address || emailRows.length > 0) && (
                     <div className="mt-1 grid min-w-0 gap-1 text-[12.5px] leading-5 text-[var(--text-muted)]">
                       {contact.phone && (
