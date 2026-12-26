@@ -130,14 +130,17 @@ test("unknown frequency or other date leaves the sentence alone", () => {
 
 const DUP = "According to Manchikanti et al. (2004)";
 const RATIONALE = "An accurate diagnosis requires x-rays";
-test("no X-Ray and no MRI: all three fixes on the real template wording", () => {
+// Cited research, not a claim about this patient's films: it always prints.
+const LORDOSIS = "Loss or reversal of cervical lordosis - my patient's 50% loss from normal cervical lordosis place him at greater risk of long term whiplash injury. (Ettlin T,";
+test("no X-Ray and no MRI: both removals on the real template wording, research kept", () => {
   const { html, context } = render(caseInput(false));
   const text = flat(html);
   assert.equal(context.HAS_XRAY, "");
   assert.equal(context.HAS_MRI, "");
-  assert.doesNotMatch(text, /cervical lordosis|Ettlin|cercertainly|Discogenic Pain Causes|is suffering from an injury|O'Neill|IDET/);
+  assert.doesNotMatch(text, /cercertainly|Discogenic Pain Causes|is suffering from an injury|O'Neill|IDET/);
   assert.doesNotMatch(text, /accurate diagnosis|certainly true in this case|our rational/);
   assert.equal(count(text, DUP), 1);
+  assert.ok(text.includes(LORDOSIS) && text.includes("1992.)"), "lordosis research sentence");
   assert.match(text, /A summary of research studies on outcomes of whiplash injury/);
   assert.match(text, /facet joint syndrome falls into that category\. ?\*Manchikanti, L\./);
   assert.match(text, /Disc Bulge & Pain/);
@@ -152,12 +155,12 @@ test("with X-Ray and MRI: only the duplicate and typo go", () => {
   assert.equal(count(text, RATIONALE), 1);
   assert.doesNotMatch(text, /cercertainly/);
   assert.match(text, /This is certainly true in this case, and our rational for ordering these tests\. ?\*Manchikanti/);
-  for (const kept of ["Loss or reversal of cervical lordosis", "1992.)", "Discogenic Pain Causes Extremity Symptoms", "is suffering from an injury", "2776-2781"]) assert.ok(text.includes(kept), kept);
+  for (const kept of [LORDOSIS, "1992.)", "Discogenic Pain Causes Extremity Symptoms", "is suffering from an injury", "2776-2781"]) assert.ok(text.includes(kept), kept);
 });
 test("one kind of imaging on file keeps the rationale", () => {
   const xrayOnly = caseInput(true);
   const text = flat(render({ ...xrayOnly, mriReferrals: [], patient: { ...xrayOnly.patient, mriCtFindings: "-" }, followUpOverrides: { mriNotNeeded: true }, legacyMriFindings: "" }).html);
-  assert.ok(text.includes(RATIONALE) && text.includes("cervical lordosis"));
+  assert.ok(text.includes(RATIONALE) && text.includes(LORDOSIS));
   assert.doesNotMatch(text, /Discogenic Pain Causes/);
 });
 test("MRI completed in prior care keeps the disc wording", () => {
@@ -167,11 +170,19 @@ test("MRI completed in prior care keeps the disc wording", () => {
 test("&nbsp;, tags and line breaks inside the sentences", () => {
   const html = "<div>Loss&nbsp;or reversal of <b>cervical lordosis</b> \u2013 my patient\u2019s 50% loss from\nnormal cervical lordosis place her at risk. (Ettlin T: x. 1992.)&nbsp;Kept.</div><div><b>Discogenic&nbsp;Pain Causes<br>Extremity Symptoms</b><br>Claim.<br><i>*O\u2019Neill, C. W. Spine, 27(24), 2776-2781</i></div><div>Next.</div>";
   const out = cleanNarrativeReportHtml(html, { noXray: true, noMriImaging: true });
-  assert.equal(flat(out).trim(), "Kept.Next.");
+  assert.ok(out.startsWith(html.slice(0, html.indexOf("<div><b>Discogenic")).replace(/\u00a0/g, "&nbsp;")), out);
+  assert.match(flat(out), /place her at risk\. \(Ettlin T: x\. 1992\.\) Kept\.Next\./);
+  assert.doesNotMatch(flat(out), /Discogenic|Claim|Neill/);
   assert.doesNotMatch(out, /<(b|i|div)><\/\1>/);
 });
+test("lordosis research sentence is preserved under every imaging combination", () => {
+  const html = `<div>${LORDOSIS} x. 1992.) Next.</div>`;
+  for (const noXray of [false, true]) for (const noMriImaging of [false, true]) {
+    assert.equal(cleanNarrativeReportHtml(html, { noXray, noMriImaging }), html);
+  }
+});
 test("no options: other callers are untouched", () => {
-  const html = "<div>Loss or reversal of cervical lordosis - my patient's 50% loss from normal cervical lordosis place him at risk.</div>";
+  const html = "<div>An accurate diagnosis requires x-rays and often MRI's in conjunction, to rule out additional pathology.</div>";
   assert.equal(cleanNarrativeReportHtml(html), html);
 });
 

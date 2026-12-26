@@ -543,15 +543,6 @@ function syncReexamFrequencies(root: Element, frequencies: Record<string, string
   );
 }
 
-/** No X-Ray: the research line claiming a measured loss of cervical lordosis. */
-const LORDOSIS_CLAIM = new RegExp(
-  loose("Loss or reversal of cervical lordosis") +
-    "\\s*[-\\u2013\\u2014]\\s*" +
-    loose("my patient's 50% loss from normal cervical lordosis") +
-    "[^.]*\\.(?:\\s*\\(\\s*Ettlin[\\s\\S]{0,600}?1992\\s*\\.?\\s*\\))?",
-  "gi",
-);
-
 /** No X-Ray and no MRI: "we ordered these tests" wording. */
 const IMAGING_RATIONALE = new RegExp(
   loose("An accurate diagnosis requires x-rays and often MRI's in conjunction, to rule out additional pathology.") +
@@ -608,7 +599,6 @@ function fixImagingClaims(root: Element, options: NarrativeCleanupOptions): void
   const remove = (pattern: RegExp) => {
     changed = editText(root, (text) => sentenceCuts(text, pattern)) || changed;
   };
-  if (options.noXray) remove(LORDOSIS_CLAIM);
   if (options.noXray && options.noMriImaging) remove(IMAGING_RATIONALE);
   if (options.noMriImaging) remove(DISCOGENIC_BLOCK);
   if (changed) tidyAfterReferralRemoval(root);
