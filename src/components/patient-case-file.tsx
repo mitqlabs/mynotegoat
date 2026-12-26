@@ -3469,6 +3469,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         description: entry.description,
       })),
       xrayReferrals: xrayReferrals.map((entry) => ({
+        patientRefused: entry.patientRefused,
         modalityLabel: entry.modalityLabel,
         sentDate: entry.sentDate,
         center: entry.center,
@@ -3511,6 +3512,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         mriPatientRefused: mriCtFollowUpOverride.patientRefused,
         specialistPatientRefused: specialistFollowUpOverride.patientRefused,
         xrayCompletedPriorCare: xrayFollowUpOverride.completedPriorCare === true,
+        xrayNotNeeded: xrayFollowUpOverride.notNeeded === true,
         mriCompletedPriorCare: mriCtFollowUpOverride.completedPriorCare === true,
         mriNotNeeded: mriCtFollowUpOverride.notNeeded === true,
       },

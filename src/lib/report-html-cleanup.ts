@@ -4,8 +4,9 @@ import { parseServerHtmlDocument } from "@/lib/server-html-dom";
  * Post-processing for generated narrative reports (patient page →
  * Reports → Generate Narrative).
  *
- * Two jobs, both purely presentational — the report's words are never
- * changed:
+ * Two layout jobs (the report's words are left alone, apart from the narrow
+ * accuracy failsafes near the bottom of this file: unsupported imaging
+ * claims, a pasted-twice paragraph and stale re-exam frequencies):
  *
  * 1. Empty sections disappear. When a section heading (a bold line such
  *    as "Spinal Decompression", or a "Label:" line in plain templates)
@@ -477,8 +478,144 @@ function omitNoMriSentencesInRoot(root: Element): void {
   if ((root.textContent ?? "") !== before) tidyAfterReferralRemoval(root);
 }
 
+/** Cut ranges out of the report's text, even when a sentence is split
+ *  across tags. `find` sees all the text joined together. */
+function editText(root: Element, find: (text: string) => Array<{ start: number; end: number; insert?: string }>): boolean {
+  const walker = root.ownerDocument.createTreeWalker(root, 4);
+  const spans: Array<{ n: Text; start: number; end: number }> = [];
+  let joined = "";
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const n = node as Text;
+    spans.push({ n, start: joined.length, end: joined.length + n.data.length });
+    joined += n.data;
+  }
+  const edits = find(joined).sort((left, right) => right.start - left.start);
+  for (const edit of edits) {
+    let insert = edit.insert ?? "";
+    for (const sp of spans) {
+      const a = Math.max(edit.start, sp.start);
+      const b = Math.min(edit.end, sp.end);
+      if (b <= a) continue;
+      sp.n.data = sp.n.data.slice(0, a - sp.start) + insert + sp.n.data.slice(b - sp.start);
+      insert = "";
+    }
+  }
+  return edits.length > 0;
+}
+
+/** Text ranges to remove; a removed sentence takes the spaces after it too
+ *  (or before it, when it ended its paragraph). */
+function sentenceCuts(text: string, pattern: RegExp) {
+  return Array.from(text.matchAll(pattern), (m) => ({ start: m.index, end: m.index + m[0].length })).map((cut) => {
+    const after = /^[ \t\u00a0]+/.exec(text.slice(cut.end));
+    return after && /(^|[\s\u00a0.!?)])$/.test(text.slice(0, cut.start))
+      ? { start: cut.start, end: cut.end + after[0].length }
+      : cut;
+  });
+}
+
+/** Phrase -> pattern that tolerates any spacing (&nbsp;, newlines, tags). */
+function loose(phrase: string): string {
+  return phrase
+    .split(" ")
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "['\u2019]"))
+    .join("\\s*");
+}
+
+/**
+ * Re-evaluation sentences that hardcode "continue therapy 1-2 times per
+ * week": use the frequency actually on that dated re-exam's Plan.
+ */
+function syncReexamFrequencies(root: Element, frequencies: Record<string, string>): void {
+  const re = new RegExp(
+    "re-?\\s*evaluation\\s*was\\s*performed\\s*on\\s*(\\d{1,2}/\\d{1,2}/\\d{4})\\s*\\.\\s*" +
+      loose("Patient was instructed to continue therapy") +
+      "\\s*(1\\s*[-\\u2013]\\s*2\\s*times?(?:\\(s\\))?)\\s*per\\s*week",
+    "gid",
+  );
+  editText(root, (text) =>
+    Array.from(text.matchAll(re)).flatMap((m) => {
+      const actual = frequencies[m[1]];
+      const range = m.indices?.[2];
+      if (!actual || actual === "1-2" || !range) return [];
+      return [{ start: range[0], end: range[1], insert: `${actual} ${actual === "1" ? "time" : "times"}` }];
+    }),
+  );
+}
+
+/** No X-Ray: the research line claiming a measured loss of cervical lordosis. */
+const LORDOSIS_CLAIM = new RegExp(
+  loose("Loss or reversal of cervical lordosis") +
+    "\\s*[-\\u2013\\u2014]\\s*" +
+    loose("my patient's 50% loss from normal cervical lordosis") +
+    "[^.]*\\.(?:\\s*\\(\\s*Ettlin[\\s\\S]{0,600}?1992\\s*\\.?\\s*\\))?",
+  "gi",
+);
+
+/** No X-Ray and no MRI: "we ordered these tests" wording. */
+const IMAGING_RATIONALE = new RegExp(
+  loose("An accurate diagnosis requires x-rays and often MRI's in conjunction, to rule out additional pathology.") +
+    "(?:\\s*This\\s*is\\s*(?:cer)?certainly\\s*true\\s*in\\s*this\\s*case(?:\\s*,\\s*and\\s*our\\s*rationale?\\s*for\\s*ordering\\s*these\\s*tests)?\\s*\\.)?",
+  "gi",
+);
+
+/** The Facet Pain paragraph was pasted twice: drop the accidental second copy. */
+function dedupeFacetPain(root: Element): boolean {
+  const copy = new RegExp(
+    loose("According to Manchikanti et al. (2004),") +
+      "[\\s\\S]{0,900}?This\\s*is\\s*(?:cer)?certainly\\s*true\\s*in\\s*this\\s*case(?:\\s*,\\s*and\\s*our\\s*rationale?\\s*for\\s*ordering\\s*these\\s*tests)?\\s*\\.",
+    "gi",
+  );
+  const same = (value: string) =>
+    value.replace(/cercertainly/gi, "certainly").replace(/,\s*and\s*our[\s\S]*$/i, "").replace(/[\s.]+/g, "").toLowerCase();
+  const deduped = editText(root, (text) => {
+    const found = Array.from(text.matchAll(copy));
+    return found.slice(1).flatMap((m) => {
+      if (same(m[0]) !== same(found[0][0])) return [];
+      let start = m.index;
+      while (start > 0 && /[ \t\u00a0]/.test(text[start - 1])) start--;
+      return [{ start, end: m.index + m[0].length }];
+    });
+  });
+  const fixed = editText(root, (text) =>
+    Array.from(text.matchAll(/cercertainly/gi), (m) => ({ start: m.index, end: m.index + m[0].length, insert: "certainly" })),
+  );
+  return deduped || fixed;
+}
+
+/** No MRI: the whole "Discogenic Pain Causes Extremity Symptoms" block,
+ *  heading through its O'Neill citation. */
+const DISCOGENIC_BLOCK = new RegExp(
+  loose("Discogenic Pain Causes Extremity Symptoms") +
+    "[\\s\\S]{0,3000}?(?:\\*\\s*O['\\u2019]Neill,[\\s\\S]{0,300}?2776\\s*[-\\u2013]\\s*2781\\.?|" +
+    loose("treatment plan may be prolonged.") + "(?![\\s\\S]{0,40}O['\\u2019]Neill))",
+  "gi",
+);
+
+export interface NarrativeCleanupOptions {
+  noMri?: boolean;
+  /** No X-Ray referral, findings or completed study on the case. */
+  noXray?: boolean;
+  /** No MRI on the case at all (broader than the NO MRI marking). */
+  noMriImaging?: boolean;
+  /** Re-exam date (MM/DD/YYYY) -> visit frequency from its Plan. */
+  reexamFrequencies?: Record<string, string>;
+}
+
+/** Drop research wording the case's imaging does not support. */
+function fixImagingClaims(root: Element, options: NarrativeCleanupOptions): void {
+  let changed = dedupeFacetPain(root);
+  const remove = (pattern: RegExp) => {
+    changed = editText(root, (text) => sentenceCuts(text, pattern)) || changed;
+  };
+  if (options.noXray) remove(LORDOSIS_CLAIM);
+  if (options.noXray && options.noMriImaging) remove(IMAGING_RATIONALE);
+  if (options.noMriImaging) remove(DISCOGENIC_BLOCK);
+  if (changed) tidyAfterReferralRemoval(root);
+}
+
 /** Clean a rendered narrative report body (see the file comment). */
-export function cleanNarrativeReportHtml(html: string, options: { noMri?: boolean } = {}): string {
+export function cleanNarrativeReportHtml(html: string, options: NarrativeCleanupOptions = {}): string {
   const doc =
     typeof DOMParser === "undefined"
       ? parseServerHtmlDocument(`<!doctype html><html><body>${html}</body></html>`)
@@ -488,6 +625,8 @@ export function cleanNarrativeReportHtml(html: string, options: { noMri?: boolea
   stripMarks(root);
   omitBlankSpecialistReferralInRoot(root);
   if (options.noMri) omitNoMriSentencesInRoot(root);
+  if (options.reexamFrequencies) syncReexamFrequencies(root, options.reexamFrequencies);
+  fixImagingClaims(root, options);
   removeEmptyElements(root);
   normalizeSpacing(root);
   return root.innerHTML;
