@@ -5,8 +5,8 @@ import { parseServerHtmlDocument } from "@/lib/server-html-dom";
  * Reports → Generate Narrative).
  *
  * Two layout jobs (the report's words are left alone, apart from the narrow
- * accuracy failsafes near the bottom of this file: unsupported imaging
- * claims, a pasted-twice paragraph and stale re-exam frequencies):
+ * accuracy failsafes near the bottom of this file: NO MRI referral wording
+ * and stale re-exam frequencies. Research articles are never touched):
  *
  * 1. Empty sections disappear. When a section heading (a bold line such
  *    as "Spinal Decompression", or a "Label:" line in plain templates)
@@ -503,17 +503,6 @@ function editText(root: Element, find: (text: string) => Array<{ start: number; 
   return edits.length > 0;
 }
 
-/** Text ranges to remove; a removed sentence takes the spaces after it too
- *  (or before it, when it ended its paragraph). */
-function sentenceCuts(text: string, pattern: RegExp) {
-  return Array.from(text.matchAll(pattern), (m) => ({ start: m.index, end: m.index + m[0].length })).map((cut) => {
-    const after = /^[ \t\u00a0]+/.exec(text.slice(cut.end));
-    return after && /(^|[\s\u00a0.!?)])$/.test(text.slice(0, cut.start))
-      ? { start: cut.start, end: cut.end + after[0].length }
-      : cut;
-  });
-}
-
 /** Phrase -> pattern that tolerates any spacing (&nbsp;, newlines, tags). */
 function loose(phrase: string): string {
   return phrase
@@ -543,65 +532,10 @@ function syncReexamFrequencies(root: Element, frequencies: Record<string, string
   );
 }
 
-/** No X-Ray and no MRI: "we ordered these tests" wording. */
-const IMAGING_RATIONALE = new RegExp(
-  loose("An accurate diagnosis requires x-rays and often MRI's in conjunction, to rule out additional pathology.") +
-    "(?:\\s*This\\s*is\\s*(?:cer)?certainly\\s*true\\s*in\\s*this\\s*case(?:\\s*,\\s*and\\s*our\\s*rationale?\\s*for\\s*ordering\\s*these\\s*tests)?\\s*\\.)?",
-  "gi",
-);
-
-/** The Facet Pain paragraph was pasted twice: drop the accidental second copy. */
-function dedupeFacetPain(root: Element): boolean {
-  const copy = new RegExp(
-    loose("According to Manchikanti et al. (2004),") +
-      "[\\s\\S]{0,900}?This\\s*is\\s*(?:cer)?certainly\\s*true\\s*in\\s*this\\s*case(?:\\s*,\\s*and\\s*our\\s*rationale?\\s*for\\s*ordering\\s*these\\s*tests)?\\s*\\.",
-    "gi",
-  );
-  const same = (value: string) =>
-    value.replace(/cercertainly/gi, "certainly").replace(/,\s*and\s*our[\s\S]*$/i, "").replace(/[\s.]+/g, "").toLowerCase();
-  const deduped = editText(root, (text) => {
-    const found = Array.from(text.matchAll(copy));
-    return found.slice(1).flatMap((m) => {
-      if (same(m[0]) !== same(found[0][0])) return [];
-      let start = m.index;
-      while (start > 0 && /[ \t\u00a0]/.test(text[start - 1])) start--;
-      return [{ start, end: m.index + m[0].length }];
-    });
-  });
-  const fixed = editText(root, (text) =>
-    Array.from(text.matchAll(/cercertainly/gi), (m) => ({ start: m.index, end: m.index + m[0].length, insert: "certainly" })),
-  );
-  return deduped || fixed;
-}
-
-/** No MRI: the whole "Discogenic Pain Causes Extremity Symptoms" block,
- *  heading through its O'Neill citation. */
-const DISCOGENIC_BLOCK = new RegExp(
-  loose("Discogenic Pain Causes Extremity Symptoms") +
-    "[\\s\\S]{0,3000}?(?:\\*\\s*O['\\u2019]Neill,[\\s\\S]{0,300}?2776\\s*[-\\u2013]\\s*2781\\.?|" +
-    loose("treatment plan may be prolonged.") + "(?![\\s\\S]{0,40}O['\\u2019]Neill))",
-  "gi",
-);
-
 export interface NarrativeCleanupOptions {
   noMri?: boolean;
-  /** No X-Ray referral, findings or completed study on the case. */
-  noXray?: boolean;
-  /** No MRI on the case at all (broader than the NO MRI marking). */
-  noMriImaging?: boolean;
   /** Re-exam date (MM/DD/YYYY) -> visit frequency from its Plan. */
   reexamFrequencies?: Record<string, string>;
-}
-
-/** Drop research wording the case's imaging does not support. */
-function fixImagingClaims(root: Element, options: NarrativeCleanupOptions): void {
-  let changed = dedupeFacetPain(root);
-  const remove = (pattern: RegExp) => {
-    changed = editText(root, (text) => sentenceCuts(text, pattern)) || changed;
-  };
-  if (options.noXray && options.noMriImaging) remove(IMAGING_RATIONALE);
-  if (options.noMriImaging) remove(DISCOGENIC_BLOCK);
-  if (changed) tidyAfterReferralRemoval(root);
 }
 
 /** Clean a rendered narrative report body (see the file comment). */
@@ -616,7 +550,6 @@ export function cleanNarrativeReportHtml(html: string, options: NarrativeCleanup
   omitBlankSpecialistReferralInRoot(root);
   if (options.noMri) omitNoMriSentencesInRoot(root);
   if (options.reexamFrequencies) syncReexamFrequencies(root, options.reexamFrequencies);
-  fixImagingClaims(root, options);
   removeEmptyElements(root);
   normalizeSpacing(root);
   return root.innerHTML;

@@ -946,7 +946,7 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
   }
   if (noMri) context[NO_MRI_CONTEXT_KEY] = "yes";
 
-  // ── X-Ray condition ({{#if HAS_XRAY}}) + no-imaging failsafes ──
+  // ── X-Ray condition ({{#if HAS_XRAY}}), only used where a template asks ──
   const hasXray = patientHasXray({
     xrayNotNeeded: input.followUpOverrides?.xrayNotNeeded,
     xrayPatientRefused: input.followUpOverrides?.xrayPatientRefused,
@@ -955,11 +955,6 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
     xrayFindings: input.patient.xrayFindings,
   });
   context.HAS_XRAY = hasXray ? "yes" : "";
-  if (!hasXray) context[NO_XRAY_CONTEXT_KEY] = "yes";
-  // An MRI done during prior care counts, so its wording is never removed.
-  if (!context.HAS_MRI && input.followUpOverrides?.mriCompletedPriorCare !== true) {
-    context[NO_MRI_IMAGING_CONTEXT_KEY] = "yes";
-  }
   context[REEXAM_FREQUENCY_CONTEXT_KEY] = JSON.stringify(reexamFrequencies);
 
   return { context, rawHtmlTokens };
@@ -967,8 +962,6 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
 
 /** Internal context flag read by renderNarrativeReportBody (never a template token). */
 export const NO_MRI_CONTEXT_KEY = "__NO_MRI_PATIENT";
-const NO_XRAY_CONTEXT_KEY = "__NO_XRAY";
-const NO_MRI_IMAGING_CONTEXT_KEY = "__NO_MRI_IMAGING";
 const REEXAM_FREQUENCY_CONTEXT_KEY = "__REEXAM_FREQUENCY";
 
 /**
@@ -987,8 +980,6 @@ export function renderNarrativeReportBody(
   const marked = markEmptyTemplateTokens(templateBody, context);
   return cleanNarrativeReportHtml(renderDocumentTemplate(marked, context, rawHtmlTokens), {
     noMri: context[NO_MRI_CONTEXT_KEY] === "yes",
-    noXray: context[NO_XRAY_CONTEXT_KEY] === "yes",
-    noMriImaging: context[NO_MRI_IMAGING_CONTEXT_KEY] === "yes",
     reexamFrequencies: JSON.parse(context[REEXAM_FREQUENCY_CONTEXT_KEY] || "{}") as Record<string, string>,
   });
 }

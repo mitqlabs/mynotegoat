@@ -1,5 +1,5 @@
 /**
- * Re-exam Visit Frequency field + HAS_XRAY + no-imaging report failsafes.
+ * Re-exam Visit Frequency field + HAS_XRAY rule; research articles stay untouched.
  * Made-up patient data only; the HTML fixture is report-template wording.
  * Run: npx tsx scripts/tests/reexam-frequency-and-imaging-fixes.test.ts
  */
@@ -128,62 +128,38 @@ test("unknown frequency or other date leaves the sentence alone", () => {
   assert.match(cleanNarrativeReportHtml(html, { reexamFrequencies: { "05/20/2026": "1" } }), /therapy 1 time per week/);
 });
 
-const DUP = "According to Manchikanti et al. (2004)";
-const RATIONALE = "An accurate diagnosis requires x-rays";
-// Cited research, not a claim about this patient's films: it always prints.
-const LORDOSIS = "Loss or reversal of cervical lordosis - my patient's 50% loss from normal cervical lordosis place him at greater risk of long term whiplash injury. (Ettlin T,";
-test("no X-Ray and no MRI: both removals on the real template wording, research kept", () => {
-  const { html, context } = render(caseInput(false));
-  const text = flat(html);
-  assert.equal(context.HAS_XRAY, "");
-  assert.equal(context.HAS_MRI, "");
-  assert.doesNotMatch(text, /cercertainly|Discogenic Pain Causes|is suffering from an injury|O'Neill|IDET/);
-  assert.doesNotMatch(text, /accurate diagnosis|certainly true in this case|our rational/);
-  assert.equal(count(text, DUP), 1);
-  assert.ok(text.includes(LORDOSIS) && text.includes("1992.)"), "lordosis research sentence");
-  assert.match(text, /A summary of research studies on outcomes of whiplash injury/);
-  assert.match(text, /facet joint syndrome falls into that category\. ?\*Manchikanti, L\./);
-  assert.match(text, /Disc Bulge & Pain/);
-  assert.match(text, /Edgar, M\. A\. \(2007\)/);
-  assert.match(text, /Disc Treatment Duration/);
-  assert.doesNotMatch(html, /<(b|i|div)><\/\1>/);
-  assert.doesNotMatch(html, /\n\s*\n\s*\n/);
-});
-test("with X-Ray and MRI: only the duplicate and typo go", () => {
-  const text = flat(render(caseInput(true)).html);
-  assert.equal(count(text, DUP), 1);
-  assert.equal(count(text, RATIONALE), 1);
-  assert.doesNotMatch(text, /cercertainly/);
-  assert.match(text, /This is certainly true in this case, and our rational for ordering these tests\. ?\*Manchikanti/);
-  for (const kept of [LORDOSIS, "1992.)", "Discogenic Pain Causes Extremity Symptoms", "is suffering from an injury", "2776-2781"]) assert.ok(text.includes(kept), kept);
-});
-test("one kind of imaging on file keeps the rationale", () => {
-  const xrayOnly = caseInput(true);
-  const text = flat(render({ ...xrayOnly, mriReferrals: [], patient: { ...xrayOnly.patient, mriCtFindings: "-" }, followUpOverrides: { mriNotNeeded: true }, legacyMriFindings: "" }).html);
-  assert.ok(text.includes(RATIONALE) && text.includes(LORDOSIS));
-  assert.doesNotMatch(text, /Discogenic Pain Causes/);
-});
-test("MRI completed in prior care keeps the disc wording", () => {
-  const input = caseInput(false);
-  assert.match(flat(render({ ...input, followUpOverrides: { mriCompletedPriorCare: true } }).html), /Discogenic Pain Causes/);
-});
-test("&nbsp;, tags and line breaks inside the sentences", () => {
-  const html = "<div>Loss&nbsp;or reversal of <b>cervical lordosis</b> \u2013 my patient\u2019s 50% loss from\nnormal cervical lordosis place her at risk. (Ettlin T: x. 1992.)&nbsp;Kept.</div><div><b>Discogenic&nbsp;Pain Causes<br>Extremity Symptoms</b><br>Claim.<br><i>*O\u2019Neill, C. W. Spine, 27(24), 2776-2781</i></div><div>Next.</div>";
-  const out = cleanNarrativeReportHtml(html, { noXray: true, noMriImaging: true });
-  assert.ok(out.startsWith(html.slice(0, html.indexOf("<div><b>Discogenic")).replace(/\u00a0/g, "&nbsp;")), out);
-  assert.match(flat(out), /place her at risk\. \(Ettlin T: x\. 1992\.\) Kept\.Next\./);
-  assert.doesNotMatch(flat(out), /Discogenic|Claim|Neill/);
-  assert.doesNotMatch(out, /<(b|i|div)><\/\1>/);
-});
-test("lordosis research sentence is preserved under every imaging combination", () => {
-  const html = `<div>${LORDOSIS} x. 1992.) Next.</div>`;
-  for (const noXray of [false, true]) for (const noMriImaging of [false, true]) {
-    assert.equal(cleanNarrativeReportHtml(html, { noXray, noMriImaging }), html);
-  }
-});
-test("no options: other callers are untouched", () => {
-  const html = "<div>An accurate diagnosis requires x-rays and often MRI's in conjunction, to rule out additional pathology.</div>";
-  assert.equal(cleanNarrativeReportHtml(html), html);
+// ── Research articles are never edited, whatever imaging is on file ──
+const research = excerpt.slice(excerpt.indexOf("<div>Loss or reversal of cervical lordosis"));
+const SECTIONS = [
+  "Loss or reversal of cervical lordosis - my patient's 50% loss from normal cervical lordosis place him at greater risk",
+  "An accurate diagnosis requires x-rays and often MRI's in conjunction, to rule out additional pathology.",
+  "This is cercertainly true in this case.",
+  "Discogenic Pain Causes Extremity Symptoms",
+  "is suffering from an injury to the intervertebral disc",
+  "Disc stimulation and patterns of referred pain. Spine, 27(24), 2776-2781",
+];
+/** The research text exactly as the engine prints it with no case facts at all. */
+const untouched = (context: Record<string, string>) =>
+  flat(cleanNarrativeReportHtml(research.replace(/\{\{MR_MRS_MS_LAST_NAME\}\}/g, context.MR_MRS_MS_LAST_NAME))).trim();
+const prior = caseInput(true);
+for (const [name, input] of [
+  ["no X-Ray and no MRI (refused)", caseInput(false)],
+  ["NO MRI marked", { ...caseInput(false), followUpOverrides: { mriNotNeeded: true, xrayNotNeeded: true } }],
+  ["X-Ray only", { ...prior, mriReferrals: [], patient: { ...prior.patient, mriCtFindings: "-" }, followUpOverrides: { mriNotNeeded: true }, legacyMriFindings: "" }],
+  ["X-Ray and MRI", prior],
+] as const) {
+  test(`research articles untouched: ${name}`, () => {
+    const { html, context } = render(input as NarrativeReportBuildInput);
+    const text = flat(html);
+    assert.ok(text.includes(untouched(context)), "research block differs");
+    for (const part of SECTIONS) assert.ok(text.includes(part), part);
+    assert.equal(count(text, "According to Manchikanti et al. (2004)"), 2);
+  });
+}
+test("HAS_XRAY only acts where a template asks for it", () => {
+  const body = "<div>{{#if HAS_XRAY}}Films reviewed.{{else}}No films.{{/if}}</div>";
+  assert.equal(flat(render(caseInput(false), body).html).trim(), "No films.");
+  assert.equal(flat(render(caseInput(true), body).html).trim(), "Films reviewed.");
 });
 
 // ── Template Creator ──
