@@ -103,6 +103,7 @@ export const narrativeReportAutoFields: NarrativeReportAutoField[] = [
   // {{#if HAS_MRI}}...{{else}}...{{/if}}.
   { token: "HAS_MRI", label: "Has MRI" },
   // Same kind of condition flag: "yes" or "".
+  { token: "HAS_XRAY", label: "Has X-Ray" },
   { token: "HAS_XRAY_FINDINGS", label: "Has X-Ray Findings" },
   { token: "HAS_PM_REFERRAL", label: "Has Pain Management Referral" },
   { token: "SPECIALIST_RECOMMENDATIONS", label: "Specialist Recommendations" },
@@ -178,6 +179,7 @@ export const narrativeReportAutoFields: NarrativeReportAutoField[] = [
       { token: `ENCOUNTER_${n}_OBJECTIVE`, label: `Encounter #${n} Objective` },
       { token: `ENCOUNTER_${n}_ASSESSMENT`, label: `Encounter #${n} Assessment` },
       { token: `ENCOUNTER_${n}_PLAN`, label: `Encounter #${n} Plan` },
+      { token: `ENCOUNTER_${n}_FREQUENCY`, label: `Encounter #${n} Visit Frequency` },
       { token: `ENCOUNTER_${n}_DATE`, label: `Encounter #${n} Date` },
       { token: `ENCOUNTER_${n}_TYPE`, label: `Encounter #${n} Appointment Type` },
     ];
