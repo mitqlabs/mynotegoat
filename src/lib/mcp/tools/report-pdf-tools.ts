@@ -92,6 +92,8 @@ import { KEYS, normalizeCaseNotes } from "@/lib/mcp/records";
 import { OFFICE_SETTINGS_KEY, type McpCaller } from "@/lib/mcp/session";
 import { classifyVisitKind } from "@/lib/encounter-copy-forward";
 import { isPostDischargeReportName } from "@/lib/tits-post-discharge-guard";
+import { resolveDischargeDate } from "@/lib/discharge-date";
+import { previewPdfLink } from "@/lib/mcp/confirm-id";
 import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { patientSummary } from "@/lib/mcp/tools/read-tools";
@@ -128,7 +130,7 @@ export const OUTLOOK_REPORT_DRAFT_STEPS =
   "Make the attorney email as an Outlook DRAFT ONLY using the Outlook tool create_draft: " +
   "to = [attorney_email_draft.to], cc = attorney_email_draft.cc ? [attorney_email_draft.cc] : undefined, " +
   "subject = attorney_email_draft.subject, body = attorney_email_draft.body_html (bodyType: \"html\"), " +
-  "attachments = [{ name: attorney_email_draft.attachment_filename, contentType: \"application/pdf\", base64Content: pdf_base64 }]. " +
+  "attachments = [{ name: attorney_email_draft.attachment_filename, contentType: \"application/pdf\", base64Content: <the PDF bytes downloaded from report_pdf.download_url, base64-encoded> }]. " +
   "NEVER call send_draft, send_mail, reply, or forward, and never send it any other way: Mike reviews the draft in Outlook and presses Send himself. " +
   "If Mike's R&B (Report and Bills) signature/template lives in Outlook rather than NoteGoat, pass its text in email_template_body so G.O.A.T.+ fills the underline blank (_____) with the patient's full name before creating the Outlook draft.";
 
@@ -732,11 +734,12 @@ async function loadCaseForReport(
   }
   const person = picked.patient;
 
-  const [encLiteRes, encTextRes] = await Promise.all([
+  const [encLiteRes, encTextRes, apptRes] = await Promise.all([
     caller.reader.encounters(caller.workspaceId, { patientIds: [person.id] }),
     caller.reader.encounterNotesForPatient(caller.workspaceId, person.id),
+    caller.reader.appointments(caller.workspaceId, { patientIds: [person.id] }),
   ]);
-  if (!encLiteRes.ok || !encTextRes.ok) {
+  if (!encLiteRes.ok || !encTextRes.ok || !apptRes.ok) {
     return { ok: false, result: { ok: false, reason: "error", refusal: CANT_READ } };
   }
 
@@ -820,6 +823,14 @@ async function loadCaseForReport(
       ? billedFromEncounters.toFixed(2)
       : (matrix.billed ?? "0.00").trim() || "0.00";
 
+  // Same Discharge date the patient page shows: the saved date, else the
+  // latest attended Discharge visit on the schedule.
+  const effectiveDischarge = resolveDischargeDate(
+    matrix.discharge ?? "",
+    apptRes.data.map((x) => ({ appointmentType: x.appointment_type, date: x.date, status: x.status })),
+    todayIso,
+  ).date;
+
   const buildPrintable: LoadedCaseForReport["buildPrintable"] = (opts) => {
     const filteredEncounters =
       opts.periodStartIso || opts.periodEndIso
@@ -831,6 +842,23 @@ async function loadCaseForReport(
             return true;
           })
         : allEncounters;
+
+    let reportDischargeDate = effectiveDischarge;
+    if (opts.periodStartIso || opts.periodEndIso) {
+      const inPeriod = (iso: string) =>
+        Boolean(iso) && (!opts.periodStartIso || iso >= opts.periodStartIso) && (!opts.periodEndIso || iso <= opts.periodEndIso);
+      const periodDischarge = filteredEncounters
+        .filter((e) => classifyVisitKind(e.appointmentType ?? "") === "discharge")
+        .map((e) => usDateToIso(e.encounterDate))
+        .filter(Boolean)
+        .sort()
+        .at(-1);
+      reportDischargeDate = periodDischarge
+        ? usDate(periodDischarge)
+        : inPeriod(usDateToIso(effectiveDischarge))
+          ? effectiveDischarge
+          : "";
+    }
 
     const excludeSet = new Set(opts.excludeDiagnosisCodes.map((c) => c.trim().toUpperCase()).filter(Boolean));
     const filteredDiagnoses = excludeSet.size
@@ -921,7 +949,7 @@ async function loadCaseForReport(
                 : "Their",
         },
         additional: {
-          dischargeDate: toUsDate(matrix.discharge ?? ""),
+          dischargeDate: reportDischargeDate,
           rbSentDate: toUsDate(matrix.rbSent ?? ""),
           redReqSignedDate: toUsDate(matrix.redReqSigned ?? ""),
           paidDate: toUsDate(matrix.paid ?? ""),
@@ -1230,6 +1258,10 @@ const generateInput = z.object({
     .boolean()
     .optional()
     .describe("Whether to prepare a confirm_token for saving the PDF to Patient Files (default true)."),
+  include_pdf_base64: z
+    .boolean()
+    .optional()
+    .describe("Default false. Only when true is the PDF also sent inline as pdf_base64; normally use download_url."),
   prepare_attorney_draft: z
     .boolean()
     .optional()
@@ -1272,10 +1304,115 @@ interface SaveReportPdfClaims {
   htmlHash: string;
 }
 
+function inlinePdf(bytes: Uint8Array, wanted: boolean | undefined): Record<string, string> {
+  if (wanted !== true) return {};
+  return bytes.byteLength <= MAX_INLINE_PDF_BYTES
+    ? { pdf_base64: Buffer.from(bytes).toString("base64") }
+    : { pdf_base64_omitted: "Too large to send inline; use download_url." };
+}
+
+export type GenerateReportPdfArgs = z.infer<typeof generateInput>;
+
+/** Check the Discharge template and its required answers without printing a PDF. */
+export async function checkDischargeReportInputs(
+  caller: McpCaller,
+  a: GenerateReportPdfArgs,
+  now: Date,
+): Promise<{ ok: true; templateId: string; templateName: string; diagnosisCount: number; applied: Record<string, string> } | { ok: false; result: ToolResult }> {
+  const res = await loadCaseForReport(caller, a, now);
+  if (!res.ok) return res;
+  const { loaded } = res;
+  if (!isPostDischargeReportName(loaded.template.name)) {
+    return {
+      ok: false,
+      result: {
+        ok: false,
+        reason: "input",
+        refusal: `"${loaded.template.name}" isn't a Discharge report. Pass the Discharge template's template_id or template_name. Nothing was saved.`,
+      },
+    };
+  }
+  const promptValues = resolvePromptValues(loaded.template, a);
+  const missing = missingReportPrompts(loaded.template, promptValues);
+  if (missing.length) return { ok: false, result: needsReportInputs(loaded, missing, promptValues) };
+  return {
+    ok: true,
+    templateId: loaded.template.id,
+    templateName: loaded.template.name,
+    diagnosisCount: loaded.diagnoses.length,
+    applied: applyNarrativeAnswers(loaded.template.prompts, promptValues),
+  };
+}
+
+function missingReportPrompts(template: NarrativeReportTemplate, promptValues: Record<string, string>) {
+  return visibleNarrativePrompts(template.prompts, promptValues).filter((p) => {
+    const val = (promptValues[p.token] ?? "").trim();
+    if (p.token === RECOMMEND_DECOMPRESSION_TOKEN && !val) return true;
+    if (p.required && !val) return true;
+    return false;
+  });
+}
+
+function needsReportInputs(
+  loaded: LoadedCaseForReport,
+  missingPrompts: ReturnType<typeof missingReportPrompts>,
+  promptValues: Record<string, string>,
+): ToolResult {
+  return {
+    ok: true,
+    about: { id: loaded.person.id, name: loaded.person.full_name },
+    data: {
+      status: "needs_inputs",
+      saved: false,
+      question:
+        "Before generating the report PDF, ask Mike to answer: " +
+        missingPrompts.map((p) => '"' + p.label + '"').join(", ") +
+        ". Nothing was saved.",
+      missing_prompts: missingPrompts.map((p) =>
+        serializePrompt(p, loaded.template.prompts, promptValues),
+      ),
+      all_prompts: loaded.template.prompts.map((p) =>
+        serializePrompt(p, loaded.template.prompts, promptValues),
+      ),
+      nothing_sent: NOTHING_SENT,
+    },
+  };
+}
+
+/**
+ * For goat_confirm_finish_discharge: the same goat_generate_report_pdf checks
+ * and the same goat_confirm_save_report_pdf save, printing the PDF once.
+ */
+export async function generateAndSaveReportPdf(caller: McpCaller, a: GenerateReportPdfArgs, now: Date): Promise<ToolResult> {
+  let prepared: ToolResult | undefined;
+  const preview = await runGenerateReportPdf(caller, { ...a, save_to_patient_files: true, include_pdf_base64: false }, now, async (token, bytes) => {
+    prepared = await runConfirmSaveReportPdf(caller, { confirm_token: token }, now, bytes);
+  });
+  if (!prepared) return preview;
+  if (!prepared.ok || !preview.ok) return prepared;
+  const draft = preview.data.attorney_email_draft;
+  const meta = asObj(preview.data.report_pdf);
+  return {
+    ...prepared,
+    data: {
+      ...prepared.data,
+      report_pdf: {
+        ...asObj(prepared.data.report_pdf),
+        template_name: meta.template_name,
+        included_sections: meta.included_sections,
+        attached_billing: meta.attached_billing,
+        attached_encounters_count: meta.attached_encounters_count,
+      },
+      ...(draft ? { attorney_email_draft: draft } : {}),
+    },
+  };
+}
+
 async function runGenerateReportPdf(
   caller: McpCaller,
   a: z.infer<typeof generateInput>,
   now: Date,
+  saveNow?: (token: string, bytes: Uint8Array) => Promise<void>,
 ): Promise<ToolResult> {
   const res = await loadCaseForReport(caller, a, now);
   if (!res.ok) return res.result;
@@ -1300,36 +1437,9 @@ async function runGenerateReportPdf(
   }
 
   const promptValues = resolvePromptValues(loaded.template, a);
-  const visible = visibleNarrativePrompts(loaded.template.prompts, promptValues);
+  const missingPrompts = missingReportPrompts(loaded.template, promptValues);
 
-  const missingPrompts = visible.filter((p) => {
-    const val = (promptValues[p.token] ?? "").trim();
-    if (p.token === RECOMMEND_DECOMPRESSION_TOKEN && !val) return true;
-    if (p.required && !val) return true;
-    return false;
-  });
-
-  if (missingPrompts.length > 0) {
-    return {
-      ok: true,
-      about: { id: loaded.person.id, name: loaded.person.full_name },
-      data: {
-        status: "needs_inputs",
-        saved: false,
-        question:
-          "Before generating the report PDF, ask Mike to answer: " +
-          missingPrompts.map((p) => '"' + p.label + '"').join(", ") +
-          ". Nothing was saved.",
-        missing_prompts: missingPrompts.map((p) =>
-          serializePrompt(p, loaded.template.prompts, promptValues),
-        ),
-        all_prompts: loaded.template.prompts.map((p) =>
-          serializePrompt(p, loaded.template.prompts, promptValues),
-        ),
-        nothing_sent: NOTHING_SENT,
-      },
-    };
-  }
+  if (missingPrompts.length > 0) return needsReportInputs(loaded, missingPrompts, promptValues);
 
   const applied = applyNarrativeAnswers(loaded.template.prompts, promptValues);
   // RPT-03: a PI Discharge report always carries the Initial Exam, the Discharge
@@ -1388,7 +1498,7 @@ async function runGenerateReportPdf(
   const pdfSha256 = sha(pdfBytes);
   const htmlHash = sha(doc.html);
   const pageCount = estimatePdfPageCount(pdfBytes);
-  const inline = pdfBytes.byteLength <= MAX_INLINE_PDF_BYTES;
+  const previewLink = saveNow ? null : await previewPdfLink(caller, pdfBytes, fileName, LINK_SECONDS, now.getTime());
   const existingMatching = loaded.existingFiles.filter(
     (f) => f.name.toLowerCase() === fileName.toLowerCase(),
   );
@@ -1453,6 +1563,8 @@ async function runGenerateReportPdf(
         })
       : undefined;
 
+  if (saveNow && confirmToken) await saveNow(confirmToken, pdfBytes);
+
   return {
     ok: true,
     about: { id: loaded.person.id, name: loaded.person.full_name },
@@ -1486,12 +1598,10 @@ async function runGenerateReportPdf(
         prompt_answers_applied: doc.appliedAnswers,
         attached_billing: doc.attachedBilling,
         attached_encounters_count: doc.attachedEncountersCount,
-        ...(inline
-          ? { pdf_base64: Buffer.from(pdfBytes).toString("base64") }
-          : {
-              pdf_base64_omitted:
-                "PDF exceeds 750 KB inline limit; confirm saving to Patient Files to get a 15-minute download_url.",
-            }),
+        download_url: previewLink ?? "",
+        link_expires_in_minutes: previewLink ? LINK_SECONDS / 60 : 0,
+        ...(previewLink ? {} : { download_url_note: "No preview link could be made just now; confirm saving to Patient Files to get a download_url." }),
+        ...inlinePdf(pdfBytes, a.include_pdf_base64),
       },
       ...(existingMatching.length
         ? {
@@ -1519,7 +1629,7 @@ export const generateReportPdfTool: ToolDef<typeof generateInput> = {
   name: "goat_generate_report_pdf",
   title: "Preview Report PDF & Attorney Draft",
   description:
-    "Step 1 of 2: Generates the real NoteGoat narrative report PDF (with Mike's chosen Spinal Decompression & Narrative Inputs answers, optional Billing Statement, and optional attached encounters) and prepares the Outlook attorney email draft payload (filling patient-name blanks like '_____'). Saves NOTHING and sends NOTHING. Show the summary to Mike and ask for confirmation; only after a clear yes call goat_confirm_save_report_pdf.",
+    "Step 1 of 2: Generates the real NoteGoat narrative report PDF (with Mike's chosen Spinal Decompression & Narrative Inputs answers, optional Billing Statement, and optional attached encounters) and prepares the Outlook attorney email draft payload (filling patient-name blanks like '_____'). Returns a 15-minute download_url (pdf_base64 only with include_pdf_base64: true). Saves NOTHING and sends NOTHING. Show the summary to Mike and ask for confirmation; only after a clear yes call goat_confirm_save_report_pdf.",
   kind: "prepare",
   area: "encounters",
   heavy: true,
@@ -1537,12 +1647,17 @@ const confirmInput = z.object({
     .min(1)
     .max(6000)
     .describe("The confirm_token from goat_generate_report_pdf, passed back unchanged."),
+  include_pdf_base64: z
+    .boolean()
+    .optional()
+    .describe("Default false. Only when true is the PDF also sent inline as pdf_base64; normally use download_url."),
 });
 
 async function runConfirmSaveReportPdf(
   caller: McpCaller,
   a: z.infer<typeof confirmInput>,
   now: Date,
+  rendered?: Uint8Array,
 ): Promise<ToolResult> {
   const check = openConfirmToken<SaveReportPdfClaims>(
     caller.confirmSecret,
@@ -1604,7 +1719,7 @@ async function runConfirmSaveReportPdf(
 
   let bytes: Uint8Array;
   try {
-    bytes = await reportPrinter(doc.html);
+    bytes = rendered ?? (await reportPrinter(doc.html));
   } catch {
     return {
       ok: false,
@@ -1668,7 +1783,6 @@ async function runConfirmSaveReportPdf(
   }
 
   const link = await caller.files.signedUrl(storagePath, LINK_SECONDS, c.fileName);
-  const inline = bytes.byteLength <= MAX_INLINE_PDF_BYTES;
   const pageCount = estimatePdfPageCount(bytes);
 
   return {
@@ -1680,6 +1794,7 @@ async function runConfirmSaveReportPdf(
       saved: true,
       summary: 'Saved "' + displayFileName(c.fileName) + '" in ' + loaded.fullName + "'s Patient Files.",
       report_pdf: {
+        file_id: c.fid,
         file_name: c.fileName,
         display_name: displayFileName(c.fileName),
         content_type: "application/pdf",
@@ -1689,9 +1804,7 @@ async function runConfirmSaveReportPdf(
         saved_to: "Patient Files",
         download_url: link ?? "",
         link_expires_in_minutes: link ? LINK_SECONDS / 60 : 0,
-        ...(inline
-          ? { pdf_base64: Buffer.from(bytes).toString("base64") }
-          : { pdf_base64_omitted: "Too large to send inline; use download_url." }),
+        ...inlinePdf(bytes, a.include_pdf_base64),
       },
       next_step:
         "Now create an Outlook DRAFT ONLY (create_draft) to the attorney using the attorney_email_draft from goat_generate_report_pdf with this PDF attached. NEVER send the email automatically — tell Mike the draft is ready in his Outlook Drafts folder.",
@@ -1704,7 +1817,7 @@ export const confirmSaveReportPdfTool: ToolDef<typeof confirmInput> = {
   name: "goat_confirm_save_report_pdf",
   title: "Save Report PDF to Patient Files",
   description:
-    "Step 2 of 2: Verifies the confirm_token and saves the exact report PDF previewed by goat_generate_report_pdf into the patient's Patient Files. Call ONLY after Mike clearly confirmed. Sends nothing.",
+    "Step 2 of 2: Verifies the confirm_token and saves the exact report PDF previewed by goat_generate_report_pdf into the patient's Patient Files and returns a 15-minute download_url (pdf_base64 only with include_pdf_base64: true). Call ONLY after Mike clearly confirmed. Sends nothing.",
   kind: "confirm",
   area: "encounters",
   heavy: true,

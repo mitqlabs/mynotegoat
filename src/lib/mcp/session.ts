@@ -21,6 +21,7 @@ import { NO_ENCOUNTER_WRITER, type McpEncounterWriter } from "@/lib/mcp/encounte
 import { NO_APPOINTMENT_STATUS_WRITER, type McpAppointmentStatusWriter } from "@/lib/mcp/appointment-status-writer";
 
 import type { TitsRuleUsageStore } from "@/lib/mcp/tits-rule-usage";
+import type { McpTempStore } from "@/lib/mcp/temp-store";
 
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
@@ -65,6 +66,8 @@ export interface McpCaller {
   appointmentStatus: McpAppointmentStatusWriter;
   /** T.I.T.S. rule usage counter (rule IDs and timestamps only). */
   ruleUsage?: TitsRuleUsageStore;
+  /** Short-lived confirm previews and preview PDFs, shared across server instances. */
+  tempStore?: McpTempStore;
   /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
   clientId: string;
 }
@@ -207,6 +210,7 @@ export async function resolveSession(
       encounters: backend.encountersFor?.(token) ?? NO_ENCOUNTER_WRITER,
       appointmentStatus: backend.appointmentStatusFor?.(token) ?? NO_APPOINTMENT_STATUS_WRITER,
       ruleUsage: backend.ruleUsageFor?.(token),
+      tempStore: opts.confirmSecret ? backend.tempStoreFor?.(token) : undefined,
       clientId: tokenClientId(token),
     },
   };

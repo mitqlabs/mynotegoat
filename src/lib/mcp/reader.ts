@@ -11,6 +11,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabaseWriter, type McpWriter } from "@/lib/mcp/writer";
 import { supabaseTitsRuleUsageStore, type TitsRuleUsageStore } from "@/lib/mcp/tits-rule-usage";
+import { supabaseTempStore, type McpTempStore } from "@/lib/mcp/temp-store";
 import { supabaseReferralWriter, type McpReferralWriter } from "@/lib/mcp/referral-writer";
 import { supabaseFileWriter, type McpFileWriter } from "@/lib/mcp/file-writer";
 import { supabaseEncounterWriter, type McpEncounterWriter } from "@/lib/mcp/encounter-writer";
@@ -191,6 +192,8 @@ export interface McpBackend {
   appointmentStatusFor?(token: string): McpAppointmentStatusWriter;
   /** T.I.T.S. rule usage counter, with the person's own token. */
   ruleUsageFor?(token: string): TitsRuleUsageStore;
+  /** Short-lived confirm previews and preview PDFs, with the person's own token. */
+  tempStoreFor?(token: string): McpTempStore;
 }
 
 const PAGE = 1000;
@@ -346,6 +349,9 @@ export function supabaseBackend(cfg: { url: string; anonKey: string }): McpBacke
     },
     encountersFor(token) {
       return supabaseEncounterWriter(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
+    },
+    tempStoreFor(token) {
+      return supabaseTempStore(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));
     },
     ruleUsageFor(token) {
       return supabaseTitsRuleUsageStore(createClient(cfg.url, cfg.anonKey, { ...opts, global: { headers: { Authorization: `Bearer ${token}` } } }));

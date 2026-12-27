@@ -41,6 +41,8 @@ import { collectTitsRules, recordTitsRuleUses } from "@/lib/mcp/tits-rule-usage"
 import { getTitsRulesTool } from "@/lib/mcp/tools/tits-rules-tools";
 import { HEAVY_TOOL_COST, RATE_LIMIT_REFUSAL, recordActivity, takeRateLimit } from "@/lib/mcp/activity";
 import { refuseArea, type ToolDef, type ToolResult } from "@/lib/mcp/tools/shared";
+import { FINISH_DISCHARGE_WRITE_TOOLS } from "@/lib/mcp/tools/finish-discharge-tools";
+import { advertisedInput, consumeConfirmId, resolveConfirmArgs, shortenConfirmToken, takesConfirmToken } from "@/lib/mcp/confirm-id";
 
 export const MCP_INSTRUCTIONS =
   "You are G.O.A.T., the personal assistant for this NoteGoat office. Speak in plain English, in complete sentences. " +
@@ -49,6 +51,7 @@ export const MCP_INSTRUCTIONS =
   "If a tool says the person can't see that area, say so in a sentence and stop. Do not invent patients, dates, balances, or attorneys. " +
   "Today follows the office timezone from goat_whoami. When asked when a patient was discharged, or about a case's status, also give the billing summary from the same lookup (total billed, total paid, balance owed, visits with charges, last payment) if it is available, without waiting to be asked. New patients include everyone still in New Patient Intake, even with no case and no appointment; for new-patient questions, report both the booked new-patient visits and the people in New Patient Intake who are not booked. When the office has more than one location, say which location scope you used. " +
   "When a tool returns needs_choice, ask which patient they mean instead of guessing. \"Self\" as an attorney means no attorney. " +
+  "To download an existing Patient File (e.g. a saved Discharge PDF for an Outlook DRAFT), call goat_download_file with the patient and the file name or file_id; it returns a 15-minute download_url. goat_list_files with include_download_url: true lists every file with a link. " +
   "G.O.A.T.+ is read-only right now: you cannot create, change, delete, or send anything in NoteGoat, and you cannot see source code, passwords, visit note (SOAP) text, or other offices. NoteGoat keeps a log entry each time you use a tool.";
 
 /** Instructions when the confirmed-write tools are on (Phase 2). Read-only text stays the default. */
@@ -93,8 +96,15 @@ export function mcpInstructions(writesEnabled: boolean, referralWrites = false):
     "To close and check out finished visits in bulk, use goat_close_and_checkout_encounters → goat_confirm_close_and_checkout_encounters (hard missing-charge guard blocks any $0 or empty-charge visit; never touches Canceled/No Show/Rescheduled/Scheduled). " +
     "To finish an entire post-exam treatment block in ONE call instead of separate check-in/fill/close steps, use goat_finish_treatment_block → goat_confirm_finish_treatment_block: it checks in remaining Scheduled visits, fills every regular office visit with NoteGoat's built-in post-exam rules (musculature-only Objective, Progress Assessment, Treatment Plan & Charges; never touching Re-Exams/Discharge), and closes & checks out every visit with verified charges (> $0).";
   const editSigned = "To edit already-signed (or unsigned) encounter notes without opening NoteGoat in a browser, use goat_edit_signed_encounters → goat_confirm_edit_signed_encounters (supports targeted HTML-preserving find & replace and full section overrides across one or multiple encounters, preserves charges/diagnoses/macro runs, and defaults to re-signing and preserving Check Out status).";
-  return text + " " + TITS_FILES_CONTACTS_TODOS_INSTRUCTIONS + " " + CREATE_PATIENT_INSTRUCTIONS + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + MCP_REPORT_PDF_INSTRUCTIONS + " " + filesAndFindings + " " + reportFastPath + " " + caseStatus + " " + bulkCheckIn + " " + finishBlockAndCheckout + " " + editSigned + " " + MCP_LETTER_PDF_INSTRUCTIONS;
+  return text + " " + MCP_CONFIRM_ID_INSTRUCTIONS + " " + MCP_FINISH_DISCHARGE_INSTRUCTIONS + " " + TITS_FILES_CONTACTS_TODOS_INSTRUCTIONS + " " + CREATE_PATIENT_INSTRUCTIONS + " " + MCP_REFERRAL_INSTRUCTIONS + " " + MCP_REFERRAL_PDF_INSTRUCTIONS + " " + MCP_GENERAL_NOTE_INSTRUCTIONS + " " + MCP_REPORT_PDF_INSTRUCTIONS + " " + filesAndFindings + " " + reportFastPath + " " + caseStatus + " " + bulkCheckIn + " " + finishBlockAndCheckout + " " + editSigned + " " + MCP_LETTER_PDF_INSTRUCTIONS;
 }
+
+export const MCP_CONFIRM_ID_INSTRUCTIONS =
+  "Preview tools return a short confirm_id (the same value is also in confirm_token). After a clear yes, pass it to the matching confirm tool as confirm_id. Each confirm_id works once and lasts 15 minutes.";
+
+export const MCP_FINISH_DISCHARGE_INSTRUCTIONS =
+  "To finish a Discharge in one go, use goat_finish_discharge → goat_confirm_finish_discharge: it saves the Discharge findings, applies suggested ICD-10 codes, signs and checks out the Discharge visit, and generates and saves the Personal Injury Discharge PDF. " +
+  "Get the report answers (goat_report_pdf_options, e.g. Recommend Decompression?) first, show Mike the preview summary, and only after a clear yes confirm. The result has a 15-minute download_url for the saved PDF.";
 
 /** Add Patient, the same as New Patient → + Case → Create Patient on the Patient List. */
 export const CREATE_PATIENT_INSTRUCTIONS =
@@ -113,7 +123,7 @@ export const MCP_REPORT_PDF_INSTRUCTIONS =
   "(1) Call goat_report_pdf_options first to get the office's active narrative report templates, every Narrative Inputs pop-up question (especially 'Recommend Decompression?' and its conditional follow-ups such as Future Care Amount, plus treatments and spine region), available billing charges/encounters, and the attorney's email on file. " +
   "(2) Ask Mike about 'Recommend Decompression?' (and if Yes, which spine region and how many treatments), any other pop-up questions on the template, and whether to attach the Billing Statement or encounters. Never guess answers. " +
   "Future Care Amount is filled in automatically from the spine region (one or two regions) and the number of treatments using the office's saved amounts, so do not ask Mike for it; only pass future_care_amount if Mike gives a custom amount or the region/treatments are custom (then ask). " +
-  "(3) Call goat_generate_report_pdf (Step 1 preview, saves nothing) to generate the real NoteGoat PDF and prepare the attorney email draft payload. If Mike's Outlook R&B (Report and Bills) signature/template has underline blanks (_____), pass its text in email_template_body so G.O.A.T.+ fills the patient's full name cleanly. " +
+  "(3) Call goat_generate_report_pdf (Step 1 preview, saves nothing) to generate the real NoteGoat PDF (returned as a 15-minute report_pdf.download_url; pdf_base64 only with include_pdf_base64: true) and prepare the attorney email draft payload. If Mike's Outlook R&B (Report and Bills) signature/template has underline blanks (_____), pass its text in email_template_body so G.O.A.T.+ fills the patient's full name cleanly. " +
   "(4) Show Mike the preview summary and email draft; ONLY after a clear yes, call goat_confirm_save_report_pdf with the confirm_token unchanged to save the PDF into Patient Files, and create an Outlook DRAFT ONLY (create_draft) to the attorney with the Report PDF attached. NEVER call send_draft, send_mail, reply, or forward — Mike reviews the draft in Outlook and presses Send himself.";
 
 export const MCP_GENERAL_NOTE_INSTRUCTIONS =
@@ -126,10 +136,10 @@ export const GOAT_PERSONA =
 
 export function registeredTools(opts: { writesEnabled: boolean; referralWrites?: boolean }): ToolDef[] {
   const referral = opts.referralWrites === true;
-  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, ...READ_FILE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...REPORT_FAST_PATH_READ_TOOLS, reportPdfOptionsTool as unknown as ToolDef, listLetterTemplatesTool as unknown as ToolDef, ...DIAGNOSIS_READ_TOOLS, getTitsRulesTool, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral && !opts.writesEnabled ? CREATE_PATIENT_TITS_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS, ...REPORT_FAST_PATH_WRITE_TOOLS, ...TREATMENT_PLAN_WRITE_TOOLS, ...DIAGNOSIS_WRITE_TOOLS, ...CASE_STATUS_WRITE_TOOLS, ...BULK_CHECK_IN_WRITE_TOOLS, ...BULK_CLOSE_CHECKOUT_WRITE_TOOLS, ...FINISH_BLOCK_WRITE_TOOLS, ...ADVANCE_REPORT_PHASE_WRITE_TOOLS, ...EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS, ...LETTER_PDF_WRITE_TOOLS, ...CONTACT_WRITE_TOOLS, ...TODO_WRITE_TOOLS] : [])];
+  const tools = [patientSnapshotTool as unknown as ToolDef, ...READ_TOOLS, ...CASE_TOOLS, ...OFFICE_TOOLS, ...READ_FILE_TOOLS, caseFlowTool as unknown as ToolDef, mriDueTool as unknown as ToolDef, referralEmailsTool as unknown as ToolDef, referralEmailDraftTool as unknown as ToolDef, ...REPORT_FAST_PATH_READ_TOOLS, reportPdfOptionsTool as unknown as ToolDef, listLetterTemplatesTool as unknown as ToolDef, ...DIAGNOSIS_READ_TOOLS, getTitsRulesTool, ...(opts.writesEnabled ? WRITE_TOOLS : []), ...(referral && !opts.writesEnabled ? CREATE_PATIENT_TITS_TOOLS : []), ...(referral ? [...REFERRAL_WRITE_TOOLS, ...REFERRAL_PDF_WRITE_TOOLS, ...REPORT_PDF_WRITE_TOOLS, ...FINISH_DISCHARGE_WRITE_TOOLS, ...GENERAL_NOTE_WRITE_TOOLS, ...REFERRAL_STATUS_DATE_TOOLS, ...FILES_AND_FINDINGS_WRITE_TOOLS, ...SPECIALIST_SUGGESTION_WRITE_TOOLS, ...REPORT_FAST_PATH_WRITE_TOOLS, ...TREATMENT_PLAN_WRITE_TOOLS, ...DIAGNOSIS_WRITE_TOOLS, ...CASE_STATUS_WRITE_TOOLS, ...BULK_CHECK_IN_WRITE_TOOLS, ...BULK_CLOSE_CHECKOUT_WRITE_TOOLS, ...FINISH_BLOCK_WRITE_TOOLS, ...ADVANCE_REPORT_PHASE_WRITE_TOOLS, ...EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS, ...LETTER_PDF_WRITE_TOOLS, ...CONTACT_WRITE_TOOLS, ...TODO_WRITE_TOOLS] : [])];
   for (const t of tools) {
     if (t.kind === "read") continue;
-    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t) || REPORT_FAST_PATH_WRITE_TOOLS.includes(t) || TREATMENT_PLAN_WRITE_TOOLS.includes(t) || DIAGNOSIS_WRITE_TOOLS.includes(t) || CASE_STATUS_WRITE_TOOLS.includes(t) || BULK_CHECK_IN_WRITE_TOOLS.includes(t) || BULK_CLOSE_CHECKOUT_WRITE_TOOLS.includes(t) || FINISH_BLOCK_WRITE_TOOLS.includes(t) || ADVANCE_REPORT_PHASE_WRITE_TOOLS.includes(t) || EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS.includes(t) || LETTER_PDF_WRITE_TOOLS.includes(t) || CONTACT_WRITE_TOOLS.includes(t) || TODO_WRITE_TOOLS.includes(t) || (!opts.writesEnabled && CREATE_PATIENT_TITS_TOOLS.includes(t));
+    const isReferral = REFERRAL_WRITE_TOOLS.includes(t) || REFERRAL_PDF_WRITE_TOOLS.includes(t) || REPORT_PDF_WRITE_TOOLS.includes(t) || FINISH_DISCHARGE_WRITE_TOOLS.includes(t) || GENERAL_NOTE_WRITE_TOOLS.includes(t) || REFERRAL_STATUS_DATE_TOOLS.includes(t) || FILES_AND_FINDINGS_WRITE_TOOLS.includes(t) || SPECIALIST_SUGGESTION_WRITE_TOOLS.includes(t) || REPORT_FAST_PATH_WRITE_TOOLS.includes(t) || TREATMENT_PLAN_WRITE_TOOLS.includes(t) || DIAGNOSIS_WRITE_TOOLS.includes(t) || CASE_STATUS_WRITE_TOOLS.includes(t) || BULK_CHECK_IN_WRITE_TOOLS.includes(t) || BULK_CLOSE_CHECKOUT_WRITE_TOOLS.includes(t) || FINISH_BLOCK_WRITE_TOOLS.includes(t) || ADVANCE_REPORT_PHASE_WRITE_TOOLS.includes(t) || EDIT_SIGNED_ENCOUNTER_WRITE_TOOLS.includes(t) || LETTER_PDF_WRITE_TOOLS.includes(t) || CONTACT_WRITE_TOOLS.includes(t) || TODO_WRITE_TOOLS.includes(t) || (!opts.writesEnabled && CREATE_PATIENT_TITS_TOOLS.includes(t));
     if (isReferral ? !referral : !opts.writesEnabled) {
       throw new Error(`Write tool ${t.name} needs ${isReferral ? "MCP_CONNECTOR_REFERRAL_WRITES_ENABLED" : "MCP_CONNECTOR_WRITES_ENABLED"}.`);
     }
@@ -144,12 +154,22 @@ async function runToolInner(tool: ToolDef, caller: McpCaller, rawArgs: unknown, 
   // whatever the tool list showed.
   const blocked = tool.gate?.(caller);
   if (blocked) return { ok: false, refusal: blocked.message, reason: blocked.reason === "demo" ? "demo" : blocked.reason === "role" ? "role" : "other" };
-  const parsed = tool.input.safeParse(rawArgs ?? {});
+  let args: unknown = rawArgs ?? {};
+  let confirmId: string | undefined;
+  if (takesConfirmToken(tool)) {
+    const resolved = await resolveConfirmArgs(caller, args, now.getTime());
+    if (!resolved.ok) return resolved.result;
+    args = resolved.args;
+    confirmId = resolved.id;
+  }
+  const parsed = tool.input.safeParse(args);
   if (!parsed.success) {
     return { ok: false, reason: "input", refusal: `That request is missing something: ${parsed.error.issues.map((i) => i.path.join(".") || i.message).join(", ")}.` };
   }
   try {
-    return await tool.run(caller, parsed.data, now);
+    const result = await tool.run(caller, parsed.data, now);
+    if (confirmId && result.ok) await consumeConfirmId(caller, confirmId);
+    return tool.kind === "read" ? result : await shortenConfirmToken(caller, result, now.getTime());
   } catch {
     return { ok: false, reason: "error", refusal: "G.O.A.T. hit a problem reading NoteGoat. Nothing was changed. Please try again." };
   }
@@ -190,7 +210,7 @@ export function registerGoatServer(server: McpServer, caller: McpCaller, opts: {
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.input,
+        inputSchema: advertisedInput(tool),
         // Read tools: read-only. Prepare/confirm tools change data, but never destructively (insert-only) and never reach outside NoteGoat.
         annotations: { title: tool.title, readOnlyHint: tool.kind === "read", destructiveHint: false, idempotentHint: tool.kind === "read" || tool.kind === "prepare", openWorldHint: false },
       },

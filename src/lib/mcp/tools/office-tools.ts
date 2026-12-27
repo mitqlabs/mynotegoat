@@ -19,7 +19,7 @@ import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { loadKv } from "@/lib/mcp/data";
 import { newPatientsForDay } from "@/lib/mcp/new-patients";
 import { KEYS, normalizeBilling, normalizeContacts, patientMoney, toScheduleRecord } from "@/lib/mcp/records";
-import { fileLines } from "@/lib/mcp/patient-files";
+import { fileLines, fileLinesWithLinks } from "@/lib/mcp/patient-files";
 import { LIST_CAP, locationArg, pickPatient } from "@/lib/mcp/tools/read-tools";
 import { canSeeMoney, caseFlowItems, inIntake, intakeIndexOf, isOpenCase, loadCaseWorld, openTasks, type CaseWorld } from "@/lib/mcp/tools/case-context";
 import { addDaysIso, displayName, inScope, isoDateInZone, resolveLocation, time12, usDate, weekdayName, type LocationScope, type ToolDef } from "@/lib/mcp/tools/shared";
@@ -342,12 +342,15 @@ export const listContactsTool: ToolDef<typeof contactsInput> = {
   },
 };
 
-const filesInput = z.object({ patient: z.string().min(1).max(120).describe("Patient id or name.") });
+const filesInput = z.object({
+  patient: z.string().min(1).max(120).describe("Patient id or name."),
+  include_download_url: z.boolean().optional().describe("Default false. When true, each file also gets its file_id and a 15-minute download_url."),
+});
 
 export const listFilesTool: ToolDef<typeof filesInput> = {
   name: "goat_list_files",
   title: "Patient Files",
-  description: "The names of a patient's files (type, size, date added, folder). File contents are not shared.",
+  description: "The names of a patient's files (type, size, date added, folder). File contents are not shared. Pass include_download_url: true to also get each file's file_id and a 15-minute download_url, or use goat_download_file for one file.",
   kind: "read",
   area: "myFiles",
   input: filesInput,
@@ -361,12 +364,15 @@ export const listFilesTool: ToolDef<typeof filesInput> = {
     const p = pick.patient;
     const [kv, files] = await Promise.all([loadKv(caller, [KEYS.files]), caller.reader.files(caller.workspaceId)]);
     if (!kv || !files.ok) return { ok: false, refusal: CANT_VERIFY };
+    const listed = args.include_download_url === true
+      ? await fileLinesWithLinks(caller, kv.get(KEYS.files), files.data, p.id)
+      : fileLines(kv.get(KEYS.files), files.data, p.id);
     return {
       ok: true,
       about: { id: p.id, name: displayName(p.full_name) },
       data: {
         patient: displayName(p.full_name),
-        ...fileLines(kv.get(KEYS.files), files.data, p.id),
+        ...listed,
       },
     };
   },

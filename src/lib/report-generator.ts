@@ -4,7 +4,7 @@ import { encounterVisitFrequency } from "@/lib/report-frequency";
 import { patientHasXray } from "@/lib/no-xray";
 import { cleanNarrativeReportHtml, markEmptyTemplateTokens, normalizeMultilineText } from "@/lib/report-html-cleanup";
 import { isNoMriPatient, patientHasMri } from "@/lib/no-mri";
-import { isPostDischargeReportName, isPostDischargeVisit } from "@/lib/tits-post-discharge-guard";
+import { dischargeDateForGuard, hasSpecialistName, isPostDischargeReportName, isPostDischargeVisit } from "@/lib/tits-post-discharge-guard";
 import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { encounterSections, type EncounterChargeEntry, type EncounterNoteRecord, type EncounterSection } from "@/lib/encounter-notes";
 
@@ -663,10 +663,12 @@ function toUsDate(value: string): string {
  */
 function guardPostDischargeSpecialists(input: NarrativeReportBuildInput): NarrativeReportBuildInput {
   if (!isPostDischargeReportName(input.reportName)) return input;
-  const discharge = input.additional.dischargeDate;
+  const discharge = dischargeDateForGuard(input.additional.dischargeDate, input.encounters);
   if (!input.specialistReferrals.some((entry) => isPostDischargeVisit(entry, discharge))) return input;
   noteTitsRule("RPT-05");
-  const specialistReferrals = input.specialistReferrals.map((entry) =>
+  const specialistReferrals = input.specialistReferrals
+    .filter((entry) => !isPostDischargeVisit(entry, discharge) || hasSpecialistName(entry.specialist))
+    .map((entry) =>
     isPostDischargeVisit(entry, discharge)
       ? { ...entry, completedDate: "", scheduledDate: "", reportReceivedDate: "", reportReviewedDate: "", recommendations: "", findings: "", referredOnly: true }
       : entry,
