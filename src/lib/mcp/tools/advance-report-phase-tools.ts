@@ -47,18 +47,13 @@ import {
   appendPlanSnippetsToSoap,
   buildPlanSnippetsFromCoverage,
   copySourceSoaSections,
-  countPriorEncountersInPlanRange,
   reconcileLinkedChargesPure,
   resolvePlanCoverageForDate,
 } from "@/lib/treatment-plan-fill";
-import {
-  normalizeTreatmentPlanSettings,
-  STORAGE_KEY_TREATMENT_PLAN_SETTINGS,
-  type TreatmentPlanSettings,
-} from "@/lib/treatment-plan-settings";
+import type { TreatmentPlanSettings } from "@/lib/treatment-plan-settings";
 import type { TreatmentPlan } from "@/lib/treatment-plans";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
-import { loadKv, loadPatientById, loadPatientsForLookup, mapLimit } from "@/lib/mcp/data";
+import { loadPatientById, loadPatientsForLookup, mapLimit } from "@/lib/mcp/data";
 import type { EncounterFullRow, EncounterInsertRow } from "@/lib/mcp/encounter-writer";
 import {
   applyMacroPromptUpdates,
@@ -66,6 +61,7 @@ import {
   type MacroPromptUpdateInput,
 } from "@/lib/mcp/macro-choices";
 import type { AppointmentRowLite } from "@/lib/mcp/reader";
+import { closeBlockVisits, writeBlockVisits, type BlockWriteJob } from "@/lib/mcp/tools/block-fill-writes";
 import {
   assessEncounterCharges,
   executeCloseAndCheckoutTarget,
@@ -399,16 +395,13 @@ export const advanceReportPhaseTool: ToolDef = {
     if (!("patient" in picked)) return picked;
     const patient = picked.patient;
 
-    const [encRes, apptRes, cfg, tpSettingsKv] = await Promise.all([
+    const [encRes, apptRes, cfg] = await Promise.all([
       caller.encounters.encountersForPatient(caller.workspaceId, patient.id),
       caller.reader.appointments(caller.workspaceId, { patientIds: [patient.id] }),
       loadOfficeReportConfig(caller),
-      loadKv(caller, [STORAGE_KEY_TREATMENT_PLAN_SETTINGS]),
     ]);
-    if (!encRes.ok || !apptRes.ok || !cfg || !tpSettingsKv) return { ok: false, reason: "error", refusal: CANT_READ };
-    const tpSettings: TreatmentPlanSettings = normalizeTreatmentPlanSettings(
-      tpSettingsKv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS),
-    );
+    if (!encRes.ok || !apptRes.ok || !cfg) return { ok: false, reason: "error", refusal: CANT_READ };
+    const tpSettings: TreatmentPlanSettings = cfg.treatmentPlanSettings;
 
     const todayIso = isoDateInZone(now, caller.timezone);
     const nowIso = now.toISOString();
@@ -868,15 +861,17 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
     }
     const p = opened.claims.p;
 
-    const [patient, cfg, tpSettingsKv] = await Promise.all([
+    const readChart = () => caller.encounters.encountersForPatient(caller.workspaceId, p.patient_id);
+    const readAppts = () => caller.reader.appointments(caller.workspaceId, { patientIds: [p.patient_id] });
+    // With no current_reexam to save first, the chart can be read along with everything else.
+    const [patient, cfg, earlyChart, earlyAppts] = await Promise.all([
       loadPatientById(caller, p.patient_id),
       loadOfficeReportConfig(caller),
-      loadKv(caller, [STORAGE_KEY_TREATMENT_PLAN_SETTINGS]),
+      !p.current_reexam && (p.treatment_block || p.next_reexam) ? readChart() : null,
+      !p.current_reexam && p.treatment_block ? readAppts() : null,
     ]);
-    if (!patient || !cfg || !tpSettingsKv) return { ok: false, reason: "error", refusal: CANT_READ };
-    const tpSettings: TreatmentPlanSettings = normalizeTreatmentPlanSettings(
-      tpSettingsKv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS),
-    );
+    if (!patient || !cfg) return { ok: false, reason: "error", refusal: CANT_READ };
+    const tpSettings: TreatmentPlanSettings = cfg.treatmentPlanSettings;
 
     const todayIso = isoDateInZone(now, caller.timezone);
     const nowIso = now.toISOString();
@@ -968,10 +963,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
     // ---- Phase 2 Confirm: treatment_block (+ MRI reviews BEFORE close) ----
     if (p.treatment_block) {
       const tb = p.treatment_block;
-      const [encRes, apptRes] = await Promise.all([
-        caller.encounters.encountersForPatient(caller.workspaceId, patient.id),
-        caller.reader.appointments(caller.workspaceId, { patientIds: [patient.id] }),
-      ]);
+      const [encRes, apptRes] = await Promise.all([earlyChart ?? readChart(), earlyAppts ?? readAppts()]);
       if (!encRes.ok || !apptRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
 
       const encounters = sortEncountersChrono(encRes.data);
@@ -1006,13 +998,12 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         includeFuture: tb.include_future,
       });
 
-      // Step 2a: Check In scheduled visits in parallel
-      const checkInRes = tb.check_in_scheduled
-        ? await mapLimit(blockPlan.check_ins, 6, (c) =>
+      // Step 2a: Check In scheduled visits (runs alongside the fill below)
+      const checkIns = tb.check_in_scheduled
+        ? mapLimit(blockPlan.check_ins, 6, (c) =>
             caller.appointmentStatus.checkInScheduledAppointment(caller.workspaceId, patient.id, c.appointment_id),
           )
-        : [];
-      const checkedInCount = checkInRes.filter((r) => r.ok).length;
+        : Promise.resolve([]);
 
       // Step 2b: Fill visits + apply any matching X-Ray / MRI reviews BEFORE closing
       const mriByDate = new Map(tb.mri_reviews.map((m) => [m.visit_date_iso, m]));
@@ -1153,252 +1144,248 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         };
       };
 
+      // Draft every visit in order, then save them a few at a time.
+      type FillMeta = {
+        appointment_id: string | null;
+        date_us: string;
+        objective_html: string;
+        xray: (typeof xrayReviewsApplied)[number] | null;
+        mri: (typeof mriReviewsApplied)[number] | null;
+      };
+      const jobs: BlockWriteJob<FillMeta>[] = [];
       for (const v of blockPlan.visits) {
         const coverage = resolvePlanCoverageForDate(plansForCoverage, v.date_us);
         if (!coverage) continue;
         const mriForDate = mriByDate.get(v.date_iso);
         const xrayForDate = xrayByDate.get(v.date_iso);
-
-        if (v.action === "create") {
-          const copied = copySourceSoaSections(sourceEnc.soap, sourceEnc.macro_runs, {
-            sourceAppointmentType: sourceEnc.appointment_type,
-            targetAppointmentType: v.appointment_type,
-            npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
-            macroLibrary: cfg.macroLibrary,
-          });
-          const decompIndex = countPriorEncountersInPlanRange(knownForDecomp, coverage.plan, patient.id, v.date_us);
-          const snippets = buildPlanSnippetsFromCoverage({
-            coverage,
-            macroLibrary: cfg.macroLibrary,
-            macroLibraryById,
-            context: buildRenderContext(patient, v.date_us),
-            decompVisitIndex: decompIndex,
-          });
-          const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
-          const nextSoap: Record<EncounterSection, string> = {
-            subjective: copied.soap.subjective,
-            objective: copied.soap.objective,
-            assessment: copied.soap.assessment,
-            plan: planHtml,
-          };
-          let nextMacroRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...planMacroRuns];
-          let charges: EncounterChargeEntry[] = reconcileLinkedChargesPure({
-            existingCharges: [],
-            macroRuns: nextMacroRuns,
-            macroLibraryById,
-            visitDateUs: v.date_us,
-            priceSchedules: cfg.priceSchedules,
-            billingLibrary: cfg.billingLibrary,
-          }).charges;
-
-          let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
-          if (xrayForDate) {
-            xrayApplied = applyXrayToDraft({
-              soap: nextSoap,
-              macroRuns: nextMacroRuns,
-              visitDateUs: v.date_us,
-              xray: xrayForDate,
-            });
-            nextMacroRuns = xrayApplied.macroRuns;
-          }
-
-          let mriLine = "";
-          let mriChargeAdded = false;
-          if (mriForDate) {
-            const mriRes = applyMriToDraft({
-              soap: nextSoap,
-              macroRuns: nextMacroRuns,
-              charges,
-              appointmentType: v.appointment_type,
-              visitDateUs: v.date_us,
-              mri: mriForDate,
-            });
-            nextMacroRuns = mriRes.macroRuns;
-            charges = mriRes.charges;
-            mriLine = mriRes.mriLine;
-            mriChargeAdded = mriRes.chargeAdded;
-          }
-
-          const row: EncounterInsertRow = {
-            id: `enc-goat-${sha256(`${patient.id}:${v.date_us}:${v.appointment_id}`).slice(0, 12)}`,
-            workspace_id: caller.workspaceId,
-            patient_id: patient.id,
-            patient_name: patient.full_name,
-            provider: v.provider || sourceEnc.provider,
-            appointment_type: v.appointment_type,
-            encounter_date: v.date_us,
-            start_time: v.start_time,
-            soap: nextSoap,
-            macro_runs: nextMacroRuns,
-            diagnoses: [...sourceEnc.diagnoses],
-            charges,
-            signed: false,
-            signed_at: "",
-            created_at_record: nowIso,
-            updated_at_record: nowIso,
-          };
-          const ins = await caller.encounters.insertEncounter(row);
-          if (ins.ok || ins.conflict) {
-            knownForDecomp.push({ patientId: patient.id, encounterDate: v.date_us });
-            filledVisits.push({
-              encounter_id: row.id,
-              appointment_id: v.appointment_id,
-              date_us: v.date_us,
-              objective_html: nextSoap.objective ?? "",
-            });
-            if (xrayForDate && xrayApplied) {
-              xrayReviewsApplied.push({
-                visit_date: v.date_us,
-                encounter_id: row.id,
-                xray_completed_date: xrayApplied.xrayDateUs,
-                xray_line: xrayApplied.xrayLine,
-                section: xrayApplied.section,
-                charge_added: false,
-                already_applied: xrayApplied.alreadyApplied,
-              });
-            }
-            if (mriForDate) {
-              mriReviewsApplied.push({
-                visit_date: v.date_us,
-                encounter_id: row.id,
-                mri_completed_date: mriForDate.mri_completed_date_us,
-                mri_line: mriLine,
-                charge_added: mriChargeAdded,
-              });
-            }
-          }
-        } else if (v.existing_encounter_id) {
-          for (let attempt = 0; attempt < 3; attempt++) {
-            const curRes = await caller.encounters.encounterById(caller.workspaceId, v.existing_encounter_id);
-            if (!curRes.ok || !curRes.data || curRes.data.signed) break;
-            const enc = curRes.data;
-            const copied = copySourceSoaSections(sourceEnc.soap, sourceEnc.macro_runs, {
-              sourceAppointmentType: sourceEnc.appointment_type,
-              targetAppointmentType: enc.appointment_type,
-              npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
-              macroLibrary: cfg.macroLibrary,
-            });
-            const existingPlanEmpty = !(enc.soap.plan ?? "").trim();
-            const existingChargeGuard = assessEncounterCharges(enc.charges);
-            const applyPlan = existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
-
-            let nextPlanHtml = enc.soap.plan;
-            let nextPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");
-            if (applyPlan) {
-              const decompIndex = countPriorEncountersInPlanRange(knownForDecomp, coverage.plan, patient.id, v.date_us);
-              const snippets = buildPlanSnippetsFromCoverage({
-                coverage,
-                macroLibrary: cfg.macroLibrary,
-                macroLibraryById,
-                context: buildRenderContext(patient, v.date_us),
-                decompVisitIndex: decompIndex,
-              });
-              const built = appendPlanSnippetsToSoap(snippets);
-              nextPlanHtml = built.planHtml;
-              nextPlanRuns = built.planMacroRuns;
-            }
-
-            const nextSoap: Record<EncounterSection, string> = {
-              subjective: copied.soap.subjective,
-              objective: copied.soap.objective,
-              assessment: copied.soap.assessment,
-              plan: nextPlanHtml,
-            };
-            let nextMacroRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...nextPlanRuns];
-            let charges: EncounterChargeEntry[] = reconcileLinkedChargesPure({
-              existingCharges: enc.charges,
-              macroRuns: nextMacroRuns,
-              macroLibraryById,
-              visitDateUs: v.date_us,
-              priceSchedules: cfg.priceSchedules,
-              billingLibrary: cfg.billingLibrary,
-            }).charges;
-
-            let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
-            if (xrayForDate) {
-              xrayApplied = applyXrayToDraft({
-                soap: nextSoap,
-                macroRuns: nextMacroRuns,
-                visitDateUs: v.date_us,
-                xray: xrayForDate,
-              });
-              nextMacroRuns = xrayApplied.macroRuns;
-            }
-
-            let mriLine = "";
-            let mriChargeAdded = false;
-            if (mriForDate) {
-              const mriRes = applyMriToDraft({
-                soap: nextSoap,
-                macroRuns: nextMacroRuns,
-                charges,
-                appointmentType: enc.appointment_type,
-                visitDateUs: v.date_us,
-                mri: mriForDate,
-              });
-              nextMacroRuns = mriRes.macroRuns;
-              charges = mriRes.charges;
-              mriLine = mriRes.mriLine;
-              mriChargeAdded = mriRes.chargeAdded;
-            }
-
-            const upd = await caller.encounters.updateEncounter(caller.workspaceId, enc.id, enc.updated_at, {
-              soap: nextSoap,
-              macro_runs: nextMacroRuns,
-              charges,
-              updated_at_record: nowIso,
-            });
-            if (upd.ok) {
-              filledVisits.push({
-                encounter_id: enc.id,
-                appointment_id: v.appointment_id,
-                date_us: v.date_us,
-                objective_html: nextSoap.objective ?? "",
-              });
-              if (xrayForDate && xrayApplied) {
-                xrayReviewsApplied.push({
+        const metaFor = (
+          encounterId: string,
+          objectiveHtml: string,
+          xrayApplied: ReturnType<typeof applyXrayToDraft> | null,
+          mriLine: string,
+          mriChargeAdded: boolean,
+        ): FillMeta => ({
+          appointment_id: v.appointment_id,
+          date_us: v.date_us,
+          objective_html: objectiveHtml,
+          xray:
+            xrayForDate && xrayApplied
+              ? {
                   visit_date: v.date_us,
-                  encounter_id: enc.id,
+                  encounter_id: encounterId,
                   xray_completed_date: xrayApplied.xrayDateUs,
                   xray_line: xrayApplied.xrayLine,
                   section: xrayApplied.section,
                   charge_added: false,
                   already_applied: xrayApplied.alreadyApplied,
-                });
+                }
+              : null,
+          mri: mriForDate
+            ? {
+                visit_date: v.date_us,
+                encounter_id: encounterId,
+                mri_completed_date: mriForDate.mri_completed_date_us,
+                mri_line: mriLine,
+                charge_added: mriChargeAdded,
               }
+            : null,
+        });
+
+        if (v.action === "create") {
+          jobs.push({
+            kind: "create",
+            dateUs: v.date_us,
+            plan: coverage.plan,
+            draft: (decompIndex) => {
+              const copied = copySourceSoaSections(sourceEnc.soap, sourceEnc.macro_runs, {
+                sourceAppointmentType: sourceEnc.appointment_type,
+                targetAppointmentType: v.appointment_type,
+                npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+                macroLibrary: cfg.macroLibrary,
+              });
+              const snippets = buildPlanSnippetsFromCoverage({
+                coverage,
+                macroLibrary: cfg.macroLibrary,
+                macroLibraryById,
+                context: buildRenderContext(patient, v.date_us),
+                decompVisitIndex: decompIndex(),
+              });
+              const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
+              const nextSoap: Record<EncounterSection, string> = {
+                subjective: copied.soap.subjective,
+                objective: copied.soap.objective,
+                assessment: copied.soap.assessment,
+                plan: planHtml,
+              };
+              let nextMacroRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...planMacroRuns];
+              let charges: EncounterChargeEntry[] = reconcileLinkedChargesPure({
+                existingCharges: [],
+                macroRuns: nextMacroRuns,
+                macroLibraryById,
+                visitDateUs: v.date_us,
+                priceSchedules: cfg.priceSchedules,
+                billingLibrary: cfg.billingLibrary,
+              }).charges;
+
+              let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
+              if (xrayForDate) {
+                xrayApplied = applyXrayToDraft({
+                  soap: nextSoap,
+                  macroRuns: nextMacroRuns,
+                  visitDateUs: v.date_us,
+                  xray: xrayForDate,
+                });
+                nextMacroRuns = xrayApplied.macroRuns;
+              }
+
+              let mriLine = "";
+              let mriChargeAdded = false;
               if (mriForDate) {
-                mriReviewsApplied.push({
-                  visit_date: v.date_us,
-                  encounter_id: enc.id,
-                  mri_completed_date: mriForDate.mri_completed_date_us,
-                  mri_line: mriLine,
-                  charge_added: mriChargeAdded,
+                const mriRes = applyMriToDraft({
+                  soap: nextSoap,
+                  macroRuns: nextMacroRuns,
+                  charges,
+                  appointmentType: v.appointment_type,
+                  visitDateUs: v.date_us,
+                  mri: mriForDate,
                 });
+                nextMacroRuns = mriRes.macroRuns;
+                charges = mriRes.charges;
+                mriLine = mriRes.mriLine;
+                mriChargeAdded = mriRes.chargeAdded;
               }
-              break;
-            }
-            if (!upd.conflict) break;
-          }
+
+              const row: EncounterInsertRow = {
+                id: `enc-goat-${sha256(`${patient.id}:${v.date_us}:${v.appointment_id}`).slice(0, 12)}`,
+                workspace_id: caller.workspaceId,
+                patient_id: patient.id,
+                patient_name: patient.full_name,
+                provider: v.provider || sourceEnc.provider,
+                appointment_type: v.appointment_type,
+                encounter_date: v.date_us,
+                start_time: v.start_time,
+                soap: nextSoap,
+                macro_runs: nextMacroRuns,
+                diagnoses: [...sourceEnc.diagnoses],
+                charges,
+                signed: false,
+                signed_at: "",
+                created_at_record: nowIso,
+                updated_at_record: nowIso,
+              };
+              return { row, meta: metaFor(row.id, nextSoap.objective ?? "", xrayApplied, mriLine, mriChargeAdded) };
+            },
+          });
+        } else if (v.existing_encounter_id) {
+          jobs.push({
+            kind: "update",
+            dateUs: v.date_us,
+            plan: coverage.plan,
+            encounterId: v.existing_encounter_id,
+            draft: (enc, decompIndex) => {
+              const copied = copySourceSoaSections(sourceEnc.soap, sourceEnc.macro_runs, {
+                sourceAppointmentType: sourceEnc.appointment_type,
+                targetAppointmentType: enc.appointment_type,
+                npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+                macroLibrary: cfg.macroLibrary,
+              });
+              const existingPlanEmpty = !(enc.soap.plan ?? "").trim();
+              const existingChargeGuard = assessEncounterCharges(enc.charges);
+              const applyPlan = existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
+
+              let nextPlanHtml = enc.soap.plan;
+              let nextPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");
+              if (applyPlan) {
+                const snippets = buildPlanSnippetsFromCoverage({
+                  coverage,
+                  macroLibrary: cfg.macroLibrary,
+                  macroLibraryById,
+                  context: buildRenderContext(patient, v.date_us),
+                  decompVisitIndex: decompIndex(),
+                });
+                const built = appendPlanSnippetsToSoap(snippets);
+                nextPlanHtml = built.planHtml;
+                nextPlanRuns = built.planMacroRuns;
+              }
+
+              const nextSoap: Record<EncounterSection, string> = {
+                subjective: copied.soap.subjective,
+                objective: copied.soap.objective,
+                assessment: copied.soap.assessment,
+                plan: nextPlanHtml,
+              };
+              let nextMacroRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...nextPlanRuns];
+              let charges: EncounterChargeEntry[] = reconcileLinkedChargesPure({
+                existingCharges: enc.charges,
+                macroRuns: nextMacroRuns,
+                macroLibraryById,
+                visitDateUs: v.date_us,
+                priceSchedules: cfg.priceSchedules,
+                billingLibrary: cfg.billingLibrary,
+              }).charges;
+
+              let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
+              if (xrayForDate) {
+                xrayApplied = applyXrayToDraft({
+                  soap: nextSoap,
+                  macroRuns: nextMacroRuns,
+                  visitDateUs: v.date_us,
+                  xray: xrayForDate,
+                });
+                nextMacroRuns = xrayApplied.macroRuns;
+              }
+
+              let mriLine = "";
+              let mriChargeAdded = false;
+              if (mriForDate) {
+                const mriRes = applyMriToDraft({
+                  soap: nextSoap,
+                  macroRuns: nextMacroRuns,
+                  charges,
+                  appointmentType: enc.appointment_type,
+                  visitDateUs: v.date_us,
+                  mri: mriForDate,
+                });
+                nextMacroRuns = mriRes.macroRuns;
+                charges = mriRes.charges;
+                mriLine = mriRes.mriLine;
+                mriChargeAdded = mriRes.chargeAdded;
+              }
+
+              return {
+                patch: { soap: nextSoap, macro_runs: nextMacroRuns, charges },
+                meta: metaFor(enc.id, nextSoap.objective ?? "", xrayApplied, mriLine, mriChargeAdded),
+              };
+            },
+          });
         }
+      }
+
+      const [checkInRes, filled] = await Promise.all([
+        checkIns,
+        writeBlockVisits({
+          caller,
+          patientId: patient.id,
+          jobs,
+          known: knownForDecomp,
+          chart: encounters,
+          nowIso,
+        }),
+      ]);
+      const checkedInCount = checkInRes.filter((r) => r.ok).length;
+      for (const res of filled.results) {
+        if (!res.ok) continue;
+        const { xray, mri, ...visit } = res.meta;
+        filledVisits.push({ encounter_id: res.encounterId, ...visit });
+        if (xray) xrayReviewsApplied.push(xray);
+        if (mri) mriReviewsApplied.push(mri);
       }
 
       // Step 2c: Close & Check Out block visits in parallel
       let closedBlockCount = 0;
       const blockedMissingCharges: Array<{ encounter_id: string; date_us: string; reason: string }> = [];
       if (tb.close_and_checkout) {
-        const closeResults = await mapLimit(filledVisits, 6, (fv) =>
-          executeCloseAndCheckoutTarget(
-            caller,
-            {
-              encounter_id: fv.encounter_id,
-              patient_id: patient.id,
-              date_us: fv.date_us,
-              appointment_id: fv.appointment_id,
-              action: "close_and_checkout",
-            },
-            nowIso,
-          ),
-        );
+        const closeResults = await closeBlockVisits(caller, patient.id, filledVisits, nowIso);
         for (const r of closeResults) {
           if (r.status === "ok" && r.encounter_closed) closedBlockCount++;
           else if (r.status === "blocked_missing_charges") {
@@ -1420,6 +1407,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         skipped_count: blockPlan.skipped.length,
         daily_note_objective_headings: [...headingSet],
         mri_reviews_applied: mriReviewsApplied,
+        ...(filled.warnings.length ? { warnings: filled.warnings } : {}),
         ...(xrayByDate.size
           ? {
               xray_reviews_applied: xrayReviewsApplied,
@@ -1437,7 +1425,8 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
     // ---- Phase 3 Confirm: next_reexam ----
     if (p.next_reexam) {
       const nr = p.next_reexam;
-      const encRes = await caller.encounters.encountersForPatient(caller.workspaceId, patient.id);
+      // Re-read if the block just saved anything.
+      const encRes = (!p.treatment_block && earlyChart) || (await readChart());
       if (!encRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
       const encounters = sortEncountersChrono(encRes.data);
       const sourceEnc = encounters.find((e) => e.id === nr.source_encounter_id);

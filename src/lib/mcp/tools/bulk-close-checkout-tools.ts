@@ -375,6 +375,8 @@ export async function executeCloseAndCheckoutTarget(
     action: CloseCheckoutAction;
   },
   nowIso: string,
+  /** Row from a chart read a moment ago; skips the per-visit read when it is safe to close. */
+  justRead?: EncounterFullRow,
 ): Promise<ExecuteCloseCheckoutResult> {
   if (!caller.encounters.closeEncounter || !caller.appointmentStatus.checkOutAppointment) {
     return {
@@ -386,17 +388,26 @@ export async function executeCloseAndCheckoutTarget(
     };
   }
 
-  const fresh = await caller.encounters.encounterById(caller.workspaceId, target.encounter_id);
-  if (!fresh.ok || !fresh.data) {
-    return {
-      status: "skipped",
-      encounter_id: target.encounter_id,
-      date_us: target.date_us,
-      appointment_id: target.appointment_id,
-      reason: "Encounter could not be read before closing.",
-    };
+  const usable =
+    justRead && justRead.patient_id === target.patient_id && assessEncounterCharges(justRead.charges).hasValidCharges
+      ? justRead
+      : null;
+  let enc: EncounterFullRow;
+  if (usable) {
+    enc = usable;
+  } else {
+    const fresh = await caller.encounters.encounterById(caller.workspaceId, target.encounter_id);
+    if (!fresh.ok || !fresh.data) {
+      return {
+        status: "skipped",
+        encounter_id: target.encounter_id,
+        date_us: target.date_us,
+        appointment_id: target.appointment_id,
+        reason: "Encounter could not be read before closing.",
+      };
+    }
+    enc = fresh.data;
   }
-  const enc = fresh.data;
   if (enc.patient_id !== target.patient_id) {
     return {
       status: "skipped",
@@ -429,6 +440,8 @@ export async function executeCloseAndCheckoutTarget(
       enc.updated_at,
       nowIso,
     );
+    // Edited or signed since the chart read: start over from a fresh read.
+    if (!closeRes.ok && closeRes.conflict && usable) return executeCloseAndCheckoutTarget(caller, target, nowIso);
     if (!closeRes.ok) {
       return {
         status: "skipped",

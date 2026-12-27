@@ -26,10 +26,10 @@ import { createEncounterId, type EncounterMacroRunRecord } from "@/lib/encounter
 import { normalizeMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "@/lib/macro-templates";
 import { normalizePriceSchedules, toUsDateString, type PriceScheduleConfig } from "@/lib/price-schedules";
 import {
+  countPriorEncountersInPlanRange,
   appendPlanSnippetsToSoap,
   buildPlanSnippetsFromCoverage,
   copySourceSoaSections,
-  countPriorEncountersInPlanRange,
   formatTreatmentPlanSummary,
   reconcileLinkedChargesPure,
   resolvePlanCoverageForDate,
@@ -48,11 +48,11 @@ import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } fro
 import { loadKv, loadPatientById, loadPatientsForLookup, mapLimit } from "@/lib/mcp/data";
 import type { EncounterFullRow, EncounterInsertRow } from "@/lib/mcp/encounter-writer";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
+import { closeBlockVisits, writeBlockVisits, type BlockWriteJob } from "@/lib/mcp/tools/block-fill-writes";
 import { statusLabel } from "@/lib/mcp/tools/bulk-check-in-tools";
 import {
   assessEncounterCharges,
   closeCheckoutGate,
-  executeCloseAndCheckoutTarget,
   type BlockedMissingChargeVisit,
 } from "@/lib/mcp/tools/bulk-close-checkout-tools";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
@@ -61,7 +61,6 @@ import { displayName, isoDateInZone, parseDateInput, usDate, type ToolDef, type 
 
 const CANT_READ = "G.O.A.T. couldn't read NoteGoat just now. Nothing was saved. Please try again.";
 const KIND = "finish_treatment_block" as const;
-const SAVE_TRIES = 3;
 const MAX_VISITS = 200;
 const MACRO_LIBRARY_KEY = "casemate.macro-library.v1";
 const BILLING_MACROS_KEY = "casemate.billing-macros.v1";
@@ -876,17 +875,13 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     const tpSettings = normalizeTreatmentPlanSettings(kv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS));
     const plansForCoverage = [plan, ...patientPlans.filter((pl) => pl.id !== plan.id)];
 
-    // ---- Step 1: Bulk Check In Scheduled visits (parallel CAS updates) ----
+    // ---- Step 1: Bulk Check In Scheduled visits (parallel CAS updates, alongside the fill) ----
     const checkedInIds: string[] = [];
     const checkInSkipped: Array<{ appointment_id: string; reason: string }> = [];
-    const checkInResults = await mapLimit(p.check_in_ids, 6, async (apptId) => ({
+    const checkIns = mapLimit(p.check_in_ids, 6, async (apptId) => ({
       apptId,
       res: await caller.appointmentStatus.checkInScheduledAppointment(caller.workspaceId, p.patient_id, apptId),
     }));
-    for (const { apptId, res } of checkInResults) {
-      if (res.ok) checkedInIds.push(apptId);
-      else checkInSkipped.push({ appointment_id: apptId, reason: res.error || "check-in failed" });
-    }
 
     // ---- Step 2: Fill Treatment Plan + Post-Exam Rules ----
     const knownForDecomp = encRes.data.map((e) => ({
@@ -905,175 +900,182 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     }> = [];
     const fillSkipped: Array<{ appointment_id: string; date_us: string; reason: string }> = [];
 
+    // Draft every visit in order, then save them a few at a time.
+    type FillMeta = { charge_count: number; total_amount: number; assessment_swapped_to_progress: boolean };
+    const fillMeta = (charges: Parameters<typeof assessEncounterCharges>[0], swapped: boolean): FillMeta => {
+      const guard = assessEncounterCharges(charges);
+      return { charge_count: guard.chargeCount, total_amount: guard.totalAmount, assessment_swapped_to_progress: swapped };
+    };
+    const jobs: BlockWriteJob<FillMeta>[] = [];
+    // One entry per visit we report on, in order; job is null when no plan covers the day.
+    const queued: Array<{ v: (typeof p.visits)[number]; job: number | null }> = [];
     for (const v of p.visits) {
       const coverage = resolvePlanCoverageForDate(plansForCoverage, v.date_us);
       if (!coverage) {
-        fillSkipped.push({ appointment_id: v.appointment_id, date_us: v.date_us, reason: "No Treatment Plan regions cover this weekday." });
+        queued.push({ v, job: null });
         continue;
       }
 
       if (v.action === "create") {
-        const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs, {
-          sourceAppointmentType: sourceEncounter.appointment_type,
-          targetAppointmentType: v.appointment_type,
-          npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
-          macroLibrary,
-        });
-        const decompIndex = countPriorEncountersInPlanRange(knownForDecomp, coverage.plan, p.patient_id, v.date_us);
-        const snippets = buildPlanSnippetsFromCoverage({
-          coverage,
-          macroLibrary,
-          macroLibraryById,
-          context: buildRenderContext(patient, v.date_us),
-          decompVisitIndex: decompIndex,
-        });
-        const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
-        const allRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...planMacroRuns];
-        const { charges } = reconcileLinkedChargesPure({
-          existingCharges: [],
-          macroRuns: allRuns,
-          macroLibraryById,
-          visitDateUs: v.date_us,
-          priceSchedules,
-          billingLibrary,
-        });
-
-        const row: EncounterInsertRow = {
-          id: v.new_encounter_id,
-          workspace_id: caller.workspaceId,
-          patient_id: p.patient_id,
-          patient_name: patient.full_name,
-          provider: v.provider || sourceEncounter.provider,
-          appointment_type: v.appointment_type,
-          encounter_date: v.date_us,
-          start_time: v.start_time,
-          soap: {
-            subjective: copied.soap.subjective,
-            objective: copied.soap.objective,
-            assessment: copied.soap.assessment,
-            plan: planHtml,
-          },
-          macro_runs: allRuns,
-          diagnoses: [...sourceEncounter.diagnoses],
-          charges,
-          signed: false,
-          signed_at: "",
-          created_at_record: nowIso,
-          updated_at_record: nowIso,
-        };
-
-        const ins = await caller.encounters.insertEncounter(row);
-        if (ins.ok || ins.conflict) {
-          knownForDecomp.push({ patientId: p.patient_id, encounterDate: v.date_us });
-          const guard = assessEncounterCharges(charges);
-          filledVisits.push({
-            encounter_id: row.id,
-            appointment_id: v.appointment_id,
-            date_us: v.date_us,
-            action: "created",
-            charge_count: guard.chargeCount,
-            total_amount: guard.totalAmount,
-            assessment_swapped_to_progress: copied.assessmentProgress,
-          });
-        } else {
-          fillSkipped.push({ appointment_id: v.appointment_id, date_us: v.date_us, reason: ins.error || "Could not create encounter." });
-        }
-      } else if (v.existing_encounter_id) {
-        let updatedOk = false;
-        let lastReason = "Could not update encounter.";
-        let finalGuard = assessEncounterCharges([]);
-        let swappedProgress = false;
-
-        for (let attempt = 0; attempt < SAVE_TRIES; attempt++) {
-          const fresh = await caller.encounters.encounterById(caller.workspaceId, v.existing_encounter_id);
-          if (!fresh.ok || !fresh.data) {
-            lastReason = "Encounter could not be read for update.";
-            break;
-          }
-          const enc = fresh.data;
-          if (enc.signed) {
-            lastReason = "Encounter was signed concurrently — left untouched.";
-            break;
-          }
-
-          const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs, {
-            sourceAppointmentType: sourceEncounter.appointment_type,
-            targetAppointmentType: enc.appointment_type,
-            npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
-            macroLibrary,
-          });
-          swappedProgress = copied.assessmentProgress;
-          const existingPlanEmpty = !(enc.soap.plan ?? "").trim();
-          const existingChargeGuard = assessEncounterCharges(enc.charges);
-          const applyPlan = existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
-
-          let nextPlanHtml = enc.soap.plan;
-          let nextPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");
-          if (applyPlan) {
-            const decompIndex = countPriorEncountersInPlanRange(knownForDecomp, coverage.plan, p.patient_id, v.date_us);
+        queued.push({ v, job: jobs.length });
+        jobs.push({
+          kind: "create",
+          dateUs: v.date_us,
+          plan: coverage.plan,
+          draft: (decompIndex) => {
+            const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs, {
+              sourceAppointmentType: sourceEncounter.appointment_type,
+              targetAppointmentType: v.appointment_type,
+              npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+              macroLibrary,
+            });
             const snippets = buildPlanSnippetsFromCoverage({
               coverage,
               macroLibrary,
               macroLibraryById,
               context: buildRenderContext(patient, v.date_us),
-              decompVisitIndex: decompIndex,
+              decompVisitIndex: decompIndex(),
             });
-            const built = appendPlanSnippetsToSoap(snippets);
-            nextPlanHtml = built.planHtml;
-            nextPlanRuns = built.planMacroRuns;
-          }
+            const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
+            const allRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...planMacroRuns];
+            const { charges } = reconcileLinkedChargesPure({
+              existingCharges: [],
+              macroRuns: allRuns,
+              macroLibraryById,
+              visitDateUs: v.date_us,
+              priceSchedules,
+              billingLibrary,
+            });
 
-          const nextMacroRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...nextPlanRuns];
-          const { charges } = reconcileLinkedChargesPure({
-            existingCharges: enc.charges,
-            macroRuns: nextMacroRuns,
-            macroLibraryById,
-            visitDateUs: v.date_us,
-            priceSchedules,
-            billingLibrary,
-          });
-
-          const upd = await caller.encounters.updateEncounter(
-            caller.workspaceId,
-            enc.id,
-            enc.updated_at,
-            {
+            const row: EncounterInsertRow = {
+              id: v.new_encounter_id,
+              workspace_id: caller.workspaceId,
+              patient_id: p.patient_id,
+              patient_name: patient.full_name,
+              provider: v.provider || sourceEncounter.provider,
+              appointment_type: v.appointment_type,
+              encounter_date: v.date_us,
+              start_time: v.start_time,
               soap: {
                 subjective: copied.soap.subjective,
                 objective: copied.soap.objective,
                 assessment: copied.soap.assessment,
-                plan: nextPlanHtml,
+                plan: planHtml,
               },
-              macro_runs: nextMacroRuns,
+              macro_runs: allRuns,
+              diagnoses: [...sourceEncounter.diagnoses],
               charges,
+              signed: false,
+              signed_at: "",
+              created_at_record: nowIso,
               updated_at_record: nowIso,
-            },
-          );
-          if (upd.ok) {
-            updatedOk = true;
-            finalGuard = assessEncounterCharges(charges);
-            break;
-          }
-          if (!upd.conflict) {
-            lastReason = upd.error || "Could not update encounter.";
-            break;
-          }
-        }
+            };
 
-        if (updatedOk) {
-          filledVisits.push({
-            encounter_id: v.existing_encounter_id,
-            appointment_id: v.appointment_id,
-            date_us: v.date_us,
-            action: "updated",
-            charge_count: finalGuard.chargeCount,
-            total_amount: finalGuard.totalAmount,
-            assessment_swapped_to_progress: swappedProgress,
-          });
-        } else {
-          fillSkipped.push({ appointment_id: v.appointment_id, date_us: v.date_us, reason: lastReason });
-        }
+            return { row, meta: fillMeta(charges, copied.assessmentProgress) };
+          },
+        });
+      } else if (v.existing_encounter_id) {
+        queued.push({ v, job: jobs.length });
+        jobs.push({
+          kind: "update",
+          dateUs: v.date_us,
+          plan: coverage.plan,
+          encounterId: v.existing_encounter_id,
+          draft: (enc, decompIndex) => {
+            const copied = copySourceSoaSections(sourceEncounter.soap, sourceEncounter.macro_runs, {
+              sourceAppointmentType: sourceEncounter.appointment_type,
+              targetAppointmentType: enc.appointment_type,
+              npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
+              macroLibrary,
+            });
+            const existingPlanEmpty = !(enc.soap.plan ?? "").trim();
+            const existingChargeGuard = assessEncounterCharges(enc.charges);
+            const applyPlan = existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
+
+            let nextPlanHtml = enc.soap.plan;
+            let nextPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");
+            if (applyPlan) {
+              const snippets = buildPlanSnippetsFromCoverage({
+                coverage,
+                macroLibrary,
+                macroLibraryById,
+                context: buildRenderContext(patient, v.date_us),
+                decompVisitIndex: decompIndex(),
+              });
+              const built = appendPlanSnippetsToSoap(snippets);
+              nextPlanHtml = built.planHtml;
+              nextPlanRuns = built.planMacroRuns;
+            }
+
+            const nextMacroRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...nextPlanRuns];
+            const { charges } = reconcileLinkedChargesPure({
+              existingCharges: enc.charges,
+              macroRuns: nextMacroRuns,
+              macroLibraryById,
+              visitDateUs: v.date_us,
+              priceSchedules,
+              billingLibrary,
+            });
+
+            return {
+              patch: {
+                soap: {
+                  subjective: copied.soap.subjective,
+                  objective: copied.soap.objective,
+                  assessment: copied.soap.assessment,
+                  plan: nextPlanHtml,
+                },
+                macro_runs: nextMacroRuns,
+                charges,
+              },
+              meta: fillMeta(charges, copied.assessmentProgress),
+            };
+          },
+        });
       }
+    }
+
+    const [checkInResults, filled] = await Promise.all([
+      checkIns,
+      writeBlockVisits({
+        caller,
+        patientId: p.patient_id,
+        jobs,
+        known: knownForDecomp,
+        chart: encRes.data,
+        nowIso,
+      }),
+    ]);
+    for (const { apptId, res } of checkInResults) {
+      if (res.ok) checkedInIds.push(apptId);
+      else checkInSkipped.push({ appointment_id: apptId, reason: res.error || "check-in failed" });
+    }
+
+    for (const { v, job } of queued) {
+      if (job === null) {
+        fillSkipped.push({ appointment_id: v.appointment_id, date_us: v.date_us, reason: "No Treatment Plan regions cover this weekday." });
+        continue;
+      }
+      const res = filled.results[job];
+      if (res.ok) {
+        filledVisits.push({
+          encounter_id: res.encounterId,
+          appointment_id: v.appointment_id,
+          date_us: v.date_us,
+          action: v.action === "create" ? "created" : "updated",
+          ...res.meta,
+        });
+        continue;
+      }
+      const reason =
+        res.why === "insert"
+          ? res.error || "Could not create encounter."
+          : res.why === "unreadable"
+            ? "Encounter could not be read for update."
+            : res.why === "signed"
+              ? "Encounter was signed concurrently — left untouched."
+              : res.error || "Could not update encounter.";
+      fillSkipped.push({ appointment_id: v.appointment_id, date_us: v.date_us, reason });
     }
 
     // ---- Step 3: Close & Check Out (with Hard Missing-Charge Guard) ----
@@ -1097,19 +1099,7 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     const closeSkipped: Array<{ encounter_id: string; date_us: string; reason: string }> = [];
 
     if (p.close_and_checkout) {
-      const closeResults = await mapLimit(filledVisits, 6, (fv) =>
-        executeCloseAndCheckoutTarget(
-          caller,
-          {
-            encounter_id: fv.encounter_id,
-            patient_id: p.patient_id,
-            date_us: fv.date_us,
-            appointment_id: fv.appointment_id,
-            action: "close_and_checkout",
-          },
-          nowIso,
-        ),
-      );
+      const closeResults = await closeBlockVisits(caller, p.patient_id, filledVisits, nowIso);
       for (const res of closeResults) {
         if (res.status === "ok") {
           closedAndCheckedOut.push({
@@ -1152,6 +1142,7 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
         total_charges_amount: totalDollars,
         filled_visits: filledVisits,
         fill_skipped: fillSkipped,
+        ...(filled.warnings.length ? { warnings: filled.warnings } : {}),
         closed_count: closedAndCheckedOut.filter((c) => c.encounter_closed).length,
         checked_out_count: closedAndCheckedOut.filter((c) => c.appointment_checked_out).length,
         closed_and_checked_out: closedAndCheckedOut,
