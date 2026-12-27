@@ -2,9 +2,9 @@
 
 Generated from `src/lib/mcp/tits-rules-registry.ts`. Edit rules there. One permanent ID per rule: amend in place.
 
-83 active rules. Look one up, with usage counts, with the `goat_get_tits_rules` tool.
+85 active rules. Look one up, with usage counts, with the `goat_get_tits_rules` tool.
 
-## Enforced in NoteGoat code (42)
+## Enforced in NoteGoat code (44)
 
 | ID | Rule | What it does | Word doc # | Code |
 |---|---|---|---|---|
@@ -35,6 +35,8 @@ Generated from `src/lib/mcp/tits-rules-registry.ts`. Edit rules there. One perma
 | TREAT-02 | Ask before checking visits in | The preview asks, and warns when nothing is marked Canceled. | 13 | `src/lib/mcp/tits-check-in.ts :: checkInQuestion` |
 | TREAT-03 | Close and check out the finished block | A block (the office visits between two exams) is not done while notes are open. | 22 | `src/lib/mcp/tools/finish-block-tools.ts :: confirmFinishTreatmentBlockTool` |
 | TREAT-06 | Adjustment hold / delay | Leaves adjustment wording and 98940-98943 charges off visits before a date or the X-Ray review, or off the first N visits. Other therapies stay. | new 12/26 | `src/lib/tits-adjustment-hold.ts :: resolveAdjustmentHold, withoutAdjustmentPicks, stripAdjustmentCharges`<br>`src/lib/treatment-plan-fill.ts :: buildPlanSnippetsFromCoverage`<br>`src/lib/mcp/tools/finish-block-tools.ts :: planFinishBlock`<br>`src/lib/mcp/tools/advance-report-phase-tools.ts :: treatment_block` |
+| TREAT-07 | Auto w/CMT pairing | On a region/day with an adjustment, TPT becomes TPT w/CMT and Manual Traction becomes Manual Traction w/CMT. Without an adjustment, or on a TREAT-06 held visit, they stay plain. | new 12/27 | `src/lib/tits-auto-treatments.ts :: pairTreatmentsWithCmt, applyAutoTreatmentRules`<br>`src/lib/mcp/tools/treatment-plan-tools.ts :: buildValidatedPlanDays`<br>`src/lib/treatment-plan-fill.ts :: buildPlanSnippetsFromCoverage` |
+| TREAT-08 | Auto ADJ count | A generic ADJ / Adjustment becomes ADJ (1-2) when 1-2 of Cervical, Thoracic, Lumbar and Hip are adjusted that day, ADJ (3-4) when 3-4 are. Only those four count; every other region gets ADJ (Extremity). | new 12/27 | `src/lib/tits-auto-treatments.ts :: resolveAutoAdjustments, isGenericAdjustment, adjCountRegion`<br>`src/lib/mcp/tools/treatment-plan-tools.ts :: buildValidatedPlanDays` |
 | BILL-01 | Exam charges from the price schedule | Re-Exam and Discharge evaluation charges use the office billing treatment and the price in effect on the visit date. | 20 | `src/lib/mcp/tools/report-fast-path-tools.ts :: previewExamCharge` |
 | BILL-02 | MRI review macro and charge on the review date only | Regions come from the MRI entry, never Chief Complaints. | 21 | `src/lib/mcp/tools/report-fast-path-tools.ts :: confirm MRI reviewed` |
 | RPT-02 | Same report as the website | G.O.A.T.+ builds the PDF with the same template builder as the on-site Report Generator. | 2 | `src/lib/narrative-document.ts :: buildNarrativePrintableDocument`<br>`src/lib/mcp/tools/report-pdf-tools.ts :: goat_generate_report_pdf` |

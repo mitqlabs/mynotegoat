@@ -1234,6 +1234,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                 context: buildRenderContext(patient, v.date_us),
                 decompVisitIndex: decompIndex(),
                 holdAdjustments: held,
+                pairWithCmt: true,
               });
               const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
               const nextSoap: Record<EncounterSection, string> = {
@@ -1331,6 +1332,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                   context: buildRenderContext(patient, v.date_us),
                   decompVisitIndex: decompIndex(),
                   holdAdjustments: held,
+                  pairWithCmt: true,
                 });
                 const built = appendPlanSnippetsToSoap(snippets);
                 nextPlanHtml = built.planHtml;

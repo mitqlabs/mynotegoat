@@ -486,6 +486,7 @@ export function planFinishBlock(input: {
         context: buildRenderContext(patient, dateUs),
         decompVisitIndex: decompIndex,
         holdAdjustments: held,
+        pairWithCmt: true,
       });
       planRegionsCount = snippets.length;
       const { planMacroRuns } = appendPlanSnippetsToSoap(snippets);
@@ -968,6 +969,7 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
               context: buildRenderContext(patient, v.date_us),
               decompVisitIndex: decompIndex(),
               holdAdjustments: held,
+              pairWithCmt: true,
             });
             const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
             const allRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...planMacroRuns];
@@ -1038,6 +1040,7 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
                 context: buildRenderContext(patient, v.date_us),
                 decompVisitIndex: decompIndex(),
                 holdAdjustments: held,
+                pairWithCmt: true,
               });
               const built = appendPlanSnippetsToSoap(snippets);
               nextPlanHtml = built.planHtml;

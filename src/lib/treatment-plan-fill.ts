@@ -22,6 +22,7 @@ import {
   type EncounterSection,
 } from "@/lib/encounter-notes";
 import { withoutAdjustmentPicks } from "@/lib/tits-adjustment-hold";
+import { pairTreatmentsWithCmt } from "@/lib/tits-auto-treatments";
 import { decideFillVisit, type FillVisitStatus } from "@/lib/fill-plan-rules";
 import { buildProgressAssessment, shouldUseProgressAssessment } from "@/lib/progress-assessment";
 import { appendInlineToLastBlock } from "@/lib/macro-inline";
@@ -232,6 +233,8 @@ export function buildPlanSnippetsFromCoverage(input: {
   createRunId?: () => string;
   /** TREAT-06: leave chiropractic adjustments out of this visit's Plan. */
   holdAdjustments?: boolean;
+  /** TREAT-07 (T.I.T.S. block fills): TPT / Manual Traction on an adjusted region use their w/CMT choice. */
+  pairWithCmt?: boolean;
 }): PlanSnippet[] {
   const { coverage, macroLibrary, context, decompVisitIndex } = input;
   const macroById =
@@ -268,7 +271,14 @@ export function buildPlanSnippetsFromCoverage(input: {
   for (const region of orderedRegions) {
     const macro = macroById.get(region.macroId);
     if (!macro || !macro.active) continue;
-    const fillGroups = planRegionFillGroups(region, macro.questions);
+    let fillRegion = region;
+    if (input.pairWithCmt && !input.holdAdjustments) {
+      const q = macro.questions.find((qq) => qq.linksCharges) ?? macro.questions.find((qq) => (qq.options?.length ?? 0) > 0);
+      if (q) {
+        fillRegion = pairTreatmentsWithCmt(region, { name: macro.buttonName, options: q.options ?? [], optionCharges: q.optionCharges }).region;
+      }
+    }
+    const fillGroups = planRegionFillGroups(fillRegion, macro.questions);
     for (const group of fillGroups) {
       const answers: MacroAnswerMap = { ...group.answers };
       if (decompRegion && region.macroId === decompRegion.macroId) {

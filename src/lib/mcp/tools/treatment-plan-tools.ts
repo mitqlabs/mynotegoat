@@ -18,6 +18,14 @@
  * Zero AI calls, zero service role. Never touches signed encounters.
  */
 import { applyMriSentAssessment } from "@/lib/mcp/tits-mri-sent";
+import {
+  applyAutoTreatmentRules,
+  AUTO_ADJ,
+  isGenericAdjustment,
+  offersAdjustmentChoices,
+  type AutoTreatmentChange,
+  type TreatmentChoices,
+} from "@/lib/tits-auto-treatments";
 import { z } from "zod";
 import { normalizeBillingMacroLibrary } from "@/lib/billing-macros";
 import { contentFingerprint } from "@/lib/encounter-copy-forward";
@@ -146,21 +154,27 @@ function stateFingerprint(input: {
 
 // ---- Input schemas ----------------------------------------------------------
 
+const modalitiesSchema = z
+  .array(z.string().trim().min(1).max(80))
+  .max(30)
+  .default([])
+  .describe("Modalities from this office's Treatment Plan catalog. Generic 'ADJ' / 'Adjustment' is accepted and auto-resolved (TREAT-08): ADJ (1-2) or ADJ (3-4) by how many of Cervical, Thoracic, Lumbar and Hip are adjusted that day, ADJ (Extremity) for every other region. TPT / Manual Traction on an adjusted region become TPT w/CMT / Manual Traction w/CMT (TREAT-07).");
+
 const regionEntrySchema = z.object({
   region: z.string().trim().min(1).max(80).describe("Region name (e.g. 'Cervical', 'Lumbar') or Plan macro id."),
-  modalities: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+  modalities: modalitiesSchema,
   answers: z.record(z.string(), z.array(z.string())).optional(),
   side_treatments: z
     .object({
-      left: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
-      right: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+      left: modalitiesSchema,
+      right: modalitiesSchema,
     })
     .optional(),
 });
 
 const dayShorthandSchema = z.object({
   regions: z.array(z.string().trim().min(1).max(80)).min(1).max(20),
-  modalities: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
+  modalities: modalitiesSchema,
   answers: z.record(z.string(), z.array(z.string())).optional(),
 });
 
@@ -200,8 +214,10 @@ function buildValidatedPlanDays(input: {
   copyFromDay?: string;
   copyToDays?: string[];
   catalog: TreatmentPlanCatalog;
-}): { ok: true; days: Record<number, WeekdayRegion[]> } | { ok: false; error: string } {
+  choicesFor: (macroId: string) => TreatmentChoices | null;
+}): { ok: true; days: Record<number, WeekdayRegion[]>; autoChanges: Array<AutoTreatmentChange & { day: string }> } | { ok: false; error: string } {
   let days: Record<number, WeekdayRegion[]> = {};
+  const autoChanges: Array<AutoTreatmentChange & { day: string }> = [];
   const validRegionsList = input.catalog.regions.map((r) => r.name).join(", ") || "(none configured)";
 
   for (const [rawDay, dayVal] of Object.entries(input.rawSchedule)) {
@@ -232,10 +248,13 @@ function buildValidatedPlanDays(input: {
         };
       }
 
+      const choices = input.choicesFor(catRegion.macro_id);
+      const autoAdj = Boolean(choices && offersAdjustmentChoices(choices));
       const resolveMods = (mods: readonly string[]): { ok: true; list: string[] } | { ok: false; error: string } => {
         const out: string[] = [];
         for (const mod of mods) {
-          const matched = matchCatalogOption(catRegion.modalities, mod);
+          // TREAT-08: a generic adjustment is resolved once the whole day is known.
+          const matched = autoAdj && isGenericAdjustment(mod) ? AUTO_ADJ : matchCatalogOption(catRegion.modalities, mod);
           if (!matched) {
             return {
               ok: false,
@@ -304,7 +323,10 @@ function buildValidatedPlanDays(input: {
     }
 
     if (resolvedRegions.length) {
-      days[weekday] = resolvedRegions;
+      const auto = applyAutoTreatmentRules(resolvedRegions, input.choicesFor);
+      if (!auto.ok) return { ok: false, error: `${WEEKDAY_SHORT_NAMES[weekday]}: ${auto.error}` };
+      days[weekday] = auto.regions;
+      for (const change of auto.changes) autoChanges.push({ day: WEEKDAY_SHORT_NAMES[weekday], ...change });
     }
   }
 
@@ -340,7 +362,7 @@ function buildValidatedPlanDays(input: {
     }
   }
 
-  return { ok: true, days };
+  return { ok: true, days, autoChanges };
 }
 
 function buildValidatedDecompression(
@@ -442,7 +464,7 @@ export const applyTreatmentPlanTool: ToolDef = {
   area: "encounters",
   gate: encounterWriteGate,
   description:
-    "Step 1 of 2 (saves nothing). Validates a patient's Treatment Plan (start/end dates, weekdays, body regions, modalities, optional copy_from_day/copy_to_days and spinal decompression) against NoteGoat's exact Treatment Plan Settings, dry-runs NoteGoat's Fill Treatment Plan rules to show every visit that will be created, updated, or skipped (never touching signed encounters), and returns a confirm_token. Show the preview to the user and ONLY call goat_confirm_apply_treatment_plan after a clear yes.",
+    "Step 1 of 2 (saves nothing). Validates a patient's Treatment Plan (start/end dates, weekdays, body regions, modalities, optional copy_from_day/copy_to_days and spinal decompression) against NoteGoat's exact Treatment Plan Settings, dry-runs NoteGoat's Fill Treatment Plan rules to show every visit that will be created, updated, or skipped (never touching signed encounters), and returns a confirm_token. A generic 'ADJ' / 'Adjustment' modality is auto-resolved (TREAT-08): only Cervical, Thoracic, Lumbar and Hip count, 1-2 of them that day = ADJ (1-2), 3-4 = ADJ (3-4); every other region gets ADJ (Extremity). TPT / Manual Traction on an adjusted region become TPT w/CMT / Manual Traction w/CMT (TREAT-07). Show the preview to the user and ONLY call goat_confirm_apply_treatment_plan after a clear yes.",
   input: z.object({
     ...tpPatientLookupShape,
     start_date: z.string().trim().min(1).max(40).describe("Plan start date (MM/DD/YYYY or YYYY-MM-DD, inclusive)."),
@@ -569,11 +591,19 @@ export const applyTreatmentPlanTool: ToolDef = {
     }
 
     const rawSchedule = args.days ?? args.schedule ?? {};
+    const choicesById = new Map<string, TreatmentChoices>();
+    for (const region of catalog.regions) {
+      const macro = macroLibrary.templates.find((m) => m.id === region.macro_id);
+      const question =
+        macro?.questions.find((q) => q.linksCharges) ?? macro?.questions.find((q) => (q.options?.length ?? 0) > 0);
+      choicesById.set(region.macro_id, { name: region.name, options: region.modalities, optionCharges: question?.optionCharges });
+    }
     const validatedDays = buildValidatedPlanDays({
       rawSchedule,
       copyFromDay: args.copy_from_day,
       copyToDays: args.copy_to_days,
       catalog,
+      choicesFor: (id) => choicesById.get(id) ?? null,
     });
     if (!validatedDays.ok) {
       return { ok: false, reason: "input", refusal: validatedDays.error };
@@ -726,6 +756,7 @@ export const applyTreatmentPlanTool: ToolDef = {
         fill_visits: args.fill_visits,
         plan_overrides_salt: tpSettings.planOverridesSalt,
         treatment_plan: formatTreatmentPlanSummary(plan, macroLibrary),
+        ...(validatedDays.autoChanges.length ? { auto_treatment_rules: validatedDays.autoChanges } : {}),
         source_encounter: sourceEncounter
           ? {
               encounter_id: sourceEncounter.id,
@@ -996,6 +1027,7 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
           macroLibraryById,
           context: buildRenderContext(patient, target.date),
           decompVisitIndex: decompIndex,
+          pairWithCmt: true,
         });
         const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
         const allRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...planMacroRuns];
@@ -1105,6 +1137,7 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
               macroLibraryById,
               context: buildRenderContext(patient, dateUs),
               decompVisitIndex: decompIndex,
+              pairWithCmt: true,
             });
             const built = appendPlanSnippetsToSoap(snippets);
             nextPlanHtml = built.planHtml;

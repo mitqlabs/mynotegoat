@@ -11,7 +11,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extractObjectiveRom } from "../../src/lib/encounter-copy-forward";
 import { normalizeImagingFindingsText } from "../../src/lib/imaging-findings-text";
-import { getDefaultMacroLibrary, type MacroLibraryConfig } from "../../src/lib/macro-templates";
+import { getDefaultMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "../../src/lib/macro-templates";
+import { ADJ_COUNT_REGIONS, applyAutoTreatmentRules, AUTO_ADJ, isGenericAdjustment, type TreatmentChoices } from "../../src/lib/tits-auto-treatments";
+import { buildPlanSnippetsFromCoverage } from "../../src/lib/treatment-plan-fill";
+import type { TreatmentPlan, WeekdayRegion } from "../../src/lib/treatment-plans";
 import { buildAccess } from "../../src/lib/mcp/access";
 import { sortDiagnosisCodes } from "../../src/lib/mcp/diagnosis-order";
 import { applyMacroPromptUpdates, buildMacroChoicesForExam, type MacroChoicesCatalog } from "../../src/lib/mcp/macro-choices";
@@ -245,6 +248,114 @@ test("TREAT-06: hold by date, X-Ray review or first N visits; only adjustments a
   assert.equal(resolveAdjustmentHold({ request: { no_adjustments_until_xray_review: true }, treatmentVisitDates: visits, xrayReviewDates: [[]] }).ok, false);
   assert.deepEqual(withoutAdjustmentPicks(["ADJ (3-4)", "TPT w/CMT", "LLLT"], { options: ["ADJ (3-4)", "TPT", "TPT w/CMT", "LLLT"] }), ["TPT", "LLLT"]);
   assert.deepEqual(stripAdjustmentCharges([{ procedureCode: "98941" }, { procedureCode: "97014" }, { procedureCode: "98943" }]), [{ procedureCode: "97014" }]);
+});
+
+// ---- TREAT-07 / TREAT-08: automatic Treatment Plan choices ----
+const planMacro = (name: string) => OFFICE.templates.find((t) => t.section === "plan" && t.buttonName === name)!;
+function choicesFor(macroId: string): TreatmentChoices | null {
+  const macro = OFFICE.templates.find((t) => t.id === macroId);
+  const q = macro?.questions.find((x) => x.linksCharges);
+  return macro && q ? { name: macro.buttonName, options: q.options ?? [], optionCharges: q.optionCharges } : null;
+}
+const dayOf = (spec: Record<string, string[]>): WeekdayRegion[] =>
+  Object.entries(spec).map(([name, picks]) => ({ macroId: planMacro(name).id, treatments: picks.map((p) => (isGenericAdjustment(p) ? AUTO_ADJ : p)) }));
+function autoDay(spec: Record<string, string[]>): Record<string, string[]> {
+  const res = applyAutoTreatmentRules(dayOf(spec), choicesFor);
+  assert.ok(res.ok);
+  return Object.fromEntries(res.regions.map((r) => [choicesFor(r.macroId)!.name, r.treatments]));
+}
+function fillPicks(regions: WeekdayRegion[], opts: { holdAdjustments?: boolean; pairWithCmt?: boolean }) {
+  const plan = { id: "p", patientId: "x", startDate: "12/01/2026", endDate: "12/31/2026", days: { 1: regions }, active: true, createdAt: "", updatedAt: "" } as TreatmentPlan;
+  const snippets = buildPlanSnippetsFromCoverage({ coverage: { plan, weekday: 1, regions }, macroLibrary: OFFICE, context: {} as MacroRenderContext, decompVisitIndex: 0, createRunId: () => "run", ...opts });
+  return Object.fromEntries(snippets.map((s) => [s.macro.buttonName, s.answers[s.macro.questions.find((q) => q.linksCharges)!.id]]));
+}
+
+test("TREAT-08 / TREAT-07: generic ADJ resolves by count and pairs TPT / Manual Traction with w/CMT", () => {
+  for (const word of ["ADJ", "adj", "Adjustment", "Chiropractic Adjustment", "adjust", "CMT"]) assert.ok(isGenericAdjustment(word), word);
+  for (const word of ["ADJ (1-2)", "ADJ (3-4)", "ADJ (Extremity)", "TPT w/CMT", "TPT"]) assert.ok(!isGenericAdjustment(word), word);
+  assert.deepEqual(autoDay({ Cervical: ["ADJ", "TPT"] }), { Cervical: ["ADJ (1-2)", "TPT w/CMT"] });
+  assert.deepEqual(autoDay({ Cervical: ["Adjustment", "Manual Traction"], Lumbar: ["Chiropractic Adjustment", "Manual Traction"] }), {
+    Cervical: ["ADJ (1-2)", "Manual Traction w/CMT"],
+    Lumbar: ["ADJ (1-2)", "Manual Traction w/CMT"],
+  });
+  assert.deepEqual(autoDay({ Cervical: ["ADJ"], Thoracic: ["ADJ"], Lumbar: ["ADJ", "TPT"] }), {
+    Cervical: ["ADJ (3-4)"],
+    Thoracic: ["ADJ (3-4)"],
+    Lumbar: ["ADJ (3-4)", "TPT w/CMT"],
+  });
+  // An ADJ choice named outright is kept, and still counts toward the day's total.
+  assert.deepEqual(autoDay({ Cervical: ["ADJ (3-4)"], Thoracic: ["ADJ"], Lumbar: ["ADJ"] }), { Cervical: ["ADJ (3-4)"], Thoracic: ["ADJ (3-4)"], Lumbar: ["ADJ (3-4)"] });
+  assert.deepEqual(autoDay({ Cervical: ["ADJ (3-4)"] }), { Cervical: ["ADJ (3-4)"] });
+});
+
+test("TREAT-08: only Cervical, Thoracic, Lumbar and Hip count; every other region is ADJ (Extremity)", () => {
+  assert.deepEqual([...ADJ_COUNT_REGIONS], ["Cervical", "Thoracic", "Lumbar", "Hip"]);
+  assert.deepEqual(autoDay({ Cervical: ["ADJ"], Lumbar: ["ADJ"], Hip: ["ADJ", "TPT"] }), {
+    Cervical: ["ADJ (3-4)"],
+    Lumbar: ["ADJ (3-4)"],
+    Hip: ["ADJ (3-4)", "TPT w/CMT"],
+  });
+  assert.deepEqual(autoDay({ Cervical: ["ADJ"], Hip: ["ADJ"], Knee: ["ADJ", "TPT"] }), {
+    Cervical: ["ADJ (1-2)"],
+    Hip: ["ADJ (1-2)"],
+    Knee: ["ADJ (Extremity)", "TPT w/CMT"],
+  });
+  assert.deepEqual(autoDay({ Hip: ["ADJ"] }), { Hip: ["ADJ (1-2)"] });
+  const all4 = autoDay({ Cervical: ["ADJ"], Thoracic: ["ADJ"], Lumbar: ["ADJ"], Hip: ["ADJ"] });
+  assert.ok(Object.values(all4).every((p) => p[0] === "ADJ (3-4)"));
+  const extremities = ["Shoulder", "Arm/Forearm", "Elbow", "Wrist/Hand", "Thigh", "Knee", "Lower Leg", "Ankle/Foot"];
+  const mixed = autoDay({ Cervical: ["ADJ"], Lumbar: ["ADJ"], ...Object.fromEntries(extremities.map((r) => [r, ["ADJ"]])) });
+  assert.deepEqual(mixed.Cervical, ["ADJ (1-2)"]);
+  assert.deepEqual(mixed.Lumbar, ["ADJ (1-2)"]);
+  for (const r of extremities) assert.deepEqual(mixed[r], ["ADJ (Extremity)"], r);
+  const rule = TITS_RULES.find((r) => r.id === "TREAT-08")!;
+  assert.match(rule.summary, /Cervical, Thoracic, Lumbar and Hip/);
+});
+
+test("TREAT-07: no adjustment on that region/day keeps plain TPT / Manual Traction; sides pair separately", () => {
+  assert.deepEqual(autoDay({ Cervical: ["ADJ", "TPT"], Lumbar: ["TPT", "Manual Traction"] }), {
+    Cervical: ["ADJ (1-2)", "TPT w/CMT"],
+    Lumbar: ["TPT", "Manual Traction"],
+  });
+  assert.deepEqual(autoDay({ Lumbar: ["TPT", "Manual Traction", "EMS"] }), { Lumbar: ["TPT", "Manual Traction", "EMS"] });
+  const sides = applyAutoTreatmentRules([{ macroId: planMacro("Knee").id, treatments: [], sideTreatments: { left: [AUTO_ADJ, "TPT"], right: ["TPT"] } }], choicesFor);
+  assert.ok(sides.ok);
+  assert.deepEqual(sides.regions[0].sideTreatments, { left: ["ADJ (Extremity)", "TPT w/CMT"], right: ["TPT"] });
+});
+
+test("TREAT-07 / TREAT-08: only live macro choices are used", () => {
+  const bare = (): TreatmentChoices => ({ name: "Cervical", options: ["ADJ (1-2)", "TPT"] });
+  const res = applyAutoTreatmentRules([{ macroId: "c", treatments: [AUTO_ADJ, "TPT"] }], bare);
+  assert.ok(res.ok);
+  assert.deepEqual(res.regions[0].treatments, ["ADJ (1-2)", "TPT"]);
+  const knee = applyAutoTreatmentRules([{ macroId: "k", treatments: [AUTO_ADJ] }], () => ({ name: "Knee", options: ["ADJ (1-2)"] }));
+  assert.equal(knee.ok, false);
+});
+
+test("TREAT-07 / TREAT-06: block fills pair w/CMT, and held visits omit ADJ and keep plain TPT / Manual Traction", () => {
+  const resolved = applyAutoTreatmentRules(dayOf({ Cervical: ["ADJ", "TPT", "Manual Traction"], Lumbar: ["TPT"] }), choicesFor);
+  assert.ok(resolved.ok);
+  assert.deepEqual(fillPicks(resolved.regions, { pairWithCmt: true }), { Cervical: ["ADJ (1-2)", "TPT w/CMT", "Manual Traction w/CMT"], Lumbar: ["TPT"] });
+  assert.deepEqual(fillPicks(resolved.regions, { pairWithCmt: true, holdAdjustments: true }), { Cervical: ["TPT", "Manual Traction"], Lumbar: ["TPT"] });
+  // A plan saved on the website with plain TPT is paired only by the T.I.T.S. block fill.
+  const saved = dayOf({ Cervical: ["ADJ (1-2)", "TPT"] });
+  assert.deepEqual(fillPicks(saved, { pairWithCmt: true }), { Cervical: ["ADJ (1-2)", "TPT w/CMT"] });
+  assert.deepEqual(fillPicks(saved, { pairWithCmt: true, holdAdjustments: true }), { Cervical: ["TPT"] });
+  assert.deepEqual(fillPicks(saved, {}), { Cervical: ["ADJ (1-2)", "TPT"] });
+  for (const file of ["treatment-plan-tools.ts", "finish-block-tools.ts", "advance-report-phase-tools.ts"]) {
+    const src = readFileSync(join(ROOT, "src/lib/mcp/tools", file), "utf8");
+    const calls = src.split("buildPlanSnippetsFromCoverage({").slice(1);
+    assert.ok(calls.length, file);
+    for (const call of calls) assert.match(call.slice(0, call.indexOf("});")), /pairWithCmt: true/, file);
+  }
+});
+
+test("TREAT-07 / TREAT-08: usage counter records each rule only when it fires", async () => {
+  const both = await collectTitsRules(async () => autoDay({ Cervical: ["ADJ", "TPT"], Lumbar: ["ADJ", "TPT"] }));
+  assert.deepEqual(both.fired.sort(), ["TREAT-07", "TREAT-08"]);
+  const none = await collectTitsRules(async () => autoDay({ Cervical: ["TPT"], Lumbar: ["ADJ (1-2)", "TPT w/CMT"] }));
+  assert.deepEqual(none.fired, []);
+  assert.equal(addUses({}, both.fired, "2026-12-27T00:00:00.000Z")["TREAT-08"].count, 1);
 });
 
 test("RPT-05: only visits dated after Discharge are limited to the referral", () => {
