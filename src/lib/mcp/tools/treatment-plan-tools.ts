@@ -17,6 +17,7 @@
  *
  * Zero AI calls, zero service role. Never touches signed encounters.
  */
+import { applyMriSentAssessment } from "@/lib/mcp/tits-mri-sent";
 import { z } from "zod";
 import { normalizeBillingMacroLibrary } from "@/lib/billing-macros";
 import { contentFingerprint } from "@/lib/encounter-copy-forward";
@@ -982,6 +983,7 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
           npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
           macroLibrary,
         });
+        applyMriSentAssessment(copied, { patient, visitDateUs: target.date, targetAppointmentType: target.appointment_type, macroLibrary });
         const decompIndex = countPriorEncountersInPlanRange(
           knownForDecomp,
           coverage.plan,
@@ -1080,6 +1082,7 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
             npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
             macroLibrary,
           });
+          applyMriSentAssessment(copied, { patient, visitDateUs: enc.encounter_date, targetAppointmentType: enc.appointment_type, macroLibrary });
           const dateUs = toUsDateString(enc.encounter_date) || enc.encounter_date;
           const coverage = resolvePlanCoverageForDate(allPlansForFill, dateUs);
           const existingPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");

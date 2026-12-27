@@ -642,6 +642,37 @@ async function main() {
     assert.equal(h.encounters.find((e) => e.id === enc.id)!.soap.objective, bigHtml);
   });
 
+  // TREAT-06 Adjustment Hold: preview + confirm, create and update paths.
+  const holds: Array<[string, Record<string, unknown>, string[]]> = [
+    ["first N visits", { no_adjustments_first_n_visits: 2 }, ["12/09/2026", "12/11/2026"]],
+    ["before a date", { no_adjustments_before_date: "2026-12-18" }, ["12/09/2026", "12/11/2026"]],
+    ["until X-Ray review", { no_adjustments_until_xray_review: true, xray_review_date: "12/11/2026" }, ["12/09/2026"]],
+  ];
+  for (const [label, hold, heldDates] of holds) {
+    await runCase(`TREAT-06 finish block, ${label}: held visits have no adjustment text or 98940, other therapy stays`, async () => {
+      const h = makeDemoHarness();
+      // 12/11 already carries an adjustment, to prove an existing unsigned visit is rebuilt.
+      const shell = h.encounters.find((e) => e.id === "enc-shell-v2")!;
+      shell.soap = { ...shell.soap, plan: "<p>Chiropractic Manipulation performed.</p>" };
+      shell.charges = [{ id: "chg-old", name: "CMT 1-2 Regions", procedureCode: "98940", unitPrice: 75, units: 1 } as never];
+      const c = h.caller();
+      const prev = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1", ...hold }, NOW);
+      assert.equal(prev.ok, true, prev.ok ? "" : prev.refusal);
+      if (!prev.ok) return;
+      const conf = await runTool(confirmFinishTreatmentBlockTool as ToolDef, c, { confirm_token: (prev.data as Record<string, unknown>).confirm_token as string }, NOW);
+      assert.equal(conf.ok, true, conf.ok ? "" : conf.refusal);
+      for (const date of ["12/09/2026", "12/11/2026", "12/18/2026"]) {
+        const enc = h.encounters.find((e) => e.encounter_date === date)!;
+        const codes = enc.charges.map((x) => x.procedureCode);
+        const held = heldDates.includes(date);
+        assert.equal(codes.includes("98940"), !held, `${date} ${JSON.stringify(codes)}`);
+        assert.equal(/Chiropractic Manipulation/.test(enc.soap.plan), !held, `${date} ${enc.soap.plan}`);
+        assert.ok(codes.includes("97014"), `${date} keeps E-Stim`);
+        assert.match(enc.soap.plan, /Electrical Stimulation/);
+      }
+    });
+  }
+
   console.log(`
 ${passed}/${passed} mcp-finish-block-and-checkout tests passed`);
 }

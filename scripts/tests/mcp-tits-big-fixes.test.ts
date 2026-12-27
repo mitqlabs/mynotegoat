@@ -689,6 +689,42 @@ test("goat_advance_report_phase + confirm: Re-Exam update & close -> Block fill 
   assert.equal(nextPrevRom.find((r) => /Left.*Knee/i.test(r.region))?.measures[0]?.degrees, 125);
 });
 
+// TREAT-06 Adjustment Hold on the combined advance tool.
+for (const mode of ["first_n", "before_date", "xray_review"] as const) {
+  test(`goat_advance_report_phase: adjustment hold (${mode}) omits adjustment text and 98941 on held visits only`, async () => {
+    const env = makeEnv();
+    const run = async (hold: Record<string, unknown>) =>
+      unwrapData(
+        await runTool(advanceReportPhaseTool, env.caller, {
+          patient_id: "pt-solis",
+          treatment_block: { start_date: "08/06/2026", end_date: "09/04/2026", ...hold },
+        }),
+      );
+    const dates = (p: Record<string, unknown>) => (p.preview as Record<string, Record<string, unknown>>).treatment_block.visits_to_fill_dates as string[];
+    const all = dates(await run({}));
+    assert.equal(all.length, 2, JSON.stringify(all));
+    const iso = (us: string) => `${us.slice(6)}-${us.slice(0, 2)}-${us.slice(3, 5)}`;
+    // The 07/15 daily note is treatment visit 1, so N=2 holds only the first block visit.
+    const hold =
+      mode === "first_n"
+        ? { no_adjustments_first_n_visits: 2 }
+        : mode === "before_date"
+          ? { no_adjustments_before_date: all[1] }
+          : { no_adjustments_until_xray_review: true, xray_review_date: iso(all[1]) };
+    const prev = await run(hold);
+    const conf = unwrapData(await runTool(confirmAdvanceReportPhaseTool, env.caller, { confirm_token: String(prev.confirm_token) }));
+    assert.equal(conf.saved, true);
+    const visit = (us: string) => env.encounters.find((e) => e.encounter_date === us)!;
+    const codes = (us: string) => visit(us).charges.map((c) => c.procedureCode);
+    assert.ok(!codes(all[0]).includes("98941"), JSON.stringify(visit(all[0]).charges));
+    assert.doesNotMatch(visit(all[0]).soap.plan, /CMT 3-4/);
+    assert.ok(codes(all[1]).includes("98941"), JSON.stringify(visit(all[1]).charges));
+    assert.match(visit(all[1]).soap.plan, /CMT 3-4/);
+    // Every other therapy charge is identical on the held and the normal visit.
+    assert.deepEqual(codes(all[0]).sort(), codes(all[1]).filter((c) => c !== "98941").sort());
+  });
+}
+
 async function main() {
   let passed = 0;
   let failed = 0;

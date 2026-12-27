@@ -22,6 +22,7 @@
  * "G.O.A.T.+ Write" switch, role edit access (Patient List, plus My Files for
  * uploads), and Demo-only when enabled.
  */
+import { normalizeImagingFindingsText } from "@/lib/imaging-findings-text";
 import { hash } from "node:crypto";
 import { z } from "zod";
 import { displayFileName } from "@/lib/file-display-name";
@@ -488,7 +489,8 @@ async function prepareUpdateFindings(caller: McpCaller, a: z.infer<typeof update
       refusal: "Provide text (or " + field + ") for the " + label + " update. Nothing was saved.",
     };
   }
-  const incoming = rawIncoming.trim();
+  // IMG-01 / IMG-02: imaging findings are never saved in ALL CAPS or under long "MRI OF..." headers.
+  const incoming = field === "findings" && a.type !== "specialist" ? normalizeImagingFindingsText(rawIncoming.trim()) : rawIncoming.trim();
   if (mode === "append" && !incoming) {
     return { ok: false, reason: "input", refusal: "Nothing to append: the new " + label + " text is blank. Nothing was saved." };
   }

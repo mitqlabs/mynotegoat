@@ -3408,6 +3408,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
           : ""
       : effectiveDischargeDate;
     const { context, rawHtmlTokens } = buildNarrativeReportContext({
+      reportName: template.name,
       office: {
         officeName: officeSettings.officeName,
         address: officeSettings.address,

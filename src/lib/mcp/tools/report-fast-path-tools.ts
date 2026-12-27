@@ -29,6 +29,10 @@
  * and the exact same two-step preview-and-confirm + G.O.A.T.+ Write pattern as
  * the referral fast-path tools.
  */
+import { buildProgressAssessment } from "@/lib/progress-assessment";
+import { buildReExamCardPlan, type RomAutoValue } from "@/lib/mcp/tits-card-plan";
+import { strictRomProgression } from "@/lib/tits-rom-progression";
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { z } from "zod";
 import {
   findExamEvaluationCharge,
@@ -38,6 +42,7 @@ import {
   resolveExamEvaluationCharge,
 } from "@/lib/exam-evaluation-charge";
 import { buildRomChipLookup } from "@/lib/objective-rom-html";
+import { collapseResolvedSubjective } from "@/lib/subjective-resolved";
 import { cleanInspectionLines, type InspectionCleanupChange } from "@/lib/report-inspection-cleanup";
 import { normalizeBillingMacroLibrary, type BillingMacroLibraryConfig } from "@/lib/billing-macros";
 import {
@@ -53,7 +58,6 @@ import {
   applyObjectiveOrthopedicUpdates,
   emptyOrthopedicDiff,
   filterOrthopedicToInitial,
-  suggestRomProgression,
   type OrthopedicTest,
   type OrthopedicUpdatesInput,
   findMriEvaluationTreatment,
@@ -435,7 +439,7 @@ export const reportSessionPlanTool: ToolDef = {
       )
       .max(40)
       .optional()
-      .describe("Optional Final Exam ROM targets Mike gives. When provided, returns suggested_rom_progression (read-only, editable suggestions) for each re-exam."),
+      .describe("ROM-02: ending (Discharge) ROM values Mike gives. Each later exam steps by exactly 5° or 10°, holds at the target, and those movements get no card (see card_plan.auto_rom_updates). Pass them again every session."),
     final_exam_date: z.string().trim().min(1).max(40).optional().describe("Optional Final Exam date (MM/DD/YYYY or YYYY-MM-DD). Defaults to the latest Final / Discharge exam encounter or appointment, else the last re-exam."),
   }),
   async run(caller, rawArgs, now): Promise<ToolResult> {
@@ -636,65 +640,82 @@ export const reportSessionPlanTool: ToolDef = {
       ? (priceFor(mriTreatment.id, todayUs, cfg.billingLibrary, cfg.priceSchedules, now) ?? mriTreatment.unitPrice)
       : null;
 
+    // ---- ROM-02 strict progression + the card plan for each exam still to be done ----
     const romTargets = (Array.isArray((rawArgs as Record<string, unknown>).rom_targets)
       ? ((rawArgs as Record<string, unknown>).rom_targets as Array<{ region: string; movement: string; final_degrees: number }>)
       : []);
+    const pending = reExams.filter((r) => r.signed !== true);
+    const signedExams = encounters.filter((e) => e.signed && classifyVisitKind(e.appointment_type) !== "regular_visit");
+    const startExams = [...signedExams, ...(initialExam && !signedExams.includes(initialExam) ? [initialExam] : [])];
+    const startExam = sortEncountersChrono(startExams).at(-1) ?? null;
+    const hasDischarge = pending.some((r) => classifyVisitKind(String(r.appointment_type)) === "discharge");
+    // Without a booked Discharge the target still belongs to the Discharge, one step later.
+    const stepCount = pending.length + (hasDischarge ? 0 : 1);
+    const autoRomByExam: RomAutoValue[][] = pending.map(() => []);
     let suggestedProgression: Record<string, unknown> | null = null;
     if (romTargets.length) {
-      const initialObj = initialExam?.soap.objective ?? "";
-      const initialRom = extractObjectiveRom(initialObj);
-      const reExamSteps = reExams.map((r) => ({ date: String(r.date), encounter_id: (r.encounter_id as string | null) ?? null }));
-
-      // Final exam: explicit date, else a Final Exam / Discharge encounter or appointment, else the last re-exam.
-      const explicitFinal = normalizeDateToUs(str((rawArgs as Record<string, unknown>).final_exam_date), isoDateInZone(now, caller.timezone));
-      const finalLike = /final|discharge/i;
-      const finalEnc = [...encounters].reverse().find((e) => finalLike.test(e.appointment_type)) ?? null;
-      const finalAppt = [...appointments].reverse().find((a) => finalLike.test(a.appointment_type)) ?? null;
+      const startRom = extractObjectiveRom(startExam?.soap.objective ?? "");
       const finalDate =
-        explicitFinal ??
-        (finalEnc ? toUsDateString(finalEnc.encounter_date) : null) ??
-        (finalAppt ? toUsDateString(finalAppt.date) : null) ??
-        (reExamSteps.length ? reExamSteps[reExamSteps.length - 1].date : null);
+        normalizeDateToUs(str((rawArgs as Record<string, unknown>).final_exam_date), isoDateInZone(now, caller.timezone)) ??
+        (hasDischarge ? String(pending.find((r) => classifyVisitKind(String(r.appointment_type)) === "discharge")?.date) : null);
 
       const motions = romTargets.map((t) => {
         const rk = normMotionKey(t.region);
         const mk = normMotionKey(t.movement);
-        const region = initialRom.find((r) => normMotionKey(r.region) === rk || (r.body && normMotionKey(r.body) === rk));
-        const measure = region?.measures.find((m) => {
-          const a = normMotionKey(m.movement);
-          return a === mk || a.includes(mk) || mk.includes(a);
-        });
-        const initialDegrees = typeof measure?.degrees === "number" ? measure.degrees : null;
-        if (initialDegrees === null) {
-          return {
-            region: t.region,
-            movement: t.movement,
-            initial: null,
-            final_target: t.final_degrees,
-            re_exams: [],
-            note: `No numeric ${t.movement} value was found for ${t.region} in the Initial Exam, so no suggestion was made. Ask Mike for the starting value.`,
-          };
+        const region = startRom.find((r) => normMotionKey(r.region) === rk || (r.body && normMotionKey(r.body) === rk));
+        const measure =
+          region?.measures.find((m) => normMotionKey(m.movement) === mk) ??
+          region?.measures.find((m) => normMotionKey(m.movement).includes(mk));
+        const startDegrees = typeof measure?.degrees === "number" ? measure.degrees : null;
+        const base = { region: region?.region ?? t.region, movement: measure?.movement ?? t.movement, initial: startDegrees, final_target: t.final_degrees };
+        if (startDegrees === null) {
+          return { ...base, re_exams: [], note: `No numeric ${t.movement} value was found for ${t.region}, so it stays a manual card.` };
         }
-        const steps = suggestRomProgression(initialDegrees, t.final_degrees, reExamSteps.length);
+        const target = typeof measure?.normal === "number" ? Math.min(t.final_degrees, measure.normal) : t.final_degrees;
+        const progression = strictRomProgression(startDegrees, target, stepCount);
+        if (!progression.ok) return { ...base, re_exams: [], note: `${progression.reason} It stays a manual card.` };
+        noteTitsRule("ROM-02");
+        pending.forEach((_r, i) => autoRomByExam[i].push({ region: base.region, movement: base.movement, degrees: progression.values[i] }));
         return {
-          region: t.region,
-          movement: t.movement,
-          initial: initialDegrees,
-          re_exams: reExamSteps.map((r, i) => ({ date: r.date, encounter_id: r.encounter_id, suggested_degrees: steps[i] })),
-          final_target: t.final_degrees,
+          ...base,
+          ...(target < t.final_degrees ? { note: `Capped at Normal (${target}°).` } : {}),
+          re_exams: pending.map((r, i) => ({ date: String(r.date), encounter_id: (r.encounter_id as string | null) ?? null, suggested_degrees: progression.values[i] })),
           final_exam_date: finalDate,
         };
       });
       suggestedProgression = {
+        rule: "ROM-02",
         editable_suggestion: true,
         saved: false,
-        label: "Editable suggestions only — nothing is saved. Mike can accept them or change any number before each re-exam is confirmed.",
+        label: "Strict 5° / 10° steps to the Discharge target. Nothing is saved until an exam is previewed and confirmed; send each exam's card_plan.auto_rom_updates as rom_updates.",
         initial_exam_date: initialExam ? toUsDateString(initialExam.encounter_date) || initialExam.encounter_date : null,
         final_exam_date: finalDate,
-        re_exam_dates: reExamSteps.map((r) => r.date),
+        re_exam_dates: pending.map((r) => String(r.date)),
         motions,
       };
     }
+
+    const catalogOf = (list: readonly EncounterFullRow[]) =>
+      list.map((e) => buildMacroChoicesForExam([{ soap: e.soap, macroRuns: e.macro_runs }], cfg.macroLibrary, cfg.macroLibrarySource));
+    const initialCatalog = initialExam ? catalogOf([initialExam])[0] : null;
+    pending.forEach((entry, i) => {
+      const kind = classifyVisitKind(String(entry.appointment_type));
+      if (kind !== "re_exam" && kind !== "discharge") return;
+      const source = pickDefaultSourceEncounter(encounters, String(entry.date), (entry.encounter_id as string | null) ?? undefined);
+      if (!source) return;
+      const earlier = sortEncountersChrono(
+        encounters.filter((e) => e.id !== entry.encounter_id && classifyVisitKind(e.appointment_type) !== "regular_visit" && (dateKey(e.encounter_date) ?? 0) < (dateKey(String(entry.date)) ?? 0)),
+      );
+      entry.card_plan = buildReExamCardPlan({
+        previous: catalogOf([source])[0],
+        previousObjectiveHtml: source.soap.objective ?? "",
+        history: catalogOf(earlier),
+        initial: initialCatalog,
+        visitKind: kind,
+        library: cfg.macroLibrary,
+        autoRom: autoRomByExam[i],
+      });
+    });
 
     return {
       ok: true,
@@ -839,6 +860,7 @@ export function previewExamCharge(input: {
   if (!input.canBill) {
     return { charge: null, preview: { ...base, will_add: false, status: `Your NoteGoat role can't edit Billing, so the ${resolved.name} charge won't be added.` } };
   }
+  noteTitsRule("BILL-01");
   return {
     charge: buildExamChargeEntry(resolved, createEncounterChargeId()),
     preview: { ...base, will_add: true, already_present: false, status: `Will add ${resolved.name} (${resolved.procedureCode}) $${resolved.unitPrice} x ${resolved.units}.` },
@@ -849,6 +871,9 @@ export function applyReexamObjectiveCleanup(soap: Record<EncounterSection, strin
   const kind = classifyVisitKind(appointmentType ?? "");
   if ((kind === "re_exam" || kind === "discharge") && soap.objective) {
     soap.objective = cleanInspectionLines(soap.objective).html;
+  }
+  if ((kind === "re_exam" || kind === "discharge") && soap.subjective) {
+    soap.subjective = collapseResolvedSubjective(soap.subjective).html;
   }
 }
 
@@ -872,7 +897,7 @@ function findMacroByNameOrId(library: MacroLibraryConfig, section: EncounterSect
   );
 }
 
-function renderOfficeMacroForSection(input: {
+export function renderOfficeMacroForSection(input: {
   template: MacroTemplate;
   section: EncounterSection;
   patient: PatientRowLite;
@@ -983,9 +1008,6 @@ export function applyReexamAssessmentAndPlanRules(input: {
     const assessmentPlain = htmlToPlainText(input.soap.assessment ?? "");
     const isInitialXrayAssessment =
       /x-?ray\s+imaging\s+necessary|ordering\s+the\s+following\s+x-?rays/i.test(assessmentPlain);
-    const isStaleImagingOrder =
-      isInitialXrayAssessment ||
-      /mri\s+necessary|advanced\s+imaging\s+is\s+being\s+ordered/i.test(assessmentPlain);
 
     if (mriSentToday.length > 0) {
       const mriMacro = findMacroByNameOrId(input.macroLibrary, "assessment", "MRI Necessary");
@@ -1001,34 +1023,24 @@ export function applyReexamAssessmentAndPlanRules(input: {
         });
         input.soap.assessment = rendered.html;
         replaceSectionRuns("assessment", rendered.run);
+        noteTitsRule("EXAM-01", "EXAM-05");
         assessmentAutoSelected = "MRI Necessary (matched MR Sent date " + input.visitDateUs + ")";
       }
-    } else if (targetKind === "discharge" && isStaleImagingOrder) {
-      const tmpl =
-        findMacroByNameOrId(input.macroLibrary, "assessment", "No Further Imaging") ??
-        findMacroByNameOrId(input.macroLibrary, "assessment", "Progress");
-      if (tmpl) {
-        const rendered = renderOfficeMacroForSection({
-          template: tmpl,
-          section: "assessment",
-          patient: input.patient,
-          visitDateUs: input.visitDateUs,
-          nowIso: input.nowIso,
-        });
-        input.soap.assessment = rendered.html;
-        replaceSectionRuns("assessment", rendered.run);
-        assessmentAutoSelected = tmpl.buttonName + " (Discharge)";
-      } else {
-        input.soap.assessment =
-          "<p>Patient has reached maximum therapeutic improvement and no further imaging is indicated at discharge.</p>";
-        replaceSectionRuns("assessment");
-        assessmentAutoSelected = "Discharge Assessment (replaced stale imaging order)";
+    } else if (targetKind === "discharge") {
+      // EXAM-03: Discharge Assessment is always Progress (slow but steady).
+      noteTitsRule("EXAM-03", "EXAM-05");
+      if (!/progress slow but steady/i.test(assessmentPlain)) {
+        const progress = buildProgressAssessment(input.macroLibrary, input.nowIso);
+        input.soap.assessment = progress.html;
+        replaceSectionRuns("assessment", progress.run);
+        assessmentAutoSelected = progress.macroName + " (Discharge)";
       }
-    } else if (targetKind === "re_exam" && isInitialXrayAssessment) {
-      const tmpl =
-        findMacroByNameOrId(input.macroLibrary, "assessment", "Continue Conservative Care") ??
-        findMacroByNameOrId(input.macroLibrary, "assessment", "Progress");
+    } else if (targetKind === "re_exam") {
+      // EXAM-02: no MRI sent on this date -> Continue Conservative Care.
+      const ccc = findMacroByNameOrId(input.macroLibrary, "assessment", "Continue Conservative Care");
+      const tmpl = ccc ?? (isInitialXrayAssessment ? findMacroByNameOrId(input.macroLibrary, "assessment", "Progress") : null);
       if (tmpl) {
+        noteTitsRule("EXAM-02", "EXAM-05");
         const rendered = renderOfficeMacroForSection({
           template: tmpl,
           section: "assessment",
@@ -1038,8 +1050,8 @@ export function applyReexamAssessmentAndPlanRules(input: {
         });
         input.soap.assessment = rendered.html;
         replaceSectionRuns("assessment", rendered.run);
-        assessmentAutoSelected = tmpl.buttonName + " (replaced Initial Exam X-Ray Assessment)";
-      } else {
+        assessmentAutoSelected = tmpl.buttonName + (isInitialXrayAssessment ? " (replaced Initial Exam X-Ray Assessment)" : " (Re-Exam, no MRI sent this date)");
+      } else if (isInitialXrayAssessment) {
         input.soap.assessment =
           "<p>Progress slow but steady. Continue conservative chiropractic care.</p>";
         replaceSectionRuns("assessment");
@@ -1082,11 +1094,13 @@ export function applyReexamAssessmentAndPlanRules(input: {
         });
         input.soap.plan = rendered.html;
         replaceSectionRuns("plan", rendered.run);
+        noteTitsRule("EXAM-04", "EXAM-05");
         planAutoSelected = tmpl.buttonName + " (Discharge)";
       } else {
         input.soap.plan =
           "<p>" + escapeSimpleHtml(mrLast) + " has completed their course of treatment. They are officially discharged from our care as of today.</p>";
         replaceSectionRuns("plan");
+        noteTitsRule("EXAM-04", "EXAM-05");
         planAutoSelected = "Completed Treatment (Discharge)";
       }
     } else if (targetKind === "re_exam") {
@@ -2475,6 +2489,7 @@ export const confirmApplyMriReviewedTool: ToolDef = {
         },
       );
       if (upd.ok) {
+        noteTitsRule("BILL-02");
         return {
           ok: true,
           recordId: enc.id,

@@ -23,6 +23,7 @@
  * By default only "Scheduled" appointments dated today or earlier (office
  * timezone) are included; future ones need include_future: true.
  */
+import { checkInQuestion } from "@/lib/mcp/tits-check-in";
 import { z } from "zod";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
@@ -255,6 +256,7 @@ async function prepare(caller: McpCaller, a: z.infer<typeof previewInput>, now: 
       ],
       warnings,
       nothing_saved_yet: true,
+      check_in_question: checkInQuestion(n, Object.keys(plan.skipped).some((k) => /cancel/i.test(k))),
       confirm_token: token,
       expires_in_minutes: Math.round(CONFIRM_TTL_MS / 60000),
       next_step: "Read this back to the person in plain words and ask if it's right. Only after a clear yes, call goat_confirm_check_in_scheduled_visits with this confirm_token unchanged.",

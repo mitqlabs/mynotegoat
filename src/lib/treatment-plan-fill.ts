@@ -5,6 +5,7 @@
  * auto-apply) and the G.O.A.T.+ MCP Treatment Plan tools so both execute
  * NoteGoat's exact rules with zero duplicated logic.
  */
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import type { BillingMacroLibraryConfig } from "@/lib/billing-macros";
 import { classifyVisitKind, rewriteMacroRunIds } from "@/lib/encounter-copy-forward";
 import {
@@ -20,6 +21,7 @@ import {
   type EncounterMacroRunRecord,
   type EncounterSection,
 } from "@/lib/encounter-notes";
+import { withoutAdjustmentPicks } from "@/lib/tits-adjustment-hold";
 import { decideFillVisit, type FillVisitStatus } from "@/lib/fill-plan-rules";
 import { buildProgressAssessment, shouldUseProgressAssessment } from "@/lib/progress-assessment";
 import { appendInlineToLastBlock } from "@/lib/macro-inline";
@@ -228,6 +230,8 @@ export function buildPlanSnippetsFromCoverage(input: {
   context: MacroRenderContext;
   decompVisitIndex: number;
   createRunId?: () => string;
+  /** TREAT-06: leave chiropractic adjustments out of this visit's Plan. */
+  holdAdjustments?: boolean;
 }): PlanSnippet[] {
   const { coverage, macroLibrary, context, decompVisitIndex } = input;
   const macroById =
@@ -276,6 +280,21 @@ export function buildPlanSnippetsFromCoverage(input: {
         if (cyclesQ && decompConfig?.cycles?.trim()) {
           answers[cyclesQ.id] = [decompConfig.cycles.trim()];
         }
+      }
+      if (input.holdAdjustments) {
+        let hadPicks = false;
+        let keptPicks = false;
+        for (const q of macro.questions) {
+          const answer = answers[q.id];
+          if (!q.linksCharges || !answer) continue;
+          const picks = Array.isArray(answer) ? answer : [answer];
+          const kept = withoutAdjustmentPicks(picks, q);
+          if (picks.length) hadPicks = true;
+          if (kept.length) keptPicks = true;
+          answers[q.id] = Array.isArray(answer) ? kept : (kept[0] ?? "");
+        }
+        // The region had nothing but adjustments: no empty "Cervical:" line.
+        if (hadPicks && !keptPicks) continue;
       }
       const snippetId = createRunId();
       const rendered = renderMacroTemplateWithPromptSpans(
@@ -525,6 +544,7 @@ export function copySourceSoaSections(
       );
       sourceText = filtered.html;
       trimmedObjective = filtered.trimmed;
+      if (trimmedObjective) noteTitsRule("NOTE-03");
     }
     const rewritten = rewriteMacroRunIds(sourceText);
     // Same final pass Copy SOAP runs on a trimmed Objective.
@@ -565,6 +585,7 @@ export function copySourceSoaSections(
     }
     macroRuns.push(progress.run);
     assessmentProgress = true;
+    noteTitsRule("NOTE-04");
   }
   return { soap, macroRuns, assessmentProgress };
 }

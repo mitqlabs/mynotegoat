@@ -1036,7 +1036,15 @@ test("goat_report_session_plan rom_targets: editable suggestions mapped to re-ex
   const motions = prog.motions as Array<Record<string, unknown>>;
   assert.equal(motions[0].initial, 40);
   assert.equal(motions[0].final_target, 70);
-  assert.deepEqual((motions[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [50, 60]);
+  assert.deepEqual((motions[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [50, 55]); // ROM-02: 70 capped at Normal 60, reached at Discharge
+  // ROM-02 wiring: every unsigned exam gets a card plan, and targeted movements have no card.
+  const exams = ((plan.data as Record<string, unknown>).re_exams as Array<Record<string, unknown>>).filter((r) => r.signed !== true);
+  for (const exam of exams) {
+    const cards = exam.card_plan as { cards: Array<{ questions: Array<{ prompt: string }> }>; auto_rom_updates: Array<{ region: string; degrees: number }> };
+    assert.ok(cards, `card_plan on ${exam.date}`);
+    assert.deepEqual(cards.auto_rom_updates.map((u) => u.region), ["Lumbar"]);
+    assert.ok(!cards.cards.flatMap((c) => c.questions).some((q) => q.prompt.startsWith("Lumbar Flexion")));
+  }
   assert.equal(motions[1].initial, null);
   assert.deepEqual(motions[1].re_exams, []);
   assert.equal(store.updateCalls + store.insertCalls, 0);
@@ -1047,14 +1055,14 @@ test("goat_report_session_plan rom_targets: editable suggestions mapped to re-ex
   one.appointments = one.appointments.filter((a) => a.id !== "appt-re2");
   const p1 = await run(reportSessionPlanTool, makeCaller(one), { patient_id: "pt-john", rom_targets: [{ region: "Lumbar", movement: "Flexion", final_degrees: 70 }] });
   const m1 = ((p1.data as Record<string, unknown>).suggested_rom_progression as Record<string, unknown>).motions as Array<Record<string, unknown>>;
-  assert.deepEqual((m1[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [55]);
+  assert.deepEqual((m1[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [50]);
 
   const three = makeStore();
   seedOrtho(three);
   three.appointments.push({ ...three.appointments[2], id: "appt-re3", date: "2026-12-17" });
   const p3 = await run(reportSessionPlanTool, makeCaller(three), { patient_id: "pt-john", rom_targets: [{ region: "Lumbar", movement: "Flexion", final_degrees: 70 }] });
   const m3 = ((p3.data as Record<string, unknown>).suggested_rom_progression as Record<string, unknown>).motions as Array<Record<string, unknown>>;
-  assert.deepEqual((m3[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [50, 55, 65]);
+  assert.deepEqual((m3[0].re_exams as Array<Record<string, unknown>>).map((r) => r.suggested_degrees), [45, 50, 55]);
 
   // Without rom_targets, no suggestion block.
   const none = await run(reportSessionPlanTool, caller, { patient_id: "pt-john" });

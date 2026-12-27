@@ -210,6 +210,7 @@ export function buildNarrativePrintableDocument(
   const { template, documentHeader, logoDataUrl, reportInput, promptValues } = input;
   const { context, rawHtmlTokens } = buildNarrativeReportContext({
     ...reportInput,
+    reportName: template.name,
     promptValues,
   });
 

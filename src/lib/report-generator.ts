@@ -4,6 +4,8 @@ import { encounterVisitFrequency } from "@/lib/report-frequency";
 import { patientHasXray } from "@/lib/no-xray";
 import { cleanNarrativeReportHtml, markEmptyTemplateTokens, normalizeMultilineText } from "@/lib/report-html-cleanup";
 import { isNoMriPatient, patientHasMri } from "@/lib/no-mri";
+import { isPostDischargeReportName, isPostDischargeVisit } from "@/lib/tits-post-discharge-guard";
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { encounterSections, type EncounterChargeEntry, type EncounterNoteRecord, type EncounterSection } from "@/lib/encounter-notes";
 
 type NarrativeOfficeContext = {
@@ -81,6 +83,8 @@ type NarrativeImagingEntry = {
 };
 
 type NarrativeSpecialistEntry = {
+  /** Set by the post-discharge guard: show only "Referred to X". */
+  referredOnly?: boolean;
   specialist: string;
   sentDate: string;
   scheduledDate: string;
@@ -93,6 +97,8 @@ type NarrativeSpecialistEntry = {
 };
 
 export interface NarrativeReportBuildInput {
+  /** Template name; Discharge reports get the post-discharge specialist guard. */
+  reportName?: string;
   office: NarrativeOfficeContext;
   patient: NarrativePatientContext;
   additional: NarrativeAdditionalContext;
@@ -416,6 +422,7 @@ export function formatSpecialistSummary(entries: NarrativeSpecialistEntry[]) {
       // Sent / Completed dates were dropped per the office's preferred
       // narrative format — the specialist's name and their actual
       // recommendations are what carries weight in the report.
+      if (entry.referredOnly) return block("0", `${index + 1}. Referred to ${escapeRecHtml(entry.specialist || "-")}`);
       const header = block("0", `${index + 1}. ${escapeRecHtml(entry.specialist || "-")}`);
       const groups = parseRecommendationGroups(entry.recommendations ?? "");
       if (groups.length === 0) return header;
@@ -650,7 +657,35 @@ function toUsDate(value: string): string {
   return trimmed;
 }
 
-export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
+/**
+ * RPT-05: on a Discharge report, a specialist visit dated after Discharge is
+ * reduced to "Referred to X" everywhere specialist text can come from.
+ */
+function guardPostDischargeSpecialists(input: NarrativeReportBuildInput): NarrativeReportBuildInput {
+  if (!isPostDischargeReportName(input.reportName)) return input;
+  const discharge = input.additional.dischargeDate;
+  if (!input.specialistReferrals.some((entry) => isPostDischargeVisit(entry, discharge))) return input;
+  noteTitsRule("RPT-05");
+  const specialistReferrals = input.specialistReferrals.map((entry) =>
+    isPostDischargeVisit(entry, discharge)
+      ? { ...entry, completedDate: "", scheduledDate: "", reportReceivedDate: "", reportReviewedDate: "", recommendations: "", findings: "", referredOnly: true }
+      : entry,
+  );
+  const specialistRecommendations = specialistReferrals
+    .map((entry) =>
+      "referredOnly" in entry && entry.referredOnly
+        ? `Referred to ${entry.specialist}`
+        : entry.recommendations?.trim()
+          ? `${entry.specialist}: ${entry.recommendations.trim()}`
+          : "",
+    )
+    .filter(Boolean)
+    .join("\n\n");
+  return { ...input, specialistReferrals, patient: { ...input.patient, specialistRecommendations } };
+}
+
+export function buildNarrativeReportContext(rawInput: NarrativeReportBuildInput) {
+  const input = guardPostDischargeSpecialists(rawInput);
   const encountersAsc = [...input.encounters].sort(
     (left, right) => toSortStamp(left.encounterDate) - toSortStamp(right.encounterDate),
   );

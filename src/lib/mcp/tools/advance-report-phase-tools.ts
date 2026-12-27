@@ -9,6 +9,9 @@
  * closed/checked-out counts, X-Ray review lines, and exact macro_choices for next_reexam) so @G.O.A.T. +
  * needs zero extra read-backs.
  */
+import { asMriReferrals } from "@/lib/mcp/tools/report-fast-path-tools";
+import { adjustmentHoldShape, hasAdjustment, isAdjustmentHeld, noteAdjustmentHeld, resolveAdjustmentHold, stripAdjustmentCharges, treatmentVisitDatesOf, type AdjustmentHold } from "@/lib/tits-adjustment-hold";
+import { applyMriSentAssessment } from "@/lib/mcp/tits-mri-sent";
 import { z } from "zod";
 import {
   applyObjectiveMusculatureUpdates,
@@ -200,6 +203,7 @@ const treatmentBlockInputSchema = z.object({
   check_in_scheduled: z.boolean().optional(),
   close_and_checkout: z.boolean().optional(),
   include_future: z.boolean().optional(),
+  ...adjustmentHoldShape,
   mri_reviews: z.array(mriReviewItemSchema).max(12).optional().describe("MRI reviews to apply to matching block visits BEFORE closing/signing them."),
   xray_reviews: z.array(xrayReviewItemSchema).max(12).optional().describe("X-Ray review days: applies ONLY NoteGoat's exact 'X-Ray Review' macro (Radiological Exam) to each matching block visit BEFORE closing/signing it. Never adds a billing charge. Shape: [{ visit_date, xray_completed_date?, xray_date?, regions?, section? }]."),
 });
@@ -257,6 +261,7 @@ interface AdvanceReportPhasePayload {
     check_in_scheduled: boolean;
     close_and_checkout: boolean;
     include_future: boolean;
+    adjustment_hold?: AdjustmentHold | null;
     mri_reviews: PlannedMriReview[];
     xray_reviews?: PlannedXrayReview[];
   };
@@ -596,7 +601,18 @@ export const advanceReportPhaseTool: ToolDef = {
         });
       }
 
+      const holdPick = resolveAdjustmentHold({
+        request: blkIn,
+        treatmentVisitDates: treatmentVisitDatesOf(simulatedEncounters, appointments),
+        xrayReviewDates: [
+          plannedXrayReviews.map((x) => x.visit_date_iso),
+          asMriReferrals(patient.xray_referrals).map((r) => r.reportReviewedDate ?? ""),
+        ],
+      });
+      if (!holdPick.ok) return { ok: false, reason: "input", refusal: holdPick.refusal };
+
       const blockPlan = planFinishBlock({
+        adjustmentHold: holdPick.hold,
         patient,
         plan,
         allPatientPlans: patientPlans,
@@ -622,6 +638,7 @@ export const advanceReportPhaseTool: ToolDef = {
         check_in_scheduled: blkIn.check_in_scheduled !== false,
         close_and_checkout: blkIn.close_and_checkout !== false,
         include_future: blkIn.include_future === true,
+        adjustment_hold: holdPick.hold,
         mri_reviews: plannedMriReviews,
         xray_reviews: plannedXrayReviews,
       };
@@ -634,6 +651,9 @@ export const advanceReportPhaseTool: ToolDef = {
         check_in_count: blockPlan.check_ins.length,
         visits_to_fill_count: blockPlan.visits.length,
         visits_to_fill_dates: blockPlan.visits.map((v) => v.date_us),
+        ...(holdPick.hold
+          ? { adjustment_hold: { rule: "TREAT-06", ...holdPick.hold, visits_without_adjustments: blockPlan.visits.filter((v) => isAdjustmentHeld(holdPick.hold, v.date_us)).map((v) => v.date_us) } }
+          : {}),
         mri_reviews: plannedMriReviews.map((m) => ({
           visit_date: m.visit_date_us,
           mri_completed_date: m.mri_completed_date_us,
@@ -981,6 +1001,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
       const macroLibraryById = new Map(cfg.macroLibrary.templates.map((t) => [t.id, t]));
 
       const blockPlan = planFinishBlock({
+        adjustmentHold: tb.adjustment_hold,
         patient,
         plan,
         allPatientPlans: patientPlans,
@@ -1154,6 +1175,8 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
       };
       const jobs: BlockWriteJob<FillMeta>[] = [];
       for (const v of blockPlan.visits) {
+        const held = isAdjustmentHeld(tb.adjustment_hold, v.date_us);
+        if (held) noteAdjustmentHeld();
         const coverage = resolvePlanCoverageForDate(plansForCoverage, v.date_us);
         if (!coverage) continue;
         const mriForDate = mriByDate.get(v.date_iso);
@@ -1203,12 +1226,14 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                 npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
                 macroLibrary: cfg.macroLibrary,
               });
+              applyMriSentAssessment(copied, { patient, visitDateUs: v.date_us, targetAppointmentType: v.appointment_type, macroLibrary: cfg.macroLibrary });
               const snippets = buildPlanSnippetsFromCoverage({
                 coverage,
                 macroLibrary: cfg.macroLibrary,
                 macroLibraryById,
                 context: buildRenderContext(patient, v.date_us),
                 decompVisitIndex: decompIndex(),
+                holdAdjustments: held,
               });
               const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
               const nextSoap: Record<EncounterSection, string> = {
@@ -1226,6 +1251,8 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                 priceSchedules: cfg.priceSchedules,
                 billingLibrary: cfg.billingLibrary,
               }).charges;
+
+              if (held) charges = stripAdjustmentCharges(charges);
 
               let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
               if (xrayForDate) {
@@ -1289,9 +1316,10 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                 npObjectiveTrim: cfg.macroLibrary.saltDefaults.npObjectiveTrim ?? null,
                 macroLibrary: cfg.macroLibrary,
               });
+              applyMriSentAssessment(copied, { patient, visitDateUs: v.date_us, targetAppointmentType: enc.appointment_type, macroLibrary: cfg.macroLibrary });
               const existingPlanEmpty = !(enc.soap.plan ?? "").trim();
               const existingChargeGuard = assessEncounterCharges(enc.charges);
-              const applyPlan = existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
+              const applyPlan = (held && hasAdjustment(enc)) || existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
 
               let nextPlanHtml = enc.soap.plan;
               let nextPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");
@@ -1302,6 +1330,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                   macroLibraryById,
                   context: buildRenderContext(patient, v.date_us),
                   decompVisitIndex: decompIndex(),
+                  holdAdjustments: held,
                 });
                 const built = appendPlanSnippetsToSoap(snippets);
                 nextPlanHtml = built.planHtml;
@@ -1323,6 +1352,8 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
                 priceSchedules: cfg.priceSchedules,
                 billingLibrary: cfg.billingLibrary,
               }).charges;
+
+              if (held) charges = stripAdjustmentCharges(charges);
 
               let xrayApplied: ReturnType<typeof applyXrayToDraft> | null = null;
               if (xrayForDate) {

@@ -14,6 +14,7 @@
  *
  * Pure, zero I/O.
  */
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { htmlRangeFor, indexHtmlText } from "@/lib/objective-rom-html";
 import { normalizeObjectiveExamHeadingSpacing } from "@/lib/objective-exam-spacing";
 
@@ -208,5 +209,6 @@ export function cleanInspectionLines(objectiveHtml: string): InspectionCleanupRe
   // which lands between "<Region> Exam" and its first subheading; and stacked
   // region macros have no separator. Apply Mike's exam heading spacing.
   html = normalizeObjectiveExamHeadingSpacing(html);
+  if (changes.length) noteTitsRule("NOTE-01", "NOTE-02");
   return { html, changes };
 }

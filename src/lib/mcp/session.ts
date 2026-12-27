@@ -20,6 +20,8 @@ import { NO_FILE_WRITER, type McpFileWriter } from "@/lib/mcp/file-writer";
 import { NO_ENCOUNTER_WRITER, type McpEncounterWriter } from "@/lib/mcp/encounter-writer";
 import { NO_APPOINTMENT_STATUS_WRITER, type McpAppointmentStatusWriter } from "@/lib/mcp/appointment-status-writer";
 
+import type { TitsRuleUsageStore } from "@/lib/mcp/tits-rule-usage";
+
 export const OFFICE_SETTINGS_KEY = "casemate.office-settings.v1";
 export const ADMIN_ACCESS_KEY = "casemate.admin-access.v1";
 export const ROLE_SETTINGS_KEY = "casemate.role-settings.v1";
@@ -61,6 +63,8 @@ export interface McpCaller {
   encounters: McpEncounterWriter;
   /** Bulk check-in: ONE still-Scheduled appointment -> "Check In" (compare-and-swap on status). */
   appointmentStatus: McpAppointmentStatusWriter;
+  /** T.I.T.S. rule usage counter (rule IDs and timestamps only). */
+  ruleUsage?: TitsRuleUsageStore;
   /** OAuth client that got the token (e.g. Claude), when Supabase says so. */
   clientId: string;
 }
@@ -202,6 +206,7 @@ export async function resolveSession(
       files: backend.filesFor?.(token) ?? NO_FILE_WRITER,
       encounters: backend.encountersFor?.(token) ?? NO_ENCOUNTER_WRITER,
       appointmentStatus: backend.appointmentStatusFor?.(token) ?? NO_APPOINTMENT_STATUS_WRITER,
+      ruleUsage: backend.ruleUsageFor?.(token),
       clientId: tokenClientId(token),
     },
   };

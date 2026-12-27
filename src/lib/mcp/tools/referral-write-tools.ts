@@ -25,6 +25,7 @@
  * When a patient, contact or referral match is ambiguous, the tool returns the
  * candidates and writes nothing.
  */
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { z } from "zod";
 import { migrateLegacyCategory } from "@/lib/contact-categories";
 import { normalizeReferralList } from "@/lib/imaging-dates";
@@ -601,7 +602,7 @@ async function prepareAdd(caller: McpCaller, a: z.infer<typeof addInput>, now: D
       reportReceivedDate: "",
       reportReviewedDate: "",
       recommendations: "",
-      ...(a.include_imaging === undefined ? {} : includeImagingFields(a.include_imaging)),
+      ...(a.include_imaging === undefined ? {} : (noteTitsRule("REF-02"), includeImagingFields(a.include_imaging))),
     };
     entry = s as unknown as Record<string, unknown>;
   } else {
