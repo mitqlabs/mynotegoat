@@ -1,5 +1,7 @@
 import { painManagementReferralFlag, xrayFindingsFlag } from "@/lib/report-condition-flags";
 import { renderDocumentTemplate } from "@/lib/document-templates";
+import { encounterVisitFrequency } from "@/lib/report-frequency";
+import { patientHasXray } from "@/lib/no-xray";
 import { cleanNarrativeReportHtml, markEmptyTemplateTokens, normalizeMultilineText } from "@/lib/report-html-cleanup";
 import { isNoMriPatient, patientHasMri } from "@/lib/no-mri";
 import { encounterSections, type EncounterChargeEntry, type EncounterNoteRecord, type EncounterSection } from "@/lib/encounter-notes";
@@ -75,6 +77,7 @@ type NarrativeImagingEntry = {
   reportReceivedDate: string;
   reportReviewedDate: string;
   findings?: string;
+  patientRefused?: boolean;
 };
 
 type NarrativeSpecialistEntry = {
@@ -112,6 +115,8 @@ export interface NarrativeReportBuildInput {
      *  "Completed Prior Care" so the Radiological Exam / MRI section stays
      *  in the report instead of disappearing as if nothing happened. */
     xrayCompletedPriorCare?: boolean;
+    /** "No X-Ray" checkbox on the X-Ray panel. */
+    xrayNotNeeded?: boolean;
     mriCompletedPriorCare?: boolean;
     /** "No MRI" checked on the MRI / CT panel (mriCt.notNeeded). */
     mriNotNeeded?: boolean;
@@ -836,6 +841,7 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
     context[`ENCOUNTER_${n}_PLAN`] = sanitizeSoapHtml(enc?.soap.plan ?? "") || "";
     context[`ENCOUNTER_${n}_DATE`] = toUsDate(enc?.encounterDate ?? "-");
     context[`ENCOUNTER_${n}_TYPE`] = enc?.appointmentType ?? "-";
+    context[`ENCOUNTER_${n}_FREQUENCY`] = enc ? encounterVisitFrequency(enc) : "";
   }
 
   // ── Appointment-type encounter tokens (e.g. PERSONAL_INJURY_RE_EXAM_1_SUBJECTIVE) ──
@@ -847,6 +853,8 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
     group.push(enc);
     encountersByType.set(key, group);
   }
+  // Re-exam date -> its Plan frequency ("" when two same-day re-exams disagree).
+  const reexamFrequencies: Record<string, string> = {};
   for (const [typeKey, group] of encountersByType) {
     for (let i = 0; i < Math.min(group.length, 20); i++) {
       const n = i + 1;
@@ -857,6 +865,12 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
       context[`${typeKey}_${n}_PLAN`] = sanitizeSoapHtml(enc.soap.plan) || "";
       context[`${typeKey}_${n}_DATE`] = toUsDate(enc.encounterDate);
       context[`${typeKey}_${n}_TYPE`] = enc.appointmentType;
+      const frequency = encounterVisitFrequency(enc);
+      context[`${typeKey}_${n}_FREQUENCY`] = frequency;
+      if (/(^|_)RE_?(EXAM|EVAL)/.test(typeKey)) {
+        const date = toUsDate(enc.encounterDate);
+        reexamFrequencies[date] = date in reexamFrequencies && reexamFrequencies[date] !== frequency ? "" : frequency;
+      }
     }
   }
 
@@ -932,11 +946,23 @@ export function buildNarrativeReportContext(input: NarrativeReportBuildInput) {
   }
   if (noMri) context[NO_MRI_CONTEXT_KEY] = "yes";
 
+  // ── X-Ray condition ({{#if HAS_XRAY}}), only used where a template asks ──
+  const hasXray = patientHasXray({
+    xrayNotNeeded: input.followUpOverrides?.xrayNotNeeded,
+    xrayPatientRefused: input.followUpOverrides?.xrayPatientRefused,
+    xrayCompletedPriorCare: input.followUpOverrides?.xrayCompletedPriorCare,
+    xrayReferrals: input.xrayReferrals,
+    xrayFindings: input.patient.xrayFindings,
+  });
+  context.HAS_XRAY = hasXray ? "yes" : "";
+  context[REEXAM_FREQUENCY_CONTEXT_KEY] = JSON.stringify(reexamFrequencies);
+
   return { context, rawHtmlTokens };
 }
 
 /** Internal context flag read by renderNarrativeReportBody (never a template token). */
 export const NO_MRI_CONTEXT_KEY = "__NO_MRI_PATIENT";
+const REEXAM_FREQUENCY_CONTEXT_KEY = "__REEXAM_FREQUENCY";
 
 /**
  * Render a narrative report template, then tidy it:
@@ -954,5 +980,6 @@ export function renderNarrativeReportBody(
   const marked = markEmptyTemplateTokens(templateBody, context);
   return cleanNarrativeReportHtml(renderDocumentTemplate(marked, context, rawHtmlTokens), {
     noMri: context[NO_MRI_CONTEXT_KEY] === "yes",
+    reexamFrequencies: JSON.parse(context[REEXAM_FREQUENCY_CONTEXT_KEY] || "{}") as Record<string, string>,
   });
 }

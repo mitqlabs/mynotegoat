@@ -20,7 +20,7 @@ const exam = {
     subjective: "<p>Neck pain 4/10, low back pain 3/10. Headaches now twice a week.</p>",
     objective: "<p>Cervical ROM: Flexion 42° (N:50), Extension 50° (N:60). Spasm is reduced.</p>",
     assessment: "<p>Patient is responding well to care.</p>",
-    plan: "<p>Reduce to 2x/week and continue home exercises.</p>",
+    plan: "<p>Patient to return for treatment 2-3 time(s) per week. Continue home exercises.</p>",
   },
   followUp: {
     subjective: "<p>Symptoms are slowly improving. Neck pain 5/10.</p>",
@@ -60,7 +60,11 @@ export function sampleEncounters(typeNames: string[]): EncounterNoteRecord[] {
       provider: "Dr. Alex Demo",
       appointmentType: type,
       encounterDate: `${month}/${day}/${year}`,
-      soap: exam[examKind(type)],
+      // The second re-exam steps down, so Visit Frequency shows 2-3 then 1-2.
+      soap:
+        examKind(type) === "reExam" && index >= types.length
+          ? { ...exam.reExam, plan: exam.reExam.plan.replace("2-3", "1-2") }
+          : exam[examKind(type)],
       macroRuns: [],
       diagnoses: [],
       charges: [

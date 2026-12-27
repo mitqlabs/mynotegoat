@@ -142,7 +142,7 @@ test("Live Preview switches with the With MRI / No MRI sample", () => {
   const body = "<div>{{#if HAS_MRI}}MRI Text{{else}}No MRI Text{{/if}}</div><div>{{PERSONAL_INJURY_RE_EXAM_2_PLAN}}</div>";
   assert.match(preview(body, true), />MRI Text/);
   assert.match(preview(body, false), /No MRI Text/);
-  assert.match(preview(body, true), /Reduce to 2x\/week/);
+  assert.match(preview(body, true), /1-2 time\(s\) per week/);
 });
 
 test("Has Future Care rule keeps Otherwise when the amount question is answered or hidden", () => {

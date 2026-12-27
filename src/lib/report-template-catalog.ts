@@ -37,7 +37,12 @@ export const soapSections = [
   { value: "ASSESSMENT", label: "Assessment" },
   { value: "PLAN", label: "Plan" },
 ];
-const visitSections = [...soapSections, { value: "DATE", label: "Date" }, { value: "TYPE", label: "Appointment Type" }];
+const visitSections = [
+  ...soapSections,
+  { value: "DATE", label: "Date" },
+  { value: "TYPE", label: "Appointment Type" },
+  { value: "FREQUENCY", label: "Visit Frequency" },
+];
 
 /** "Exam" choices that are not one appointment type. */
 const summaryExams = [
@@ -110,14 +115,14 @@ export function tokenLabel(
   if (summary) {
     return `${summaryExams.find((entry) => entry.value === summary[1])?.label} · ${titleCase(summary[2])}`;
   }
-  const visit = /^(.+?)_(\d+)_(SUBJECTIVE|OBJECTIVE|ASSESSMENT|PLAN|DATE|TYPE)$/.exec(token);
+  const visit = /^(.+?)_(\d+)_(SUBJECTIVE|OBJECTIVE|ASSESSMENT|PLAN|DATE|TYPE|FREQUENCY)$/.exec(token);
   if (visit) {
     const [, prefix, number, section] = visit;
     const exam =
       prefix === "ENCOUNTER"
         ? "Visit"
         : (typeNames.find((name) => appointmentTypeToTokenPrefix(name) === prefix) ?? titleCase(prefix));
-    return `${exam} #${number} · ${section === "TYPE" ? "Appointment Type" : titleCase(section)}`;
+    return `${exam} #${number} · ${section === "TYPE" ? "Appointment Type" : section === "FREQUENCY" ? "Visit Frequency" : titleCase(section)}`;
   }
   return autoLabels.get(token) ?? EXTRA_LABELS[token] ?? titleCase(token);
 }
@@ -132,6 +137,7 @@ export interface ConditionPreset {
 
 export const conditionPresets: ConditionPreset[] = [
   { token: "HAS_MRI", label: "Patient Has MRI", short: "Has MRI / No MRI" },
+  { token: "HAS_XRAY", label: "Patient Has X-Ray", short: "Has X-Ray / No X-Ray" },
   { token: "HAS_PM_REFERRAL", label: "Has Pain Management Referral", short: "Has Pain Management Referral" },
   { token: "HAS_XRAY_FINDINGS", label: "Has X-Ray Findings", short: "Has X-Ray Findings" },
   { token: FUTURE_CARE_AMOUNT_TOKEN, label: "Has Future Care", short: "Has Future Care", needsPrompt: true },

@@ -4,8 +4,9 @@ import { parseServerHtmlDocument } from "@/lib/server-html-dom";
  * Post-processing for generated narrative reports (patient page →
  * Reports → Generate Narrative).
  *
- * Two jobs, both purely presentational — the report's words are never
- * changed:
+ * Two layout jobs (the report's words are left alone, apart from the narrow
+ * accuracy failsafes near the bottom of this file: NO MRI referral wording
+ * and stale re-exam frequencies. Research articles are never touched):
  *
  * 1. Empty sections disappear. When a section heading (a bold line such
  *    as "Spinal Decompression", or a "Label:" line in plain templates)
@@ -477,8 +478,68 @@ function omitNoMriSentencesInRoot(root: Element): void {
   if ((root.textContent ?? "") !== before) tidyAfterReferralRemoval(root);
 }
 
+/** Cut ranges out of the report's text, even when a sentence is split
+ *  across tags. `find` sees all the text joined together. */
+function editText(root: Element, find: (text: string) => Array<{ start: number; end: number; insert?: string }>): boolean {
+  const walker = root.ownerDocument.createTreeWalker(root, 4);
+  const spans: Array<{ n: Text; start: number; end: number }> = [];
+  let joined = "";
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const n = node as Text;
+    spans.push({ n, start: joined.length, end: joined.length + n.data.length });
+    joined += n.data;
+  }
+  const edits = find(joined).sort((left, right) => right.start - left.start);
+  for (const edit of edits) {
+    let insert = edit.insert ?? "";
+    for (const sp of spans) {
+      const a = Math.max(edit.start, sp.start);
+      const b = Math.min(edit.end, sp.end);
+      if (b <= a) continue;
+      sp.n.data = sp.n.data.slice(0, a - sp.start) + insert + sp.n.data.slice(b - sp.start);
+      insert = "";
+    }
+  }
+  return edits.length > 0;
+}
+
+/** Phrase -> pattern that tolerates any spacing (&nbsp;, newlines, tags). */
+function loose(phrase: string): string {
+  return phrase
+    .split(" ")
+    .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "['\u2019]"))
+    .join("\\s*");
+}
+
+/**
+ * Re-evaluation sentences that hardcode "continue therapy 1-2 times per
+ * week": use the frequency actually on that dated re-exam's Plan.
+ */
+function syncReexamFrequencies(root: Element, frequencies: Record<string, string>): void {
+  const re = new RegExp(
+    "re-?\\s*evaluation\\s*was\\s*performed\\s*on\\s*(\\d{1,2}/\\d{1,2}/\\d{4})\\s*\\.\\s*" +
+      loose("Patient was instructed to continue therapy") +
+      "\\s*(1\\s*[-\\u2013]\\s*2\\s*times?(?:\\(s\\))?)\\s*per\\s*week",
+    "gid",
+  );
+  editText(root, (text) =>
+    Array.from(text.matchAll(re)).flatMap((m) => {
+      const actual = frequencies[m[1]];
+      const range = m.indices?.[2];
+      if (!actual || actual === "1-2" || !range) return [];
+      return [{ start: range[0], end: range[1], insert: `${actual} ${actual === "1" ? "time" : "times"}` }];
+    }),
+  );
+}
+
+export interface NarrativeCleanupOptions {
+  noMri?: boolean;
+  /** Re-exam date (MM/DD/YYYY) -> visit frequency from its Plan. */
+  reexamFrequencies?: Record<string, string>;
+}
+
 /** Clean a rendered narrative report body (see the file comment). */
-export function cleanNarrativeReportHtml(html: string, options: { noMri?: boolean } = {}): string {
+export function cleanNarrativeReportHtml(html: string, options: NarrativeCleanupOptions = {}): string {
   const doc =
     typeof DOMParser === "undefined"
       ? parseServerHtmlDocument(`<!doctype html><html><body>${html}</body></html>`)
@@ -488,6 +549,7 @@ export function cleanNarrativeReportHtml(html: string, options: { noMri?: boolea
   stripMarks(root);
   omitBlankSpecialistReferralInRoot(root);
   if (options.noMri) omitNoMriSentencesInRoot(root);
+  if (options.reexamFrequencies) syncReexamFrequencies(root, options.reexamFrequencies);
   removeEmptyElements(root);
   normalizeSpacing(root);
   return root.innerHTML;

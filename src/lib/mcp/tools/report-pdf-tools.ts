@@ -929,6 +929,7 @@ async function loadCaseForReport(
         encounters: filteredEncounters,
         diagnoses: filteredDiagnoses,
         xrayReferrals: values.xrayReferrals.map((entry) => ({
+          patientRefused: entry.patientRefused,
           modalityLabel: entry.modalityLabel,
           sentDate: entry.sentDate,
           center: entry.center,
@@ -967,6 +968,7 @@ async function loadCaseForReport(
           mriPatientRefused: asObj(patientOverride.mriCt).patientRefused === true,
           specialistPatientRefused: asObj(patientOverride.specialist).patientRefused === true,
           xrayCompletedPriorCare: asObj(patientOverride.xray).completedPriorCare === true,
+          xrayNotNeeded: asObj(patientOverride.xray).notNeeded === true,
           mriCompletedPriorCare: asObj(patientOverride.mriCt).completedPriorCare === true,
           mriNotNeeded: asObj(patientOverride.mriCt).notNeeded === true,
         },
