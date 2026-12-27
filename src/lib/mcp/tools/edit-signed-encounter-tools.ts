@@ -24,6 +24,13 @@ import { findLinkedAppointment } from "@/lib/encounter-link";
 import type { EncounterSection } from "@/lib/encounter-notes";
 import { toUsDateString } from "@/lib/price-schedules";
 import { parseServerHtmlDocument } from "@/lib/server-html-dom";
+import type { MacroLibraryConfig } from "@/lib/macro-templates";
+import { normalizeMacroLibrary } from "@/lib/macro-templates";
+import { loadKv } from "@/lib/mcp/data";
+import {
+  applyPlanChipAwareReplacements,
+  rebuildPlanOverrideWithChips,
+} from "@/lib/mcp/plan-macro-chip-edit";
 import { roleLabel } from "@/lib/mcp/access";
 import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } from "@/lib/mcp/confirm-token";
 import { loadPatients } from "@/lib/mcp/data";
@@ -37,6 +44,7 @@ import { displayName, parseDateInput, usDate, type ToolDef, type ToolResult } fr
 
 const CANT_READ = "G.O.A.T. couldn't read NoteGoat just now. Nothing was saved. Please try again.";
 const KIND = "edit_signed_encounters" as const;
+const MACRO_LIBRARY_KEY = "casemate.macro-library.v1";
 const MAX_ENCOUNTERS = 50;
 const SOAP_SECTIONS: readonly EncounterSection[] = ["subjective", "objective", "assessment", "plan"];
 
@@ -334,6 +342,8 @@ export function planEditSignedEncounters(input: {
   sectionOverrides?: Partial<Record<EncounterSection, string>>;
   resign: boolean;
   preserveCheckout: boolean;
+  /** Office macro library, used to rebuild native Plan macro chips. */
+  macroLibrary?: MacroLibraryConfig | null;
 }): EditSignedEncountersPlan {
   const {
     encounters,
@@ -344,6 +354,7 @@ export function planEditSignedEncounters(input: {
     sectionOverrides = {},
     resign,
     preserveCheckout,
+    macroLibrary,
   } = input;
 
   const dedupedIds: string[] = [];
@@ -417,9 +428,15 @@ export function planEditSignedEncounters(input: {
       const sectionRules = rulesBySection.get(section);
 
       if (overrideHtml !== undefined) {
-        if (overrideHtml !== beforeHtml) {
-          changedSoap[section] = overrideHtml;
-          const snippets = excerptAroundDiff(htmlToPlainText(beforeHtml), htmlToPlainText(overrideHtml));
+        // Plan overrides written as plain text / plain HTML get NoteGoat's live
+        // Plan macro chips rebuilt (left_right, treatments_performed, exercises_performed).
+        const effectiveOverride =
+          section === "plan"
+            ? rebuildPlanOverrideWithChips(overrideHtml, beforeHtml, macroLibrary, enc.macro_runs)
+            : overrideHtml;
+        if (effectiveOverride !== beforeHtml) {
+          changedSoap[section] = effectiveOverride;
+          const snippets = excerptAroundDiff(htmlToPlainText(beforeHtml), htmlToPlainText(effectiveOverride));
           changes.push({
             section,
             mode: "override",
@@ -432,7 +449,10 @@ export function planEditSignedEncounters(input: {
       }
 
       if (sectionRules && sectionRules.length > 0) {
-        const res = applyTextReplacementsToHtml(beforeHtml, sectionRules);
+        const res =
+          section === "plan"
+            ? applyPlanChipAwareReplacements(beforeHtml, sectionRules, macroLibrary)
+            : applyTextReplacementsToHtml(beforeHtml, sectionRules);
         sectionRules.forEach((rule, idx) => {
           if ((res.perRuleMatches[idx] ?? 0) === 0) {
             unmatchedReplacements.push({ section, find: rule.find });
@@ -580,10 +600,10 @@ const prepareInput = z.object({
     .array(replacementInputSchema)
     .max(50)
     .optional()
-    .describe("Targeted text find & replace rules applied to specific SOAP sections while preserving all NoteGoat HTML structure (<p>, <strong>, macro chips, line breaks)."),
+    .describe("Targeted text find & replace rules applied to specific SOAP sections while preserving all NoteGoat HTML structure (<p>, <strong>, macro chips, line breaks). On Plan region lines, a find that includes the region heading (e.g. 'Cervical: LLLT and EMS' or 'Left Shoulder: LLLT and EMS') updates the treatments_performed chip and keeps the heading and Left/Right chip intact."),
   section_overrides: sectionOverridesSchema
     .optional()
-    .describe("Optional full-section NoteGoat HTML overrides for one or more SOAP sections."),
+    .describe("Optional full-section NoteGoat HTML overrides for one or more SOAP sections. A plan override written as plain text or plain HTML (e.g. 'Cervical: LLLT and EMS') is rebuilt with NoteGoat's live Plan macro chips."),
   resign: z
     .boolean()
     .optional()
@@ -645,7 +665,16 @@ export const editSignedEncountersTool: ToolDef = {
     ]);
     if (!encRes.ok || !apptRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
 
+    const needsPlanLibrary =
+      overrides.plan !== undefined || replacements.some((r) => r.section === "plan");
+    let macroLibrary: MacroLibraryConfig | null = null;
+    if (needsPlanLibrary) {
+      const kv = await loadKv(caller, [MACRO_LIBRARY_KEY]);
+      macroLibrary = normalizeMacroLibrary(kv?.get(MACRO_LIBRARY_KEY));
+    }
+
     const plan = planEditSignedEncounters({
+      macroLibrary,
       encounters: encRes.data,
       appointments: apptRes.data,
       patientId: patient.id,
