@@ -224,6 +224,70 @@ test("EXAM-02 / EXAM-05: a Re-Exam with no MRI sent gets Continue Conservative C
   assert.doesNotMatch(soap.assessment, /X-Ray Necessary/);
 });
 
+function exam02(
+  patient: Record<string, unknown>,
+  priorEncounters: Array<{ encounter_date: string; soap?: { assessment?: string } }> = [],
+  assessment = "<p>X-Ray Necessary.</p>",
+) {
+  const soap = { subjective: "", objective: "", assessment, plan: "<p>A re-evaluation and examination was performed.</p>" };
+  const result = applyReexamAssessmentAndPlanRules({
+    soap,
+    macroRuns: [],
+    targetAppointmentType: "Re-Exam",
+    sourceAppointmentType: "Re-Exam",
+    visitDateUs: "12/21/2026",
+    patient: { id: "p1", full_name: "Demo, Ofelia", matrix: {}, ...patient } as never,
+    macroLibrary: OFFICE,
+    protectPlan: false,
+    nowIso: "2026-12-21T00:00:00.000Z",
+    priorEncounters,
+  });
+  return { soap, result, plain: soap.assessment.replace(/<[^>]+>/g, " ") };
+}
+
+test("EXAM-02: Re-Exam with no MRI ordered or completed and no MRI sent today gets Continue Conservative Care", () => {
+  const { plain, result } = exam02({});
+  assert.match(result.assessmentAutoSelected ?? "", /Continue Conservative Care/);
+  assert.match(plain, /continue with conservative chiropractic care/i);
+  assert.doesNotMatch(plain, /slow but steady/i);
+});
+
+test("EXAM-02: Re-Exam after an MRI was ordered/sent on an earlier Re-Exam gets Progress slow but steady", () => {
+  const sent = exam02({ mri_referrals: [{ sentDate: "11/20/2026", regions: ["Cervical"] }] });
+  assert.match(sent.plain, /Progress slow but steady\./);
+  assert.doesNotMatch(sent.plain, /continue with conservative chiropractic care/i);
+  const earlier = exam02({}, [{ encounter_date: "11/20/2026", soap: { assessment: "<p><strong>MRI Necessary:</strong> advanced imaging is being ordered</p>" } }]);
+  assert.match(earlier.plain, /Progress slow but steady\./);
+  assert.doesNotMatch(earlier.plain, /continue with conservative chiropractic care/i);
+});
+
+test("EXAM-02: Re-Exam after the MRI was completed before this Re-Exam gets Progress slow but steady", () => {
+  const done = exam02({ mri_referrals: [{ doneDate: "12/01/2026", reportReceivedDate: "12/03/2026", regions: ["Lumbar"] }] });
+  assert.match(done.plain, /Progress slow but steady\./);
+  assert.doesNotMatch(done.plain, /continue with conservative chiropractic care/i);
+  const reviewed = exam02({ mri_referrals: [{ reportReviewedDate: "12/05/2026", regions: ["Lumbar"] }] });
+  assert.match(reviewed.plain, /Progress slow but steady\./);
+});
+
+test("EXAM-02: an MRI sent on THIS Re-Exam still gets MRI Necessary", () => {
+  const { plain, result } = exam02({ mri_referrals: [{ sentDate: "12/21/2026", regions: ["Cervical"] }] });
+  assert.match(result.assessmentAutoSelected ?? "", /MRI Necessary/);
+  assert.match(plain, /MRI Necessary/);
+  const again = exam02(
+    { mri_referrals: [{ sentDate: "11/20/2026", doneDate: "12/01/2026", regions: ["Cervical"] }, { sentDate: "12/21/2026", regions: ["Lumbar"] }] },
+  );
+  assert.match(again.result.assessmentAutoSelected ?? "", /MRI Necessary/);
+});
+
+test("EXAM-02: chiro-only patient with X-Ray only (no MRI) still gets Continue Conservative Care", () => {
+  const { plain, result } = exam02({
+    xray_referrals: [{ sentDate: "10/01/2026", doneDate: "10/02/2026", reportReviewedDate: "10/05/2026", regions: ["Cervical"] }],
+    matrix: { xrayReviewed: "10/05/2026" },
+  });
+  assert.match(result.assessmentAutoSelected ?? "", /Continue Conservative Care/);
+  assert.match(plain, /continue with conservative chiropractic care/i);
+});
+
 test("EXAM-03 / EXAM-04: Discharge gets Progress and Completed Treatment", () => {
   const { soap, result } = examRules("Final Exam / Discharge", "<p>MRI Necessary.</p>");
   assert.match(soap.assessment, /slow but steady/i);

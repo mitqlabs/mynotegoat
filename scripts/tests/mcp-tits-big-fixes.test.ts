@@ -547,7 +547,9 @@ test("goat_copy_forward_reexam: defaults source to prior Exam (NEVER Daily Note)
   const env = makeEnv();
   const prev = unwrapData(await runTool(copyForwardReexamTool, env.caller, { patient_id: "pt-solis", visit_date: "08/05/2026" }));
   assert.equal((prev.source as Record<string, unknown>).encounter_id, "enc-ie");
-  assert.match(String(prev.assessment_auto_selected ?? ""), /Continue Conservative Care|Clean Re-Exam/i);
+  // EXAM-02: this patient's MRI was sent 07/20/2026, before the 08/05/2026 Re-Exam, so Progress (not Continue Conservative Care).
+  assert.match(String(prev.assessment_auto_selected ?? ""), /MRI already ordered or completed/i);
+  assert.doesNotMatch(String(prev.assessment_auto_selected ?? ""), /Continue Conservative Care/i);
   assert.match(String(prev.plan_auto_selected ?? ""), /Re-Exam Plan/i);
 
   const conf = unwrapData(await runTool(confirmCopyForwardReexamTool, env.caller, { confirm_token: String(prev.confirm_token) }));

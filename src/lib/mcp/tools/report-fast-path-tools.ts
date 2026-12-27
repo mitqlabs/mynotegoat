@@ -949,6 +949,57 @@ function asParagraphHtml(text: string): string {
   return "<p>" + escapeSimpleHtml(t) + "</p>";
 }
 
+
+export interface PriorEncounterLike {
+  id?: string;
+  encounter_date: string;
+  appointment_type?: string;
+  soap?: { assessment?: string } | null;
+  macro_runs?: Array<{ section?: string; macroName?: string }> | null;
+}
+
+const MRI_ORDERED_ASSESSMENT = /\bMRI(?:'s|s)?\s+Necessary\b|advanced imaging is being ordered/i;
+
+/**
+ * EXAM-02: true when an MRI was already ordered or completed for this patient
+ * BEFORE visitDateUs. X-Ray entries never count. Evidence:
+ *  - an MRI (not CT) entry in mri_referrals with a sent / scheduled / done /
+ *    report received / report reviewed date before the visit, or MRI findings on file;
+ *  - legacy matrix MRI dates (mriSent, mriScheduled, mriDone, mriReviewed) before the visit;
+ *  - an earlier encounter whose Assessment ordered an MRI ("MRI Necessary").
+ */
+export function mriOrderedOrCompletedBefore(
+  patient: PatientRowLite,
+  visitDateUs: string,
+  priorEncounters: PriorEncounterLike[] = [],
+): boolean {
+  const visitKey = dateKey(visitDateUs);
+  if (visitKey === null) return false;
+  const before = (v: unknown) => {
+    const k = typeof v === "string" ? dateKey(v) : null;
+    return k !== null && k < visitKey;
+  };
+  for (const r of asMriReferrals(patient.mri_referrals) as Array<MriRefLike & Record<string, unknown>>) {
+    if (r.isCt === true || /^ct$/i.test(String(r.modalityLabel ?? ""))) continue;
+    if ([r.sentDate, r.scheduledDate, r.doneDate, r.reportReceivedDate, r.reportReviewedDate].some(before)) return true;
+    const findings = typeof r.findings === "string" ? r.findings.trim() : "";
+    const anyDate = [r.sentDate, r.scheduledDate, r.doneDate, r.reportReceivedDate, r.reportReviewedDate].some(
+      (d) => typeof d === "string" && dateKey(d) !== null,
+    );
+    if (findings && !anyDate) return true;
+  }
+  const matrix = (patient.matrix && typeof patient.matrix === "object" ? patient.matrix : {}) as Record<string, unknown>;
+  if (["mriSent", "mriScheduled", "mriDone", "mriReviewed"].some((k) => before(matrix[k]))) return true;
+  for (const e of priorEncounters) {
+    const k = dateKey(e.encounter_date);
+    if (k === null || k >= visitKey) continue;
+    const plain = htmlToPlainText(e.soap?.assessment ?? "");
+    if (MRI_ORDERED_ASSESSMENT.test(plain)) return true;
+    if ((e.macro_runs ?? []).some((m) => m.section === "assessment" && /^mri necessary$/i.test((m.macroName ?? "").trim()))) return true;
+  }
+  return false;
+}
+
 /**
  * Re-Exam / Discharge Assessment & Plan auto-selection + optional explicit overrides.
  * Never blindly leaves Initial Exam "X-Ray Imaging Necessary" Assessment or New Patient
@@ -965,6 +1016,8 @@ export function applyReexamAssessmentAndPlanRules(input: {
   protectPlan: boolean;
   nowIso: string;
   overrides?: ReexamSectionOverrides;
+  /** EXAM-02: the patient's chart encounters, to see whether an earlier visit ordered an MRI. */
+  priorEncounters?: PriorEncounterLike[];
 }): { assessmentAutoSelected: string | null; planAutoSelected: string | null } {
   const targetKind = classifyVisitKind(input.targetAppointmentType);
   const sourceKind = classifyVisitKind(input.sourceAppointmentType);
@@ -1036,26 +1089,37 @@ export function applyReexamAssessmentAndPlanRules(input: {
         assessmentAutoSelected = progress.macroName + " (Discharge)";
       }
     } else if (targetKind === "re_exam") {
-      // EXAM-02: no MRI sent on this date -> Continue Conservative Care.
-      const ccc = findMacroByNameOrId(input.macroLibrary, "assessment", "Continue Conservative Care");
-      const tmpl = ccc ?? (isInitialXrayAssessment ? findMacroByNameOrId(input.macroLibrary, "assessment", "Progress") : null);
-      if (tmpl) {
+      // EXAM-02: no MRI sent on this date. If an MRI was already ordered or
+      // completed before this Re-Exam -> Progress slow but steady; otherwise
+      // -> Continue Conservative Care.
+      const priorMri = mriOrderedOrCompletedBefore(input.patient, input.visitDateUs, input.priorEncounters ?? []);
+      const ccc = priorMri ? null : findMacroByNameOrId(input.macroLibrary, "assessment", "Continue Conservative Care");
+      if (priorMri) {
         noteTitsRule("EXAM-02", "EXAM-05");
-        const rendered = renderOfficeMacroForSection({
-          template: tmpl,
-          section: "assessment",
-          patient: input.patient,
-          visitDateUs: input.visitDateUs,
-          nowIso: input.nowIso,
-        });
-        input.soap.assessment = rendered.html;
-        replaceSectionRuns("assessment", rendered.run);
-        assessmentAutoSelected = tmpl.buttonName + (isInitialXrayAssessment ? " (replaced Initial Exam X-Ray Assessment)" : " (Re-Exam, no MRI sent this date)");
-      } else if (isInitialXrayAssessment) {
-        input.soap.assessment =
-          "<p>Progress slow but steady. Continue conservative chiropractic care.</p>";
-        replaceSectionRuns("assessment");
-        assessmentAutoSelected = "Clean Re-Exam Assessment (replaced Initial Exam X-Ray Assessment)";
+        const progress = buildProgressAssessment(input.macroLibrary, input.nowIso);
+        input.soap.assessment = progress.html;
+        replaceSectionRuns("assessment", progress.run);
+        assessmentAutoSelected = progress.answer + " (Re-Exam, MRI already ordered or completed)";
+      } else {
+        const tmpl = ccc ?? (isInitialXrayAssessment ? findMacroByNameOrId(input.macroLibrary, "assessment", "Progress") : null);
+        if (tmpl) {
+          noteTitsRule("EXAM-02", "EXAM-05");
+          const rendered = renderOfficeMacroForSection({
+            template: tmpl,
+            section: "assessment",
+            patient: input.patient,
+            visitDateUs: input.visitDateUs,
+            nowIso: input.nowIso,
+          });
+          input.soap.assessment = rendered.html;
+          replaceSectionRuns("assessment", rendered.run);
+          assessmentAutoSelected = tmpl.buttonName + (isInitialXrayAssessment ? " (replaced Initial Exam X-Ray Assessment)" : " (Re-Exam, no MRI sent this date)");
+        } else if (isInitialXrayAssessment) {
+          input.soap.assessment =
+            "<p>Progress slow but steady. Continue conservative chiropractic care.</p>";
+          replaceSectionRuns("assessment");
+          assessmentAutoSelected = "Clean Re-Exam Assessment (replaced Initial Exam X-Ray Assessment)";
+        }
       }
     }
   }
@@ -1318,6 +1382,7 @@ export const copyForwardReexamTool: ToolDef = {
       protectPlan,
       nowIso: now.toISOString(),
       overrides: sectionOverrides,
+      priorEncounters: encounters,
     });
     const examChargePreview = previewExamCharge({
       appointmentType,
@@ -1499,6 +1564,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
           protectPlan: p.protect_plan,
           nowIso,
           overrides: p.section_overrides,
+          priorEncounters: patientEncRes.ok ? patientEncRes.data : [],
         });
         const examChargeToAdd = p.exam_charge ?? null;
         const row: EncounterInsertRow = {
@@ -1591,6 +1657,7 @@ export const confirmCopyForwardReexamTool: ToolDef = {
         protectPlan: p.protect_plan,
         nowIso,
         overrides: p.section_overrides,
+        priorEncounters: patientEncRes.ok ? patientEncRes.data : [],
       });
       const examChargeToAdd =
         p.exam_charge && !examChargeAlreadyOn(targetEnc.charges, p.exam_charge) ? p.exam_charge : null;

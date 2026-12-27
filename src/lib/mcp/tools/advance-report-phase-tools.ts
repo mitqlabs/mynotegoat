@@ -788,6 +788,7 @@ export const advanceReportPhaseTool: ToolDef = {
         protectPlan,
         nowIso,
         overrides: sectionOverrides,
+        priorEncounters: simulatedEncounters,
       });
 
       const examChargePreview = previewExamCharge({
@@ -1559,6 +1560,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
           protectPlan: nr.protect_plan,
           nowIso,
           overrides: nr.section_overrides,
+          priorEncounters: encounters,
         });
         examChargeAdded = nr.exam_charge ?? null;
         const row: EncounterInsertRow = {
@@ -1610,6 +1612,7 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
           protectPlan: nr.protect_plan,
           nowIso,
           overrides: nr.section_overrides,
+          priorEncounters: encounters,
         });
         examChargeAdded =
           nr.exam_charge && !examChargeAlreadyOn(targetEnc.charges, nr.exam_charge) ? nr.exam_charge : null;
