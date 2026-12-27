@@ -20,6 +20,8 @@
  */
 import { formatMacroAnswerValue, type MacroLibraryConfig, type MacroQuestion, type MacroTemplate } from "@/lib/macro-templates";
 import { indexHtmlText } from "@/lib/objective-rom-html";
+import { collapseResolvedSubjective, RESOLVED_VALUE } from "@/lib/subjective-resolved";
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 
 export type MacroChoiceSection = "subjective" | "objective" | "assessment" | "plan";
 
@@ -438,7 +440,13 @@ export function applyMacroPromptUpdates(
   const notApplied: MacroPromptNotApplied[] = [];
   let changedCount = 0;
 
-  for (const u of updates) {
+  // SUBJ-03: once a complaint's Pain is Resolved, nothing else is written for it.
+  const resolvedKeys = new Set<string>();
+  const resolvedRunIds = new Set<string>();
+  const isResolvedUpdate = (u: MacroPromptUpdateInput) => !Array.isArray(u.to) && RESOLVED_VALUE.test(String(u.to ?? ""));
+  const ordered = [...updates].sort((a, b) => Number(isResolvedUpdate(b)) - Number(isResolvedUpdate(a)));
+
+  for (const u of ordered) {
     const base = { section: u.section, region: u.region, prompt_id: u.prompt_id, label: u.label, to: u.to };
     const wantId = normLabel(u.prompt_id ?? "");
     const wantLabel = normLabel(u.label ?? "");
@@ -488,6 +496,18 @@ export function applyMacroPromptUpdates(
     }
     const chip = chips[0];
 
+    const complaintKey = section + "|" + (region.run_id ?? region.macro_id);
+    const resolving = field.id === "pain_scale" && isResolvedUpdate(u);
+    if (resolvedKeys.has(complaintKey)) continue;
+    if (resolving) {
+      next[section] = html.slice(0, chip.innerStart) + "Resolved" + html.slice(chip.innerEnd);
+      resolvedKeys.add(complaintKey);
+      if (region.run_id) resolvedRunIds.add(region.run_id);
+      changedCount += 1;
+      changes.push({ section, region: region.region, prompt_id: field.id, label: field.label, ...(region.run_id ? { run_id: region.run_id } : {}), before: chip.text, after: "Resolved", changed: true });
+      continue;
+    }
+
     // Resolve the new value.
     let values: string[] = Array.isArray(u.to) ? u.to.map((v) => String(v).trim()).filter(Boolean) : [String(u.to ?? "").trim()];
     if (!values.length || (values.length === 1 && !values[0])) {
@@ -505,6 +525,7 @@ export function applyMacroPromptUpdates(
         }
         resolved.push(hit);
       }
+      noteTitsRule("CARD-01");
       if (bad !== null && !field.multi_select) {
         notApplied.push({ ...base, reason: '"' + bad + '" is not one of NoteGoat\'s choices for ' + field.label + ".", options: [...field.options] });
         continue;
@@ -548,5 +569,9 @@ export function applyMacroPromptUpdates(
     changes.push({ section, region: region.region, prompt_id: field.id, label: field.label, ...(region.run_id ? { run_id: region.run_id } : {}), before, after, changed: true });
   }
 
-  return { soap: next, macroRuns: runs, changes, notApplied, changedCount };
+  const collapsed = collapseResolvedSubjective(next.subjective);
+  next.subjective = collapsed.html;
+  const keptRuns = runs && resolvedRunIds.size ? runs.filter((r) => !resolvedRunIds.has(r.id)) : runs;
+
+  return { soap: next, macroRuns: keptRuns, changes, notApplied, changedCount };
 }

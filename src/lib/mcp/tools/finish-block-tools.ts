@@ -18,6 +18,11 @@
  * Strictly leaves Canceled, No Show, Rescheduled, already-signed encounters,
  * already-Checked-Out appointments, and Re-Exam / Discharge exams untouched.
  */
+import { asMriReferrals } from "@/lib/mcp/tools/report-fast-path-tools";
+import { adjustmentHoldShape, hasAdjustment, isAdjustmentHeld, noteAdjustmentHeld, resolveAdjustmentHold, stripAdjustmentCharges, treatmentVisitDatesOf, type AdjustmentHold } from "@/lib/tits-adjustment-hold";
+import { noteTitsRule } from "@/lib/tits-rule-hits";
+import { checkInQuestion } from "@/lib/mcp/tits-check-in";
+import { applyMriSentAssessment } from "@/lib/mcp/tits-mri-sent";
 import { z } from "zod";
 import { normalizeBillingMacroLibrary } from "@/lib/billing-macros";
 import { classifyVisitKind } from "@/lib/encounter-copy-forward";
@@ -228,6 +233,8 @@ export function resolveBlockTreatmentPlan(
 }
 
 export function planFinishBlock(input: {
+  /** TREAT-06, resolved by resolveAdjustmentHold. */
+  adjustmentHold?: AdjustmentHold | null;
   patient: PatientRowLite;
   plan: TreatmentPlan;
   allPatientPlans: readonly TreatmentPlan[];
@@ -453,12 +460,16 @@ export function planFinishBlock(input: {
       npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
       macroLibrary,
     });
+    applyMriSentAssessment(copied, { patient, visitDateUs: dateUs, targetAppointmentType: appt.appointment_type, macroLibrary });
     const objectiveTrimmed = copied.soap.objective !== (sourceEncounter.soap.objective ?? "").trim() &&
       copied.soap.objective.length < (sourceEncounter.soap.objective ?? "").trim().length;
 
     const existingPlanEmpty = !existingEnc || !(existingEnc.soap.plan ?? "").trim();
     const existingChargeGuard = existingEnc ? assessEncounterCharges(existingEnc.charges) : null;
+    const held = isAdjustmentHeld(input.adjustmentHold, dateUs);
+    if (held) noteAdjustmentHeld();
     const applyPlanSnippets =
+      (held && Boolean(existingEnc && hasAdjustment(existingEnc))) ||
       !existingEnc ||
       existingPlanEmpty ||
       !existingChargeGuard?.hasValidCharges ||
@@ -474,6 +485,7 @@ export function planFinishBlock(input: {
         macroLibraryById,
         context: buildRenderContext(patient, dateUs),
         decompVisitIndex: decompIndex,
+        holdAdjustments: held,
       });
       planRegionsCount = snippets.length;
       const { planMacroRuns } = appendPlanSnippetsToSoap(snippets);
@@ -483,14 +495,15 @@ export function planFinishBlock(input: {
       planRegionsCount = existingEnc.macro_runs.filter((r) => r.section === "plan").length;
     }
 
-    const { charges } = reconcileLinkedChargesPure({
+    const reconciled = reconcileLinkedChargesPure({
       existingCharges: existingEnc?.charges ?? [],
       macroRuns: nextRuns,
       macroLibraryById,
       visitDateUs: dateUs,
       priceSchedules,
       billingLibrary,
-    });
+    }).charges;
+    const charges = held ? stripAdjustmentCharges(reconciled) : reconciled;
 
     const chargeGuard = assessEncounterCharges(charges);
     const willCloseAndCheckout = closeAndCheckout && chargeGuard.hasValidCharges;
@@ -562,6 +575,7 @@ interface FinishBlockClaims {
   source_encounter_id: string;
   close_and_checkout: boolean;
   check_in_ids: string[];
+  adjustment_hold?: AdjustmentHold | null;
   visits: Array<{
     appointment_id: string;
     date_iso: string;
@@ -613,6 +627,7 @@ const prepareInput = z.object({
     .optional()
     .default(false)
     .describe("Default false: skip Scheduled appointments dated after today (office timezone)."),
+  ...adjustmentHoldShape,
 });
 
 export const finishTreatmentBlockTool: ToolDef = {
@@ -686,7 +701,14 @@ export const finishTreatmentBlockTool: ToolDef = {
     const billingLibrary = normalizeBillingMacroLibrary(kv.get(BILLING_MACROS_KEY));
     const priceSchedules = normalizePriceSchedules(kv.get(PRICE_SCHEDULES_KEY));
     const tpSettings = normalizeTreatmentPlanSettings(kv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS));
+    const holdPick = resolveAdjustmentHold({
+      request: args,
+      treatmentVisitDates: treatmentVisitDatesOf(encRes.data, apptRes.data),
+      xrayReviewDates: [asMriReferrals(patient.xray_referrals).map((r) => r.reportReviewedDate ?? "")],
+    });
+    if (!holdPick.ok) return { ok: false, reason: "input", refusal: holdPick.refusal };
     const planned = planFinishBlock({
+      adjustmentHold: holdPick.hold,
       patient,
       plan,
       allPatientPlans: patientPlans,
@@ -737,6 +759,7 @@ export const finishTreatmentBlockTool: ToolDef = {
       source_encounter_id: sourceEncounter.id,
       close_and_checkout: args.close_and_checkout,
       check_in_ids: planned.check_ins.map((c) => c.appointment_id),
+      adjustment_hold: holdPick.hold,
       visits: planned.visits.map((v) => ({
         appointment_id: v.appointment_id,
         date_iso: v.date_iso,
@@ -782,6 +805,12 @@ export const finishTreatmentBlockTool: ToolDef = {
           appointments: planned.check_ins,
           untouched_counts: planned.untouched_counts,
         },
+        ...(planned.check_ins.length
+          ? { check_in_question: checkInQuestion(planned.check_ins.length, planned.untouched_counts.canceled > 0) }
+          : {}),
+        ...(holdPick.hold
+          ? { adjustment_hold: { rule: "TREAT-06", ...holdPick.hold, visits_without_adjustments: planned.visits.filter((v) => isAdjustmentHeld(holdPick.hold, v.date_us)).map((v) => v.date_us) } }
+          : {}),
         step2_fill_visits: {
           count: planned.visits.length,
           create_count: planned.visits.filter((v) => v.action === "create").length,
@@ -910,6 +939,8 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     // One entry per visit we report on, in order; job is null when no plan covers the day.
     const queued: Array<{ v: (typeof p.visits)[number]; job: number | null }> = [];
     for (const v of p.visits) {
+      const held = isAdjustmentHeld(p.adjustment_hold, v.date_us);
+      if (held) noteAdjustmentHeld();
       const coverage = resolvePlanCoverageForDate(plansForCoverage, v.date_us);
       if (!coverage) {
         queued.push({ v, job: null });
@@ -929,16 +960,18 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
               npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
               macroLibrary,
             });
+            applyMriSentAssessment(copied, { patient, visitDateUs: v.date_us, targetAppointmentType: v.appointment_type, macroLibrary });
             const snippets = buildPlanSnippetsFromCoverage({
               coverage,
               macroLibrary,
               macroLibraryById,
               context: buildRenderContext(patient, v.date_us),
               decompVisitIndex: decompIndex(),
+              holdAdjustments: held,
             });
             const { planHtml, planMacroRuns } = appendPlanSnippetsToSoap(snippets);
             const allRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...planMacroRuns];
-            const { charges } = reconcileLinkedChargesPure({
+            const { charges: linked } = reconcileLinkedChargesPure({
               existingCharges: [],
               macroRuns: allRuns,
               macroLibraryById,
@@ -946,6 +979,8 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
               priceSchedules,
               billingLibrary,
             });
+
+            const charges = held ? stripAdjustmentCharges(linked) : linked;
 
             const row: EncounterInsertRow = {
               id: v.new_encounter_id,
@@ -988,9 +1023,10 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
               npObjectiveTrim: macroLibrary.saltDefaults.npObjectiveTrim ?? null,
               macroLibrary,
             });
+            applyMriSentAssessment(copied, { patient, visitDateUs: v.date_us, targetAppointmentType: enc.appointment_type, macroLibrary });
             const existingPlanEmpty = !(enc.soap.plan ?? "").trim();
             const existingChargeGuard = assessEncounterCharges(enc.charges);
-            const applyPlan = existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
+            const applyPlan = (held && hasAdjustment(enc)) || existingPlanEmpty || !existingChargeGuard.hasValidCharges || tpSettings.planOverridesSalt;
 
             let nextPlanHtml = enc.soap.plan;
             let nextPlanRuns = enc.macro_runs.filter((r) => r.section === "plan");
@@ -1001,6 +1037,7 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
                 macroLibraryById,
                 context: buildRenderContext(patient, v.date_us),
                 decompVisitIndex: decompIndex(),
+                holdAdjustments: held,
               });
               const built = appendPlanSnippetsToSoap(snippets);
               nextPlanHtml = built.planHtml;
@@ -1008,7 +1045,7 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
             }
 
             const nextMacroRuns: EncounterMacroRunRecord[] = [...copied.macroRuns, ...nextPlanRuns];
-            const { charges } = reconcileLinkedChargesPure({
+            const { charges: linked } = reconcileLinkedChargesPure({
               existingCharges: enc.charges,
               macroRuns: nextMacroRuns,
               macroLibraryById,
@@ -1016,6 +1053,8 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
               priceSchedules,
               billingLibrary,
             });
+
+            const charges = held ? stripAdjustmentCharges(linked) : linked;
 
             return {
               patch: {
@@ -1143,7 +1182,7 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
         filled_visits: filledVisits,
         fill_skipped: fillSkipped,
         ...(filled.warnings.length ? { warnings: filled.warnings } : {}),
-        closed_count: closedAndCheckedOut.filter((c) => c.encounter_closed).length,
+        closed_count: (noteTitsRule("TREAT-03"), closedAndCheckedOut.filter((c) => c.encounter_closed).length),
         checked_out_count: closedAndCheckedOut.filter((c) => c.appointment_checked_out).length,
         closed_and_checked_out: closedAndCheckedOut,
         blocked_missing_charges: blockedMissingCharges,

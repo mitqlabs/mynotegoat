@@ -90,6 +90,9 @@ import { renderReferralPdf, type PdfRenderer } from "@/lib/mcp/pdf-render";
 import type { EncounterNoteTextRow, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
 import { KEYS, normalizeCaseNotes } from "@/lib/mcp/records";
 import { OFFICE_SETTINGS_KEY, type McpCaller } from "@/lib/mcp/session";
+import { classifyVisitKind } from "@/lib/encounter-copy-forward";
+import { isPostDischargeReportName } from "@/lib/tits-post-discharge-guard";
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { MISSING_PATIENT, patientArgOf, patientLookupShape } from "@/lib/mcp/tools/patient-arg";
 import { patientSummary } from "@/lib/mcp/tools/read-tools";
 import {
@@ -1329,10 +1332,34 @@ async function runGenerateReportPdf(
   }
 
   const applied = applyNarrativeAnswers(loaded.template.prompts, promptValues);
-  const attachBilling = a.attach_billing === true;
+  // RPT-03: a PI Discharge report always carries the Initial Exam, the Discharge
+  // visit and the Billing Statement.
+  const isDischargeReport = isPostDischargeReportName(loaded.template.name);
+  const attachBilling = isDischargeReport || a.attach_billing === true;
   const attachAllEncounters = a.attach_all_encounters === true;
-  const attachEncounterIds = a.attach_encounter_ids ?? [];
+  const requiredIds = isDischargeReport
+    ? loaded.encounters
+        .filter((e) => ["initial_exam", "discharge"].includes(classifyVisitKind(e.appointmentType ?? "")))
+        .map((e) => e.id)
+    : [];
+  const attachEncounterIds = [...new Set([...(a.attach_encounter_ids ?? []), ...requiredIds])];
   const excludeDiagnosisCodes = a.exclude_diagnosis_codes ?? [];
+
+  // DX-01: a report can't be finished without the diagnosis codes.
+  if (isDischargeReport) {
+    const excluded = new Set(excludeDiagnosisCodes.map((c) => c.trim().toUpperCase()));
+    if (!loaded.diagnoses.some((d) => !excluded.has(d.code.trim().toUpperCase()))) {
+      noteTitsRule("DX-01");
+      return {
+        ok: false,
+        reason: "input",
+        refusal: "There are no ICD-10 diagnosis codes on this chart yet, so the Discharge report can't be finished. Add the codes first (goat_apply_patient_diagnoses), then generate again. Nothing was saved.",
+      };
+    }
+    noteTitsRule("RPT-03");
+  }
+  noteTitsRule("RPT-02");
+  if (loaded.template.prompts.some((p) => p.token === RECOMMEND_DECOMPRESSION_TOKEN)) noteTitsRule("RPT-07");
 
   const doc = loaded.buildPrintable({
     promptValues: applied,

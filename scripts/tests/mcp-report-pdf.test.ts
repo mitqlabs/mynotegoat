@@ -1178,7 +1178,8 @@ test("goat_generate_report_pdf: letterhead puts the logo left and office details
   assert.match(content, /<table class="narrative-letterhead narrative-letterhead-split"/);
   assert.ok(content.indexOf("<img") < content.indexOf("LETTERHEAD"), "logo is left of the office details");
   assert.ok(content.indexOf("LETTERHEAD") < content.indexOf("Patient:"), "letterhead comes before the report body");
-  assert.equal((html.match(/<img alt="Office Logo"/g) ?? []).length, 1, "logo appears once");
+  // RPT-03: the Discharge report now always attaches the Billing Statement, which has its own heading.
+  assert.equal((html.split('class="billing-pages"')[0].match(/<img alt="Office Logo"/g) ?? []).length, 1, "logo appears once");
   assert.doesNotMatch(html, /class="office-logo"/, "no separate logo above the letterhead");
   assert.doesNotMatch(html, /<div class="header-top">/);
   // Survives the print layout pass (label/value hanging indent) unchanged.
@@ -1201,7 +1202,26 @@ test("goat_generate_report_pdf: logo only (document header off) stays on the lef
   );
   assert.match(html, /narrative-letterhead-logo-only/);
   assert.doesNotMatch(html, /LETTERHEAD|class="office-logo"/);
-  assert.equal((html.match(/<img alt="Office Logo"/g) ?? []).length, 1);
+  assert.equal((html.split('class="billing-pages"')[0].match(/<img alt="Office Logo"/g) ?? []).length, 1);
+});
+
+const PREVIEW_ARGS = { patient: "Elena Rivera", recommend_decompression: false, how_many_treatments: "ten to twelve", spine_region: "cervical" };
+
+test("RPT-03 / RPT-02 / RPT-07: a Discharge report attaches the Initial Exam and Billing Statement without being asked", async () => {
+  const { caller } = makeFixture();
+  const res = await runTool(generateReportPdfTool, caller, { ...PREVIEW_ARGS, attach_billing: false }, NOW);
+  assert.equal(res.ok, true);
+  assert.match(lastRenderedHtml, /class="billing-pages"/);
+  assert.match(lastRenderedHtml, /Begin conservative chiropractic care/);
+});
+
+test("DX-01: a Discharge report is refused while there are no ICD-10 codes", async () => {
+  const { caller, uploadedPaths } = makeFixture();
+  const res = await runTool(generateReportPdfTool, caller, { ...PREVIEW_ARGS, exclude_diagnosis_codes: ["S13.4XXA"] }, NOW);
+  assert.equal(res.ok, false);
+  if (res.ok) return;
+  assert.match(res.refusal, /no ICD-10 diagnosis codes/);
+  assert.equal(uploadedPaths.length, 0);
 });
 
 async function main() {

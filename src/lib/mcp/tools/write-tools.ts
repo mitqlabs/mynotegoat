@@ -18,6 +18,7 @@
  * MCP_CONNECTOR_DEMO_ONLY is on they refuse every office but the Demo Office.
  * Insert-only: no edits, no deletes, nothing is sent to anyone.
  */
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { randomInt, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { appointmentRowFrom, patientRowFrom } from "@/lib/cloud-rows";
@@ -523,6 +524,7 @@ async function confirmNewPatient(caller: McpCaller, a: { confirm_token: string }
   }
 
   const written = await caller.writer.insertPatient(patientRowFrom(patient, caller.workspaceId, null));
+  if (patient.matrix?.initialExam) noteTitsRule("PT-03");
   if (!written.ok && !written.alreadyThere) return { ok: false, reason: "error", refusal: "NoteGoat couldn't save the patient, so nothing was saved. Please try again." };
   if (!visit) return done({});
   const booked = await caller.writer.insertAppointment(appointmentRowFrom(visit, caller.workspaceId));

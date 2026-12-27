@@ -1,3 +1,4 @@
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { parseServerHtmlDocument } from "@/lib/server-html-dom";
 
 /**
@@ -467,6 +468,7 @@ function omitNoMriSentencesInRoot(root: Element): void {
       if (!m[0].trim()) { re.lastIndex++; continue; }
       cuts.push({ start: m.index, end: m.index + m[0].length });
     }
+    if (cuts.length) noteTitsRule("RPT-06");
     for (const c of cuts.reverse()) {
       for (const sp of spans) {
         const a = Math.max(c.start, sp.start);

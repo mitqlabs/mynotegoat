@@ -6,6 +6,7 @@
  *   4. goat_confirm_apply_diagnoses (write-gated confirm -> CAS save to casemate.patient-diagnoses.v1)
  */
 
+import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { z } from "zod";
 import { normalizeBillingMacroLibrary, type BillingMacroLibraryConfig } from "@/lib/billing-macros";
 import { sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
@@ -448,6 +449,7 @@ export async function runSuggestDiagnoses(
       : readSpecialistPdfs(caller, kv.get(KEYS.files), patient.id, extractPdf),
   ]);
 
+  noteTitsRule("DX-02");
   const proposal = buildDiagnosisProposal({
     billingLibrary: library,
     existingDiagnoses,
@@ -559,6 +561,7 @@ export async function runPrepareApplyDiagnoses(
       : readSpecialistPdfs(caller, kv.get(KEYS.files), patient.id, extractPdf),
   ]);
 
+  noteTitsRule("DX-02");
   const proposal = buildDiagnosisProposal({
     billingLibrary: library,
     existingDiagnoses,
@@ -717,6 +720,7 @@ export const confirmApplyDiagnosesTool: ToolDef<typeof confirmApplyDiagnosesInpu
       // Codes added to the chart after the preview (e.g. manually in NoteGoat) are
       // placed in their clinical spot too, never left tacked onto the bottom.
       const nextList: PatientDiagnosisEntry[] = insertDiagnosesInOrder(previewed, concurrent);
+      noteTitsRule("DX-03");
 
       // Idempotency: if nothing actually changed vs current, return repeat: true
       const unchanged =
