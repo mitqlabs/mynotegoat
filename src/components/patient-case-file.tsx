@@ -39,6 +39,7 @@ import { useGoatAnswerPrefs } from "@/hooks/use-goat-answer-prefs";
 import { recFormatFromPrefs } from "@/lib/goat-answer-prefs";
 import { GoatSuggestion } from "@/components/goat-suggestion";
 import { RecommendationsReadView } from "@/components/recommendations-read-view";
+import { specialistEditorSaveError } from "@/lib/specialist-editor-save";
 import { applyRecsSuggestion, specialistRecsSuggestion, type SpecialistRecsSuggestion } from "@/lib/specialist-recs-suggestion";
 import { useTreatmentPlans } from "@/hooks/use-treatment-plans";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
@@ -1227,6 +1228,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     () => normalizeSpecialistReferralsForCase(patient.specialistReferrals) as SpecialistReferral[],
   );
   const [specialistMessage, setSpecialistMessage] = useState("");
+  // Shown inside the Edit Specialist Referral popup, next to Save Specialist.
+  const [specialistEditorError, setSpecialistEditorError] = useState("");
   const [contactGap, setContactGap] = useState<ContactGap | null>(null);
   const [editingSpecialist, setEditingSpecialist] = useState<SpecialistReferral | null>(null);
   // Recommendations read view (bold headings, no dashes) vs. the textarea. Click the view to edit.
@@ -3130,6 +3133,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const openSpecialistEditor = (entry: SpecialistReferral, event?: MouseEvent<HTMLElement>) => {
     setEditingSpecialist({ ...entry });
+    setSpecialistEditorError("");
     setRecsEditing(false);
     // Start the editor on the dropdown unless this name isn't in Contacts.
     setEditingSpecialistTyping(false);
@@ -3140,10 +3144,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     if (!editingSpecialist) {
       return;
     }
-    if (!editingSpecialist.specialist.trim() || !editingSpecialist.sentDate.trim()) {
-      setSpecialistMessage("Specialist and Sent Date are required.");
+    const editorError = specialistEditorSaveError(editingSpecialist);
+    if (editorError) {
+      setSpecialistEditorError(editorError);
       return;
     }
+    setSpecialistEditorError("");
     const editedSpecialist = editingSpecialist;
     fireReferralAutoNotes(
       "pm",
@@ -8905,7 +8911,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 rationale. Same pattern: pin Save/Cancel to the form's
                 scroll viewport so dragging the textarea taller never
                 hides them. */}
-            <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex justify-end gap-2 border-t border-[var(--line-soft)] bg-white px-4 py-3">
+            <div className="sticky bottom-0 -mx-4 -mb-4 mt-4 flex items-center justify-end gap-2 border-t border-[var(--line-soft)] bg-white px-4 py-3">
+              {specialistEditorError && (
+                <p className="mr-auto text-xs font-semibold text-[var(--brand-primary)]" data-testid="specialist-editor-error" role="alert">
+                  {specialistEditorError}
+                </p>
+              )}
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
