@@ -673,6 +673,33 @@ async function main() {
     });
   }
 
+  await runCase("TREAT-09 finish block: a saved plan with Shockwave and EMS on one day is refused and nothing is written", async () => {
+    const h = makeDemoHarness();
+    const lib = h.kv["casemate.macro-library.v1"] as MacroLibraryConfig;
+    const q = lib.templates.find((t) => t.id === "macro-plan-cervical")!.questions[0];
+    q.options = [...(q.options ?? []), "Shockwave", "EMS"];
+    const plan = (h.kv[STORAGE_KEY_TREATMENT_PLANS] as Record<string, TreatmentPlan[]>)["demo-pt-1"][0];
+    const c = h.caller();
+    const good = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1" }, NOW);
+    assert.equal(good.ok, true, good.ok ? "" : good.refusal);
+    if (!good.ok) return;
+
+    plan.days[3] = [{ macroId: "macro-plan-cervical", treatments: ["Shockwave", "EMS"] }];
+    const before = JSON.stringify([h.encounters, h.appointments]);
+    const prev = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1" }, NOW);
+    assert.equal(prev.ok, false);
+    if (!prev.ok) assert.match(prev.refusal, /Shockwave on Cervical and EMS on Cervical.*TREAT-09/);
+    const conf = await runTool(confirmFinishTreatmentBlockTool as ToolDef, c, { confirm_token: (good.data as Record<string, unknown>).confirm_token as string }, NOW);
+    assert.equal(conf.ok, false);
+    if (!conf.ok) assert.match(conf.refusal, /TREAT-09/);
+    assert.equal(JSON.stringify([h.encounters, h.appointments]), before);
+
+    plan.days[3] = [{ macroId: "macro-plan-cervical", treatments: ["Chiropractic Manipulation", "Shockwave"] }];
+    plan.days[5] = [{ macroId: "macro-plan-cervical", treatments: ["Chiropractic Manipulation", "EMS"] }];
+    const split = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1" }, NOW);
+    assert.equal(split.ok, true, split.ok ? "" : split.refusal);
+  });
+
   console.log(`
 ${passed}/${passed} mcp-finish-block-and-checkout tests passed`);
 }
