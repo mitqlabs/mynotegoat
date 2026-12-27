@@ -190,6 +190,8 @@ interface FixtureOpts {
   initialPlans?: TreatmentPlansByPatient;
   npObjectiveTrim?: Record<string, unknown>;
   reexamObjectiveHtml?: string;
+  macroLibrary?: unknown;
+  regionMacroIds?: string[];
 }
 
 function buildFixture(opts: FixtureOpts = {}) {
@@ -244,11 +246,11 @@ function buildFixture(opts: FixtureOpts = {}) {
       const m = new Map<string, unknown>();
       for (const k of keys) {
         if (k === "casemate.macro-library.v1")
-          m.set(k, opts.npObjectiveTrim ? { ...MACRO_LIBRARY, saltDefaults: { npObjectiveTrim: opts.npObjectiveTrim } } : MACRO_LIBRARY);
+          m.set(k, opts.macroLibrary ?? (opts.npObjectiveTrim ? { ...MACRO_LIBRARY, saltDefaults: { npObjectiveTrim: opts.npObjectiveTrim } } : MACRO_LIBRARY));
         if (k === "casemate.billing-macros.v1") m.set(k, BILLING_LIBRARY);
         if (k === "casemate.price-schedules.v1") m.set(k, PRICE_SCHEDULES);
         if (k === STORAGE_KEY_TREATMENT_PLANS) m.set(k, plansBlob);
-        if (k === STORAGE_KEY_TREATMENT_PLAN_SETTINGS) m.set(k, TP_SETTINGS);
+        if (k === STORAGE_KEY_TREATMENT_PLAN_SETTINGS) m.set(k, opts.regionMacroIds ? { ...TP_SETTINGS, regionMacroIds: opts.regionMacroIds } : TP_SETTINGS);
       }
       return { ok: true, data: m };
     },
@@ -796,6 +798,65 @@ async function runTests() {
     const confOff = okData(await runTool(confirmApplyTreatmentPlanTool, fxOff.caller, { confirm_token: prevOff.confirm_token as string }, NOW));
     const firstOff = fxOff.encounters.find((e) => e.id === (confOff.created_encounters as Array<Record<string, unknown>>)[0].encounter_id)!;
     assert.match(plain(firstOff.soap.objective), /Neurological Assessment/);
+  });
+
+  await test("8. TREAT-07 / TREAT-08: generic ADJ and TPT are auto-resolved in preview and saved the same way", async () => {
+    const options = ["ADJ (1-2)", "ADJ (3-4)", "ADJ (Extremity)", "TPT", "TPT w/CMT", "Manual Traction", "Manual Traction w/CMT", "EMS"];
+    const codes: Record<string, string> = { "ADJ (1-2)": "98940", "ADJ (3-4)": "98941", "ADJ (Extremity)": "98943", EMS: "97014" };
+    const names = ["Cervical", "Lumbar", "Hip", "Knee"];
+    const macroLibrary = {
+      folders: MACRO_LIBRARY.folders,
+      templates: names.map((name) => ({
+        id: "mac-" + name.toLowerCase(),
+        section: "plan",
+        folderId: "fld-plan",
+        buttonName: name,
+        active: true,
+        body: `<p>${name}: [[tx]]</p>`,
+        questions: [{
+          id: "tx", key: "treatments", label: "Treatments Performed", type: "multi", options, linksCharges: true,
+          optionCharges: Object.fromEntries(options.map((o) => [o, { procedureCode: codes[o] ?? "97140", name: o, unitPrice: 50 }])),
+        }],
+      })),
+    };
+    const fx = buildFixture({ macroLibrary, regionMacroIds: macroLibrary.templates.map((t) => t.id) });
+    const preview = okData(await runTool(applyTreatmentPlanTool, fx.caller, {
+      patient: "Jane Doe",
+      start_date: "07/23/2026",
+      end_date: "08/19/2026",
+      days: {
+        Mon: { regions: ["Cervical", "Lumbar", "Hip"], modalities: ["ADJ", "TPT"] },
+        Wed: [
+          { region: "Cervical", modalities: ["Adjustment", "Manual Traction"] },
+          { region: "Hip", modalities: ["Chiropractic Adjustment"] },
+          { region: "Knee", modalities: ["adj", "TPT"] },
+          { region: "Lumbar", modalities: ["TPT", "Manual Traction"] },
+        ],
+      },
+      copy_from_day: "Mon",
+      copy_to_days: ["Thu"],
+    }, NOW));
+    const days = (preview.treatment_plan as { days: Record<string, Array<{ region: string; modalities: string[] }>> }).days;
+    const of = (d: string) => Object.fromEntries(days[d].map((r) => [r.region, r.modalities]));
+    const mon = { Cervical: ["ADJ (3-4)", "TPT w/CMT"], Lumbar: ["ADJ (3-4)", "TPT w/CMT"], Hip: ["ADJ (3-4)", "TPT w/CMT"] };
+    assert.deepEqual(of("Mon"), mon);
+    assert.deepEqual(of("Thu"), mon);
+    assert.deepEqual(of("Wed"), {
+      Cervical: ["ADJ (1-2)", "Manual Traction w/CMT"],
+      Hip: ["ADJ (1-2)"],
+      Knee: ["ADJ (Extremity)", "TPT w/CMT"],
+      Lumbar: ["TPT", "Manual Traction"],
+    });
+    const rules = new Set((preview.auto_treatment_rules as Array<{ rule: string }>).map((c) => c.rule));
+    assert.deepEqual([...rules].sort(), ["TREAT-07", "TREAT-08"]);
+
+    const confirmed = okData(await runTool(confirmApplyTreatmentPlanTool, fx.caller, { confirm_token: preview.confirm_token as string }, NOW));
+    const saved = fx.getPlans()["pt-jane"][0];
+    assert.deepEqual(saved.days[1].map((r) => r.treatments), Object.values(mon));
+    const created = (confirmed.created_encounters as Array<{ encounter_id: string }>).map((c) => fx.encounters.find((e) => e.id === c.encounter_id)!);
+    assert.ok(created.some((e) => /ADJ \(3-4\)/.test(e.soap.plan) && /TPT w\/CMT/.test(e.soap.plan)));
+    assert.ok(created.some((e) => /ADJ \(Extremity\)/.test(e.soap.plan) && /Manual Traction w\/CMT/.test(e.soap.plan)));
+    assert.match(mcpInstructions(true, true), /pass a plain 'ADJ' as the modality/);
   });
 
   console.log(`All ${passed} mcp-treatment-plan tests passed!`);
