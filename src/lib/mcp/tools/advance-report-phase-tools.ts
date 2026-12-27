@@ -76,6 +76,7 @@ import {
   resolveBlockTreatmentPlan,
 } from "@/lib/mcp/tools/finish-block-tools";
 import { MISSING_PATIENT } from "@/lib/mcp/tools/patient-arg";
+import { findShockwaveEmsConflict, shockwaveEmsBlockRefusal } from "@/lib/tits-shockwave-ems";
 import { pickCase } from "@/lib/mcp/tools/referral-write-tools";
 import {
   applyReexamAssessmentAndPlanRules,
@@ -630,6 +631,10 @@ export const advanceReportPhaseTool: ToolDef = {
         includeFuture: blkIn.include_future === true,
       });
 
+      if (blockPlan.shockwave_ems_conflicts.length) {
+        return { ok: false, reason: "input", refusal: shockwaveEmsBlockRefusal(blockPlan.shockwave_ems_conflicts) };
+      }
+
       payload.treatment_block = {
         start_date_iso: startIso,
         end_date_iso: endIso,
@@ -900,6 +905,46 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
       patient: { id: patient.id, name: p.patient_name },
     };
 
+    // TREAT-09: refuse before any phase writes, in case the plan changed since the preview.
+    if (p.treatment_block) {
+      const tb = p.treatment_block;
+      const patientPlans = cfg.treatmentPlansByPatient[patient.id] ?? [];
+      const plan = patientPlans.find((tp) => tp.id === tb.treatment_plan_id);
+      const macroById = new Map(cfg.macroLibrary.templates.map((t) => [t.id, t]));
+      const anyConflict = patientPlans.some((tp) =>
+        Object.values(tp.days ?? {}).some((regions) => findShockwaveEmsConflict(regions ?? [], (id) => macroById.get(id))),
+      );
+      if (plan && anyConflict) {
+        const [encRes, apptRes] = await Promise.all([earlyChart ?? readChart(), earlyAppts ?? readAppts()]);
+        if (!encRes.ok || !apptRes.ok) return { ok: false, reason: "error", refusal: CANT_READ };
+        const encounters = sortEncountersChrono(encRes.data);
+        const sourceEnc = encounters.find((e) => e.id === tb.source_encounter_id);
+        if (sourceEnc) {
+          const check = planFinishBlock({
+            adjustmentHold: tb.adjustment_hold,
+            patient,
+            plan,
+            allPatientPlans: patientPlans,
+            sourceEncounter: sourceEnc,
+            encounters,
+            appointments: apptRes.data,
+            macroLibrary: cfg.macroLibrary,
+            billingLibrary: cfg.billingLibrary,
+            priceSchedules: cfg.priceSchedules,
+            tpSettings,
+            todayIso,
+            startDateIso: tb.start_date_iso,
+            endDateIso: tb.end_date_iso,
+            closeAndCheckout: tb.close_and_checkout,
+            includeFuture: tb.include_future,
+          });
+          if (check.shockwave_ems_conflicts.length) {
+            return { ok: false, reason: "conflict", refusal: shockwaveEmsBlockRefusal(check.shockwave_ems_conflicts) };
+          }
+        }
+      }
+    }
+
     // ---- Phase 1 Confirm: current_reexam ----
     if (p.current_reexam) {
       const cr = p.current_reexam;
@@ -1018,6 +1063,10 @@ export const confirmAdvanceReportPhaseTool: ToolDef = {
         closeAndCheckout: tb.close_and_checkout,
         includeFuture: tb.include_future,
       });
+
+      if (blockPlan.shockwave_ems_conflicts.length) {
+        return { ok: false, reason: "conflict", refusal: shockwaveEmsBlockRefusal(blockPlan.shockwave_ems_conflicts) };
+      }
 
       // Step 2a: Check In scheduled visits (runs alongside the fill below)
       const checkIns = tb.check_in_scheduled

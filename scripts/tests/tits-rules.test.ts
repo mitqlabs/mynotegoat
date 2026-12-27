@@ -14,6 +14,7 @@ import { normalizeImagingFindingsText } from "../../src/lib/imaging-findings-tex
 import { getDefaultMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "../../src/lib/macro-templates";
 import { ADJ_COUNT_REGIONS, applyAutoTreatmentRules, AUTO_ADJ, isGenericAdjustment, type TreatmentChoices } from "../../src/lib/tits-auto-treatments";
 import { buildPlanSnippetsFromCoverage } from "../../src/lib/treatment-plan-fill";
+import { findShockwaveEmsConflict, isEmsName, isShockwaveName, shockwaveEmsBlockRefusal, shockwaveEmsPlanRefusal } from "../../src/lib/tits-shockwave-ems";
 import type { TreatmentPlan, WeekdayRegion } from "../../src/lib/treatment-plans";
 import { buildAccess } from "../../src/lib/mcp/access";
 import { sortDiagnosisCodes } from "../../src/lib/mcp/diagnosis-order";
@@ -430,6 +431,42 @@ test("goat_get_tits_rules: read-only lookup with search, code and unused_only", 
   const unused = await ids({ unused_only: true });
   assert.ok(!unused.some((r) => r.id === "ROM-02" || r.id.startsWith("GEN-")));
   assert.equal((await run({ unused_only: true }, {} as TitsRuleUsageStore)).ok, false);
+});
+
+// ---- TREAT-09: Shockwave and EMS never together ----
+const conflictOf = (regions: WeekdayRegion[]) => findShockwaveEmsConflict(regions, (id) => OFFICE.templates.find((t) => t.id === id));
+
+test("TREAT-09: Shockwave and EMS on the same region or the same day conflict; other modalities do not", () => {
+  assert.deepEqual(conflictOf(dayOf({ Cervical: ["Shockwave", "EMS"] })), { shockwave_regions: ["Cervical"], ems_regions: ["Cervical"] });
+  assert.deepEqual(conflictOf(dayOf({ Cervical: ["Shockwave"], Lumbar: ["EMS"] })), { shockwave_regions: ["Cervical"], ems_regions: ["Lumbar"] });
+  assert.ok(conflictOf([{ macroId: planMacro("Knee").id, treatments: ["EMS"], sideTreatments: { left: [], right: ["Shockwave"] } }]));
+  assert.equal(conflictOf(dayOf({ Cervical: ["Shockwave"], Lumbar: ["IST", "LLLT", "Neuromuscular Re-Education"] })), null);
+  assert.equal(conflictOf(dayOf({ Cervical: ["EMS"], Lumbar: ["EMS"] })), null);
+  const q = planMacro("Cervical").questions.find((x) => x.linksCharges)!;
+  const named = (fn: (s: string) => boolean) => (q.options ?? []).filter((o) => fn(o) || fn(q.optionCharges?.[o]?.name ?? ""));
+  assert.deepEqual(named(isEmsName), ["EMS"]);
+  assert.deepEqual(named(isShockwaveName), ["Shockwave"]);
+  for (const name of ["EMS", "E-Stim", "Electrical Muscle Stimulation"]) assert.ok(isEmsName(name), name);
+  for (const name of ["IST", "Inter-Segmental Traction", "Ultrasound", "Neuromuscular Re-Education"]) assert.ok(!isEmsName(name), name);
+});
+
+test("TREAT-09: the guard is counted even though the call is refused", async () => {
+  const conflict = conflictOf(dayOf({ Cervical: ["Shockwave", "EMS"] }))!;
+  const { fired, result } = await collectTitsRules(async () => shockwaveEmsPlanRefusal("Monday", conflict));
+  assert.deepEqual(fired, ["TREAT-09"]);
+  assert.match(result, /Monday has both Shockwave on Cervical and EMS on Cervical/);
+  assert.match(shockwaveEmsBlockRefusal([{ date_us: "12/07/2026", conflict }]), /12\/07\/2026.*Nothing was saved/);
+  const { state, store } = memoryStore();
+  const guardTool = {
+    ...getTitsRulesTool,
+    async run() {
+      noteTitsRule("ROM-02");
+      return { ok: false as const, reason: "input" as const, refusal: shockwaveEmsPlanRefusal("Monday", conflict) };
+    },
+  };
+  assert.equal((await runTool(guardTool, toolCaller(store), {}, new Date())).ok, false);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(Object.keys(state.usage), ["TREAT-09"]);
 });
 
 // ---- the registry itself ----

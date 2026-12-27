@@ -859,6 +859,49 @@ async function runTests() {
     assert.match(mcpInstructions(true, true), /pass a plain 'ADJ' as the modality/);
   });
 
+  await test("9. TREAT-09: Shockwave and EMS on the same day are refused; different days are allowed", async () => {
+    const options = ["Shockwave", "EMS", "IST"];
+    const macroLibrary = {
+      folders: MACRO_LIBRARY.folders,
+      templates: ["Cervical", "Lumbar"].map((name) => ({
+        id: "mac-" + name.toLowerCase(),
+        section: "plan",
+        folderId: "fld-plan",
+        buttonName: name,
+        active: true,
+        body: `<p>${name}: [[tx]]</p>`,
+        questions: [{
+          id: "tx", key: "treatments", label: "Treatments Performed", type: "multi", options, linksCharges: true,
+          optionCharges: Object.fromEntries(options.map((o) => [o, { procedureCode: "97000", name: o, unitPrice: 50 }])),
+        }],
+      })),
+    };
+    const fx = buildFixture({ macroLibrary });
+    const preview = (days: Record<string, unknown>) =>
+      runTool(applyTreatmentPlanTool, fx.caller, { patient: "Jane Doe", start_date: "07/23/2026", end_date: "08/19/2026", days }, NOW);
+
+    const sameRegion = await preview({ Mon: [{ region: "Cervical", modalities: ["Shockwave", "EMS"] }] });
+    assert.equal(sameRegion.ok, false);
+    if (!sameRegion.ok) assert.match(sameRegion.refusal, /Monday has both Shockwave on Cervical and EMS on Cervical.*TREAT-09.*Nothing was saved/);
+
+    const sameDay = await preview({ Wed: [{ region: "Cervical", modalities: ["Shockwave"] }, { region: "Lumbar", modalities: ["EMS"] }] });
+    assert.equal(sameDay.ok, false);
+    if (!sameDay.ok) assert.match(sameDay.refusal, /Wednesday has both Shockwave on Cervical and EMS on Lumbar/);
+
+    const shorthand = await preview({ Thu: { regions: ["Cervical", "Lumbar"], modalities: ["Shockwave", "EMS"] } });
+    assert.equal(shorthand.ok, false);
+    assert.equal(fx.getPlanWriteCalls(), 0);
+
+    const split = okData(await preview({
+      Mon: [{ region: "Cervical", modalities: ["Shockwave", "IST"] }],
+      Tue: [{ region: "Cervical", modalities: ["EMS"] }],
+      Wed: [{ region: "Cervical", modalities: ["Shockwave"] }],
+      Thu: [{ region: "Lumbar", modalities: ["EMS"] }],
+    }));
+    const confirmed = okData(await runTool(confirmApplyTreatmentPlanTool, fx.caller, { confirm_token: split.confirm_token as string }, NOW));
+    assert.equal(confirmed.saved, true);
+  });
+
   console.log(`All ${passed} mcp-treatment-plan tests passed!`);
 }
 

@@ -21,6 +21,7 @@
 import { asMriReferrals } from "@/lib/mcp/tools/report-fast-path-tools";
 import { adjustmentHoldShape, hasAdjustment, isAdjustmentHeld, noteAdjustmentHeld, resolveAdjustmentHold, stripAdjustmentCharges, treatmentVisitDatesOf, type AdjustmentHold } from "@/lib/tits-adjustment-hold";
 import { noteTitsRule } from "@/lib/tits-rule-hits";
+import { findShockwaveEmsConflict, shockwaveEmsBlockRefusal, type ShockwaveEmsVisitConflict } from "@/lib/tits-shockwave-ems";
 import { checkInQuestion } from "@/lib/mcp/tits-check-in";
 import { applyMriSentAssessment } from "@/lib/mcp/tits-mri-sent";
 import { z } from "zod";
@@ -156,6 +157,8 @@ export interface FinishBlockPlanResult {
   visits: PlannedBlockVisit[];
   blocked_missing_charges: BlockedMissingChargeVisit[];
   skipped: SkippedBlockVisit[];
+  /** TREAT-09: visits whose Treatment Plan day has both Shockwave and EMS. Callers refuse the block. */
+  shockwave_ems_conflicts: ShockwaveEmsVisitConflict[];
   untouched_counts: {
     canceled: number;
     no_show: number;
@@ -336,6 +339,7 @@ export function planFinishBlock(input: {
   const visits: PlannedBlockVisit[] = [];
   const blockedMissingCharges: BlockedMissingChargeVisit[] = [];
   const skipped: SkippedBlockVisit[] = [];
+  const shockwaveEmsConflicts: ShockwaveEmsVisitConflict[] = [];
   const untouchedCounts = {
     canceled: 0,
     no_show: 0,
@@ -478,6 +482,11 @@ export function planFinishBlock(input: {
     let planRegionsCount = 0;
     let nextRuns: EncounterMacroRunRecord[] = [...copied.macroRuns];
     if (applyPlanSnippets) {
+      const conflict = findShockwaveEmsConflict(coverage.regions, (id) => {
+        const macro = macroLibraryById.get(id);
+        return macro?.active ? macro : null;
+      });
+      if (conflict) shockwaveEmsConflicts.push({ date_us: dateUs, conflict });
       const decompIndex = countPriorEncountersInPlanRange(knownForDecomp, coverage.plan, patient.id, dateUs);
       const snippets = buildPlanSnippetsFromCoverage({
         coverage,
@@ -563,6 +572,7 @@ export function planFinishBlock(input: {
     visits,
     blocked_missing_charges: blockedMissingCharges,
     skipped,
+    shockwave_ems_conflicts: shockwaveEmsConflicts,
     untouched_counts: untouchedCounts,
   };
 }
@@ -726,6 +736,10 @@ export const finishTreatmentBlockTool: ToolDef = {
       closeAndCheckout: args.close_and_checkout,
       includeFuture: args.include_future,
     });
+
+    if (planned.shockwave_ems_conflicts.length) {
+      return { ok: false, reason: "input", refusal: shockwaveEmsBlockRefusal(planned.shockwave_ems_conflicts) };
+    }
 
     if (planned.visits.length > MAX_VISITS) {
       return {
@@ -904,6 +918,26 @@ export const confirmFinishTreatmentBlockTool: ToolDef = {
     const priceSchedules = normalizePriceSchedules(kv.get(PRICE_SCHEDULES_KEY));
     const tpSettings = normalizeTreatmentPlanSettings(kv.get(STORAGE_KEY_TREATMENT_PLAN_SETTINGS));
     const plansForCoverage = [plan, ...patientPlans.filter((pl) => pl.id !== plan.id)];
+
+    // TREAT-09: re-check before anything is written, in case the plan changed since the preview.
+    const conflicts: ShockwaveEmsVisitConflict[] = [];
+    for (const v of p.visits) {
+      const coverage = resolvePlanCoverageForDate(plansForCoverage, v.date_us);
+      if (!coverage) continue;
+      if (v.action === "update") {
+        const enc = encRes.data.find((e) => e.id === v.existing_encounter_id);
+        if (!enc || enc.signed) continue;
+        const held = isAdjustmentHeld(p.adjustment_hold, v.date_us);
+        const applyPlan = (held && hasAdjustment(enc)) || !(enc.soap.plan ?? "").trim() || !assessEncounterCharges(enc.charges).hasValidCharges || tpSettings.planOverridesSalt;
+        if (!applyPlan) continue;
+      }
+      const conflict = findShockwaveEmsConflict(coverage.regions, (id) => {
+        const macro = macroLibraryById.get(id);
+        return macro?.active ? macro : null;
+      });
+      if (conflict) conflicts.push({ date_us: v.date_us, conflict });
+    }
+    if (conflicts.length) return { ok: false, reason: "conflict", refusal: shockwaveEmsBlockRefusal(conflicts) };
 
     // ---- Step 1: Bulk Check In Scheduled visits (parallel CAS updates, alongside the fill) ----
     const checkedInIds: string[] = [];

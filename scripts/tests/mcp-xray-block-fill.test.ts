@@ -677,6 +677,30 @@ test("goat_report_session_plan surfaces xray_summary hint (non-breaking)", async
   assert.ok(d.mri_summary, "mri_summary must remain");
 });
 
+test("TREAT-09 advance report phase: Shockwave and EMS on one day are refused before anything is saved", async () => {
+  const env = makeEnv();
+  const re1Id = await makeReexam(env);
+  const macros = structuredClone(MACROS) as Array<{ id: string; questions: Array<{ options: string[] }> }>;
+  macros.find((m) => m.id === "m-plan-cmt")!.questions[0].options.push("Shockwave", "EMS");
+  env.kv.set("casemate.macro-library.v1", { templates: macros, saltDefaults: {} });
+  const args = {
+    patient_id: "pt-solis",
+    current_reexam: { encounter_id: re1Id, close_and_checkout: true },
+    treatment_block: { start_date: "08/06/2026", end_date: "09/04/2026" },
+  };
+  const good = unwrapData(await runTool(advanceReportPhaseTool, env.caller, args));
+  const plans = env.kv.get("casemate.treatment-plans.v1") as Record<string, Array<{ days: Record<number, Array<{ macroId: string; treatments: string[] }>> }>>;
+  plans["pt-solis"][0].days[3] = [{ macroId: "m-plan-cmt", treatments: ["CMT 3-4", "Shockwave", "EMS"] }];
+  const before = JSON.stringify([env.encounters, env.appointments]);
+  const prev = await runTool(advanceReportPhaseTool, env.caller, args);
+  assert.equal(prev.ok, false);
+  if (!prev.ok) assert.match(prev.refusal, /TREAT-09/);
+  const conf = await runTool(confirmAdvanceReportPhaseTool, env.caller, { confirm_token: String(good.confirm_token) });
+  assert.equal(conf.ok, false);
+  if (!conf.ok) assert.match(conf.refusal, /TREAT-09/);
+  assert.equal(JSON.stringify([env.encounters, env.appointments]), before, "the Re-Exam was not saved either");
+});
+
 async function main() {
   let passed = 0;
   let failed = 0;

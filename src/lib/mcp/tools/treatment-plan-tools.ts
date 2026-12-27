@@ -18,6 +18,7 @@
  * Zero AI calls, zero service role. Never touches signed encounters.
  */
 import { applyMriSentAssessment } from "@/lib/mcp/tits-mri-sent";
+import { findShockwaveEmsConflict, shockwaveEmsPlanRefusal } from "@/lib/tits-shockwave-ems";
 import {
   applyAutoTreatmentRules,
   AUTO_ADJ,
@@ -30,7 +31,7 @@ import { z } from "zod";
 import { normalizeBillingMacroLibrary } from "@/lib/billing-macros";
 import { contentFingerprint } from "@/lib/encounter-copy-forward";
 import { createEncounterId, encounterSections, type EncounterMacroRunRecord } from "@/lib/encounter-notes";
-import { normalizeMacroLibrary, type MacroRenderContext } from "@/lib/macro-templates";
+import { normalizeMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "@/lib/macro-templates";
 import { dateKey, normalizePriceSchedules, toUsDateString } from "@/lib/price-schedules";
 import {
   appendPlanSnippetsToSoap,
@@ -43,6 +44,7 @@ import {
   planFillVisitsForBlock,
   reconcileLinkedChargesPure,
   resolvePlanCoverageForDate,
+  WEEKDAY_FULL_NAMES,
   WEEKDAY_SHORT_NAMES,
   type PlannedFillVisit,
   type TreatmentPlanCatalog,
@@ -365,6 +367,16 @@ function buildValidatedPlanDays(input: {
   return { ok: true, days, autoChanges };
 }
 
+/** TREAT-09: the first weekday of a plan that has both Shockwave and EMS, as a refusal. */
+function planShockwaveEmsRefusal(days: Record<number, WeekdayRegion[]>, macroLibrary: MacroLibraryConfig): string | null {
+  const byId = new Map(macroLibrary.templates.map((m) => [m.id, m]));
+  for (const [day, regions] of Object.entries(days ?? {})) {
+    const conflict = findShockwaveEmsConflict(regions ?? [], (id) => byId.get(id));
+    if (conflict) return shockwaveEmsPlanRefusal(WEEKDAY_FULL_NAMES[Number(day)] ?? day, conflict);
+  }
+  return null;
+}
+
 function buildValidatedDecompression(
   input: DecompressionInput | undefined,
   catalog: TreatmentPlanCatalog,
@@ -464,7 +476,7 @@ export const applyTreatmentPlanTool: ToolDef = {
   area: "encounters",
   gate: encounterWriteGate,
   description:
-    "Step 1 of 2 (saves nothing). Validates a patient's Treatment Plan (start/end dates, weekdays, body regions, modalities, optional copy_from_day/copy_to_days and spinal decompression) against NoteGoat's exact Treatment Plan Settings, dry-runs NoteGoat's Fill Treatment Plan rules to show every visit that will be created, updated, or skipped (never touching signed encounters), and returns a confirm_token. A generic 'ADJ' / 'Adjustment' modality is auto-resolved (TREAT-08): only Cervical, Thoracic, Lumbar and Hip count, 1-2 of them that day = ADJ (1-2), 3-4 = ADJ (3-4); every other region gets ADJ (Extremity). TPT / Manual Traction on an adjusted region become TPT w/CMT / Manual Traction w/CMT (TREAT-07). Show the preview to the user and ONLY call goat_confirm_apply_treatment_plan after a clear yes.",
+    "Step 1 of 2 (saves nothing). Validates a patient's Treatment Plan (start/end dates, weekdays, body regions, modalities, optional copy_from_day/copy_to_days and spinal decompression) against NoteGoat's exact Treatment Plan Settings, dry-runs NoteGoat's Fill Treatment Plan rules to show every visit that will be created, updated, or skipped (never touching signed encounters), and returns a confirm_token. A generic 'ADJ' / 'Adjustment' modality is auto-resolved (TREAT-08): only Cervical, Thoracic, Lumbar and Hip count, 1-2 of them that day = ADJ (1-2), 3-4 = ADJ (3-4); every other region gets ADJ (Extremity). TPT / Manual Traction on an adjusted region become TPT w/CMT / Manual Traction w/CMT (TREAT-07). Shockwave and EMS are refused on the same day (TREAT-09). Show the preview to the user and ONLY call goat_confirm_apply_treatment_plan after a clear yes.",
   input: z.object({
     ...tpPatientLookupShape,
     start_date: z.string().trim().min(1).max(40).describe("Plan start date (MM/DD/YYYY or YYYY-MM-DD, inclusive)."),
@@ -608,6 +620,8 @@ export const applyTreatmentPlanTool: ToolDef = {
     if (!validatedDays.ok) {
       return { ok: false, reason: "input", refusal: validatedDays.error };
     }
+    const conflictRefusal = planShockwaveEmsRefusal(validatedDays.days, macroLibrary);
+    if (conflictRefusal) return { ok: false, reason: "input", refusal: conflictRefusal };
 
     const validatedDecomp = buildValidatedDecompression(args.decompression, catalog);
     if (!validatedDecomp.ok) {
@@ -903,6 +917,9 @@ export const confirmApplyTreatmentPlanTool: ToolDef = {
         refusal: "The source encounter is no longer available, so nothing was saved. Run a fresh preview.",
       };
     }
+
+    const conflictRefusal = planShockwaveEmsRefusal(p.plan.days, normalizeMacroLibrary(kv.get(MACRO_LIBRARY_KEY)));
+    if (conflictRefusal) return { ok: false, reason: "input", refusal: conflictRefusal };
 
     // 1. Save Treatment Plan to casemate.treatment-plans.v1 with 3-try CAS retry & idempotency.
     let planSaved = false;
