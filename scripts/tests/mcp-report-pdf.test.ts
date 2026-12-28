@@ -473,6 +473,7 @@ test("Full flow: preview with Decompression = Yes + Billing + Outlook R&B underl
       how_many_treatments: "ten to twelve",
       spine_region: "cervical and lumbar",
       attach_billing: true,
+      include_pdf_base64: true,
       email_template_body: "Hello,\n\nPlease find attached the Report & Bills (R&B) for _____.\n\nBest,\nDr. Mike",
     },
     NOW,

@@ -184,6 +184,7 @@ async function readFile(caller: McpCaller, a: z.infer<typeof readInput>): Promis
   }
   const f = hits[0];
   const max = a.max_chars ?? READ_FILE_DEFAULT_CHARS;
+  const link = await signedLink(caller, f);
   const base = {
     patient: displayName(p.full_name),
     patient_id: p.id,
@@ -195,10 +196,10 @@ async function readFile(caller: McpCaller, a: z.infer<typeof readInput>): Promis
     size_kb: f.sizeBytes ? Math.max(1, Math.round(f.sizeBytes / 1024)) : null,
     added: f.createdAt ? usDate(f.createdAt.slice(0, 10)) : "",
   };
-  const done = (data: Record<string, unknown>): ToolResult => ({ ok: true, about, data: { ...base, ...data } });
+  const done = (data: Record<string, unknown>): ToolResult => ({ ok: true, about, data: { ...base, ...link, ...data } });
 
   if (f.sizeBytes && f.sizeBytes > MAX_READ_BYTES) {
-    return done({ readable: false, image_only: false, text: "", truncated: false, page_count: null, message: "That file is too large for G.O.A.T.+ to read (over 25 MB).", ...(await signedLink(caller, f)) });
+    return done({ readable: false, image_only: false, text: "", truncated: false, page_count: null, message: "That file is too large for G.O.A.T.+ to read (over 25 MB)." });
   }
 
   if (isPdfMeta(f) || isImageMeta(f)) {
@@ -218,10 +219,9 @@ async function readFile(caller: McpCaller, a: z.infer<typeof readInput>): Promis
         text: "",
         truncated: false,
         message: "This " + (isPdfMeta(f) ? "PDF is a scan" : "file is an image") + " with no readable text saved yet. Open it in NoteGoat (G.O.A.T. reads it with OCR there) or open the download link.",
-        ...(await signedLink(caller, f)),
       });
     }
-    return done({ readable: false, image_only: false, page_count: null, text: "", truncated: false, message: "G.O.A.T. couldn't read that file just now." + (res.error ? "" : " It may no longer be in storage."), ...(status === "failed" ? await signedLink(caller, f) : {}) });
+    return done({ readable: false, image_only: false, page_count: null, text: "", truncated: false, message: "G.O.A.T. couldn't read that file just now." + (res.error ? "" : " It may no longer be in storage.") });
   }
 
   if (isTextMeta(f)) {
@@ -248,7 +248,6 @@ async function readFile(caller: McpCaller, a: z.infer<typeof readInput>): Promis
     text: "",
     truncated: false,
     message: "G.O.A.T.+ can read PDFs, images (when text was saved), and plain text, CSV, JSON files. This file type isn't supported for reading.",
-    ...(await signedLink(caller, f)),
   });
 }
 
@@ -258,12 +257,108 @@ export const readFileTool: ToolDef<typeof readInput> = {
   description:
     "Read the text of ONE file in a patient's Patient Files, e.g. an MRI report, X-Ray report, specialist note, or intake PDF. Read-only: saves and changes nothing. " +
     "Give the patient (id or name) and file (file_id, exact name, or part of the name from goat_list_files). Returns file_id, name, category (folder), mime_type, page_count, truncated and text. " +
-    "Scanned or image-only files come back with image_only: true and a short-lived download link when one can be made. If several files match, returns the matches to choose from.",
+    "Scanned or image-only files come back with image_only: true. Every opened file also gets a 15-minute download_url when one can be made. If several files match, returns the matches to choose from.",
   kind: "read",
   area: "myFiles",
   input: readInput,
   run: readFile,
 };
 
-export const READ_FILE_TOOLS: ToolDef[] = [readFileTool as unknown as ToolDef];
+const MAX_INLINE_BYTES = 750 * 1024;
+
+const downloadInput = z.object({
+  ...patientLookupShape,
+  file: z.string().min(1).max(240).optional().describe("The file's file_id, its exact name, or part of its name as goat_list_files shows it (e.g. \"Discharge\")."),
+  file_id: z.string().min(1).max(240).optional().describe("Same as file, when you have the file_id."),
+  file_name: z.string().min(1).max(240).optional().describe("Same as file, by name."),
+  include_base64: z.boolean().optional().describe("Default false. Only when true are the file's bytes also sent inline as base64 (up to 750 KB)."),
+});
+
+async function downloadFile(caller: McpCaller, a: z.infer<typeof downloadInput>): Promise<ToolResult> {
+  if (!caller.access.canView("patients")) return { ok: false, reason: "area", refusal: FILES_NO_PATIENTS };
+  if (caller.access.sectionHidden("patientFiles")) return { ok: false, reason: "area", refusal: FILES_HIDDEN };
+  const who = patientArgOf(a);
+  if (!who) return { ok: false, reason: "input", refusal: MISSING_PATIENT };
+  const want = (a.file ?? a.file_id ?? a.file_name ?? "").trim();
+
+  const patients = await loadPatients(caller);
+  if (!patients) return { ok: false, refusal: CANT_VERIFY };
+  const pick = pickPatient(caller, patients, who);
+  if (!("patient" in pick)) return pick;
+  const p = pick.patient;
+  const [kv, files] = await Promise.all([loadKv(caller, [KEYS.files]), caller.reader.files(caller.workspaceId)]);
+  if (!kv || !files.ok) return { ok: false, refusal: CANT_VERIFY };
+  const mine = readablePatientFiles(kv.get(KEYS.files), files.data, p.id);
+  const name = displayName(p.full_name);
+  const about = { id: p.id, name };
+
+  if (!want) {
+    return { ok: true, about, data: { needs_choice: true, question: "Which file should G.O.A.T. download? Give its name or file_id.", patient: name, files: mine.map(fileSummary) } };
+  }
+  let hits = mine.filter((f) => f.id === want);
+  if (!hits.length) hits = mine.filter((f) => norm(f.name) === norm(want));
+  if (!hits.length) hits = mine.filter((f) => norm(f.name).includes(norm(want)));
+  if (!hits.length) {
+    return { ok: true, about, data: { found: false, message: name + "'s Patient Files has no file matching \"" + want + "\".", patient: name, files: mine.map(fileSummary) } };
+  }
+  if (hits.length > 1) {
+    return { ok: true, about, data: { needs_choice: true, question: "More than one of " + name + "'s files matches \"" + want + "\". Ask which one.", matches: hits.map(fileSummary) } };
+  }
+  const f = hits[0];
+  const link = await signedLink(caller, f);
+  if (!link.download_url) {
+    return { ok: false, reason: "error", refusal: "G.O.A.T. couldn't make a download link for \"" + f.name + "\" just now. It may no longer be in storage." };
+  }
+
+  let sizeBytes = f.sizeBytes || 0;
+  const extra: Record<string, unknown> = {};
+  if ((a.include_base64 === true || !sizeBytes) && caller.reader.downloadFile) {
+    if (a.include_base64 === true && sizeBytes > MAX_INLINE_BYTES) {
+      extra.base64_omitted = "Too large to send inline; use download_url.";
+    } else {
+      const dl = await caller.reader.downloadFile(f.storagePath);
+      if (dl.ok && dl.data) {
+        sizeBytes = dl.data.byteLength;
+        if (a.include_base64 === true) {
+          if (sizeBytes <= MAX_INLINE_BYTES) extra.base64 = Buffer.from(dl.data).toString("base64");
+          else extra.base64_omitted = "Too large to send inline; use download_url.";
+        }
+      } else if (a.include_base64 === true) {
+        extra.base64_omitted = "Couldn't read the file just now; use download_url.";
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    about,
+    data: {
+      patient: name,
+      patient_id: p.id,
+      file_id: f.id,
+      file_name: f.name,
+      folder: f.folder,
+      mime_type: f.mimeType || (isPdfMeta(f) ? "application/pdf" : "application/octet-stream"),
+      size_bytes: sizeBytes || null,
+      download_url: link.download_url,
+      expires_in_seconds: LINK_SECONDS,
+      ...extra,
+    },
+  };
+}
+
+export const downloadFileTool: ToolDef<typeof downloadInput> = {
+  name: "goat_download_file",
+  title: "Download Patient File",
+  description:
+    "Get a 15-minute signed download_url for ONE existing file in a patient's Patient Files (e.g. a Discharge PDF saved from the NoteGoat website) so it can be attached to an Outlook DRAFT. Read-only: saves and changes nothing. " +
+    "Give the patient (id or name) and file (file_id, exact name, or part of the name from goat_list_files). Returns file_name, mime_type, size_bytes, download_url and expires_in_seconds. " +
+    "Inline base64 is only included with include_base64: true. If several files match, returns the matches to choose from.",
+  kind: "read",
+  area: "myFiles",
+  input: downloadInput,
+  run: downloadFile,
+};
+
+export const READ_FILE_TOOLS: ToolDef[] = [readFileTool as unknown as ToolDef, downloadFileTool as unknown as ToolDef];
 
