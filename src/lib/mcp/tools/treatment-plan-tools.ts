@@ -367,7 +367,7 @@ function buildValidatedPlanDays(input: {
   return { ok: true, days, autoChanges };
 }
 
-/** TREAT-09: the first weekday of a plan that has both Shockwave and EMS, as a refusal. */
+/** TREAT-09: the first weekday of a plan with conflicting modalities from the same group on the same region, as a refusal. */
 function planShockwaveEmsRefusal(days: Record<number, WeekdayRegion[]>, macroLibrary: MacroLibraryConfig): string | null {
   const byId = new Map(macroLibrary.templates.map((m) => [m.id, m]));
   for (const [day, regions] of Object.entries(days ?? {})) {
@@ -476,7 +476,7 @@ export const applyTreatmentPlanTool: ToolDef = {
   area: "encounters",
   gate: encounterWriteGate,
   description:
-    "Step 1 of 2 (saves nothing). Validates a patient's Treatment Plan (start/end dates, weekdays, body regions, modalities, optional copy_from_day/copy_to_days and spinal decompression) against NoteGoat's exact Treatment Plan Settings, dry-runs NoteGoat's Fill Treatment Plan rules to show every visit that will be created, updated, or skipped (never touching signed encounters), and returns a confirm_token. A generic 'ADJ' / 'Adjustment' modality is auto-resolved (TREAT-08): only Cervical, Thoracic, Lumbar and Hip count, 1-2 of them that day = ADJ (1-2), 3-4 = ADJ (3-4); every other region gets ADJ (Extremity). TPT / Manual Traction on an adjusted region become TPT w/CMT / Manual Traction w/CMT (TREAT-07). Shockwave and EMS are refused on the same day (TREAT-09). Show the preview to the user and ONLY call goat_confirm_apply_treatment_plan after a clear yes.",
+    "Step 1 of 2 (saves nothing). Validates a patient's Treatment Plan (start/end dates, weekdays, body regions, modalities, optional copy_from_day/copy_to_days and spinal decompression) against NoteGoat's exact Treatment Plan Settings, dry-runs NoteGoat's Fill Treatment Plan rules to show every visit that will be created, updated, or skipped (never touching signed encounters), and returns a confirm_token. A generic 'ADJ' / 'Adjustment' modality is auto-resolved (TREAT-08): only Cervical, Thoracic, Lumbar and Hip count, 1-2 of them that day = ADJ (1-2), 3-4 = ADJ (3-4); every other region gets ADJ (Extremity). TPT / Manual Traction on an adjusted region become TPT w/CMT / Manual Traction w/CMT (TREAT-07). Two or more modalities from the same restricted group are refused on the same region on the same day (TREAT-09). Group A: Shockwave, EMS, and Ultrasound. Group B: LLLT (Low Level Laser Therapy) and Infrared. Different regions on the same day and combinations across groups are allowed; Left and Right are different regions, while bilateral or unsided regions include both sides. Show the preview to the user and ONLY call goat_confirm_apply_treatment_plan after a clear yes.",
   input: z.object({
     ...tpPatientLookupShape,
     start_date: z.string().trim().min(1).max(40).describe("Plan start date (MM/DD/YYYY or YYYY-MM-DD, inclusive)."),

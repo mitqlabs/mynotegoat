@@ -673,26 +673,56 @@ async function main() {
     });
   }
 
-  await runCase("TREAT-09 finish block: a saved plan with Shockwave and EMS on one day is refused and nothing is written", async () => {
+  await runCase("TREAT-09 finish block: restricted modalities on the same region and day are refused and nothing is written", async () => {
     const h = makeDemoHarness();
     const lib = h.kv["casemate.macro-library.v1"] as MacroLibraryConfig;
-    const q = lib.templates.find((t) => t.id === "macro-plan-cervical")!.questions[0];
-    q.options = [...(q.options ?? []), "Shockwave", "EMS"];
+    const cervical = lib.templates.find((t) => t.id === "macro-plan-cervical")!;
+    const q = cervical.questions[0];
+    q.options = [...(q.options ?? []), "Shockwave", "EMS", "Ultrasound", "LLLT", "Infrared", "IST"];
+    for (const name of ["Shoulder", "Lumbar"]) {
+      const copy = structuredClone(cervical);
+      copy.id = "macro-plan-" + name.toLowerCase();
+      copy.buttonName = name;
+      copy.body = "<p><strong>" + name + ":</strong> [[treatments]] performed.</p>";
+      if (name === "Shoulder") copy.questions.unshift({ id: "left_right", label: "Left/Right", options: ["Left", "Right"], multiSelect: false });
+      lib.templates.push(copy);
+    }
     const plan = (h.kv[STORAGE_KEY_TREATMENT_PLANS] as Record<string, TreatmentPlan[]>)["demo-pt-1"][0];
     const c = h.caller();
     const good = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1" }, NOW);
     assert.equal(good.ok, true, good.ok ? "" : good.refusal);
     if (!good.ok) return;
 
-    plan.days[3] = [{ macroId: "macro-plan-cervical", treatments: ["Shockwave", "EMS"] }];
     const before = JSON.stringify([h.encounters, h.appointments]);
-    const prev = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1" }, NOW);
-    assert.equal(prev.ok, false);
-    if (!prev.ok) assert.match(prev.refusal, /Shockwave on Cervical and EMS on Cervical.*TREAT-09/);
-    const conf = await runTool(confirmFinishTreatmentBlockTool as ToolDef, c, { confirm_token: (good.data as Record<string, unknown>).confirm_token as string }, NOW);
-    assert.equal(conf.ok, false);
-    if (!conf.ok) assert.match(conf.refusal, /TREAT-09/);
-    assert.equal(JSON.stringify([h.encounters, h.appointments]), before);
+    for (const [a, b] of [["Shockwave", "EMS"], ["Ultrasound", "EMS"], ["Ultrasound", "Shockwave"], ["LLLT", "Infrared"]]) {
+      plan.days[3] = [{ macroId: "macro-plan-cervical", treatments: [a, b] }];
+      const prev = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1" }, NOW);
+      const conf = await runTool(confirmFinishTreatmentBlockTool as ToolDef, c, { confirm_token: (good.data as Record<string, unknown>).confirm_token as string }, NOW);
+      for (const result of [prev, conf]) {
+        assert.equal(result.ok, false, a + " + " + b);
+        if (!result.ok) {
+          assert.ok(result.refusal.includes(a + " on Cervical") && result.refusal.includes(b + " on Cervical"), result.refusal);
+          assert.match(result.refusal, /\d{2}\/\d{2}\/\d{4}.*TREAT-09/);
+        }
+      }
+      assert.equal(JSON.stringify([h.encounters, h.appointments]), before);
+    }
+
+    const allowedDays: Array<TreatmentPlan["days"][number]> = [
+      [
+        { macroId: "macro-plan-shoulder", treatments: ["Shockwave"], answers: { left_right: ["Right"] } },
+        { macroId: "macro-plan-cervical", treatments: ["EMS"] },
+        { macroId: "macro-plan-lumbar", treatments: ["Ultrasound"] },
+      ],
+      [{ macroId: "macro-plan-cervical", treatments: ["LLLT"] }, { macroId: "macro-plan-lumbar", treatments: ["Infrared"] }],
+      [{ macroId: "macro-plan-cervical", treatments: ["LLLT", "EMS"] }],
+      [{ macroId: "macro-plan-cervical", treatments: ["Shockwave", "IST"] }],
+    ];
+    for (const day of allowedDays) {
+      plan.days[3] = day;
+      const allowed = await runTool(finishTreatmentBlockTool as ToolDef, c, { patient_id: "demo-pt-1" }, NOW);
+      assert.equal(allowed.ok, true, allowed.ok ? "" : allowed.refusal);
+    }
 
     plan.days[3] = [{ macroId: "macro-plan-cervical", treatments: ["Chiropractic Manipulation", "Shockwave"] }];
     plan.days[5] = [{ macroId: "macro-plan-cervical", treatments: ["Chiropractic Manipulation", "EMS"] }];

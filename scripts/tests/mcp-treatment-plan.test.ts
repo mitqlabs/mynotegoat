@@ -859,44 +859,67 @@ async function runTests() {
     assert.match(mcpInstructions(true, true), /pass a plain 'ADJ' as the modality/);
   });
 
-  await test("9. TREAT-09: Shockwave and EMS on the same day are refused; different days are allowed", async () => {
-    const options = ["Shockwave", "EMS", "IST"];
+  await test("9. TREAT-09: restricted groups are refused on the same region and day; different regions and days are allowed", async () => {
+    const options = ["Shockwave", "EMS", "Ultrasound", "LLLT", "Infrared", "IST"];
     const macroLibrary = {
       folders: MACRO_LIBRARY.folders,
-      templates: ["Cervical", "Lumbar"].map((name) => ({
+      templates: ["Cervical", "Thoracic", "Lumbar", "Shoulder"].map((name) => ({
         id: "mac-" + name.toLowerCase(),
         section: "plan",
         folderId: "fld-plan",
         buttonName: name,
         active: true,
-        body: `<p>${name}: [[tx]]</p>`,
-        questions: [{
-          id: "tx", key: "treatments", label: "Treatments Performed", type: "multi", options, linksCharges: true,
-          optionCharges: Object.fromEntries(options.map((o) => [o, { procedureCode: "97000", name: o, unitPrice: 50 }])),
-        }],
+        body: "<p>" + name + ": [[tx]]</p>",
+        questions: [
+          ...(name === "Shoulder" ? [{ id: "left_right", key: "left_right", label: "Left/Right", type: "single", options: ["Left", "Right", "Bilateral"], linksCharges: false }] : []),
+          {
+            id: "tx", key: "treatments", label: "Treatments Performed", type: "multi", options, linksCharges: true,
+            optionCharges: Object.fromEntries(options.map((o) => [o, { procedureCode: "97000", name: o, unitPrice: 50 }])),
+          },
+        ],
       })),
     };
-    const fx = buildFixture({ macroLibrary });
+    const fx = buildFixture({ macroLibrary, regionMacroIds: macroLibrary.templates.map((t) => t.id) });
     const preview = (days: Record<string, unknown>) =>
       runTool(applyTreatmentPlanTool, fx.caller, { patient: "Jane Doe", start_date: "07/23/2026", end_date: "08/19/2026", days }, NOW);
 
-    const sameRegion = await preview({ Mon: [{ region: "Cervical", modalities: ["Shockwave", "EMS"] }] });
-    assert.equal(sameRegion.ok, false);
-    if (!sameRegion.ok) assert.match(sameRegion.refusal, /Monday has both Shockwave on Cervical and EMS on Cervical.*TREAT-09.*Nothing was saved/);
-
-    const sameDay = await preview({ Wed: [{ region: "Cervical", modalities: ["Shockwave"] }, { region: "Lumbar", modalities: ["EMS"] }] });
-    assert.equal(sameDay.ok, false);
-    if (!sameDay.ok) assert.match(sameDay.refusal, /Wednesday has both Shockwave on Cervical and EMS on Lumbar/);
-
-    const shorthand = await preview({ Thu: { regions: ["Cervical", "Lumbar"], modalities: ["Shockwave", "EMS"] } });
-    assert.equal(shorthand.ok, false);
+    for (const [a, b] of [["Shockwave", "EMS"], ["Ultrasound", "EMS"], ["Ultrasound", "Shockwave"], ["LLLT", "Infrared"]]) {
+      const sameRegion = await preview({ Mon: [{ region: "Cervical", modalities: [a, b] }] });
+      assert.equal(sameRegion.ok, false, a + " + " + b);
+      if (!sameRegion.ok) {
+        assert.ok(sameRegion.refusal.startsWith("Monday has "), sameRegion.refusal);
+        assert.ok(sameRegion.refusal.includes(a + " on Cervical") && sameRegion.refusal.includes(b + " on Cervical"), sameRegion.refusal);
+        assert.match(sameRegion.refusal, /TREAT-09.*Nothing was saved/);
+      }
+      okData(await preview({ Wed: [{ region: "Cervical", modalities: [a] }, { region: "Lumbar", modalities: [b] }] }));
+      okData(await preview({ Mon: [{ region: "Cervical", modalities: [a] }], Tue: [{ region: "Cervical", modalities: [b] }] }));
+      const shorthand = await preview({ Thu: { regions: ["Cervical", "Lumbar"], modalities: [a, b] } });
+      assert.equal(shorthand.ok, false);
+    }
+    const allThree = await preview({ Mon: [{ region: "Cervical", modalities: ["Shockwave", "EMS", "Ultrasound"] }] });
+    assert.equal(allThree.ok, false);
+    okData(await preview({ Mon: [
+      { region: "Shoulder", modalities: ["Shockwave"], answers: { left_right: ["Right"] } },
+      { region: "Shoulder", modalities: ["EMS"], answers: { left_right: ["Left"] } },
+    ] }));
+    const bilateral = await preview({ Mon: [
+      { region: "Shoulder", modalities: ["Shockwave"], answers: { left_right: ["Right"] } },
+      { region: "Shoulder", modalities: ["EMS"], answers: { left_right: ["Bilateral"] } },
+    ] });
+    assert.equal(bilateral.ok, false);
+    if (!bilateral.ok) assert.match(bilateral.refusal, /Monday has Shockwave on Right Shoulder and EMS on Shoulder.*TREAT-09/);
     assert.equal(fx.getPlanWriteCalls(), 0);
 
     const split = okData(await preview({
-      Mon: [{ region: "Cervical", modalities: ["Shockwave", "IST"] }],
-      Tue: [{ region: "Cervical", modalities: ["EMS"] }],
-      Wed: [{ region: "Cervical", modalities: ["Shockwave"] }],
-      Thu: [{ region: "Lumbar", modalities: ["EMS"] }],
+      Mon: [
+        { region: "Shoulder", modalities: ["Shockwave"], answers: { left_right: ["Right"] } },
+        { region: "Cervical", modalities: ["EMS"] },
+        { region: "Lumbar", modalities: ["Ultrasound"] },
+      ],
+      Tue: [{ region: "Cervical", modalities: ["LLLT", "EMS"] }],
+      Wed: [{ region: "Cervical", modalities: ["Shockwave", "IST"] }],
+      Thu: [{ region: "Cervical", modalities: ["LLLT"] }, { region: "Lumbar", modalities: ["Infrared"] }],
+      Fri: [{ region: "Cervical", modalities: ["EMS"] }],
     }));
     const confirmed = okData(await runTool(confirmApplyTreatmentPlanTool, fx.caller, { confirm_token: split.confirm_token as string }, NOW));
     assert.equal(confirmed.saved, true);
