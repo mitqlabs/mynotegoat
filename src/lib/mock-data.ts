@@ -1,6 +1,6 @@
 import { normalizeMaritalStatus, type MaritalStatus } from "@/lib/marital-status";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
-import { applyRegisteredFolderOverlay, splitPersonPatch } from "@/lib/patient-folder-guard";
+import { applyRegisteredFolderOverlay, clearPersonSavePending, markPersonSavePending, splitPersonPatch } from "@/lib/patient-folder-guard";
 import { buildNewPatientRecord } from "@/lib/new-patient-record";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { complianceLabel, loadComplianceOptions, normalizeCompliance, type ComplianceField } from "@/lib/compliance";
@@ -811,11 +811,13 @@ export function updatePatientRecordById(patientId: string, patch: UpdatePatientR
     const split = splitPersonPatch(patch);
     if (split.hasPerson) {
       const person = split.person;
+      const pendingKeys = Object.keys(person);
+      markPersonSavePending(normalizedPatientId, pendingKeys);
       // Send only the fields this save touched. Filling the rest from the
       // in-memory case row used blank table values and wiped the folder.
-      lastPersonSave = import("@/lib/patient-folder-runtime").then((mod) =>
-        mod.savePersonPatchForCase(normalizedPatientId, person as Parameters<typeof mod.savePersonPatchForCase>[1]),
-      );
+      lastPersonSave = import("@/lib/patient-folder-runtime")
+        .then((mod) => mod.savePersonPatchForCase(normalizedPatientId, person as Parameters<typeof mod.savePersonPatchForCase>[1]))
+        .finally(() => clearPersonSavePending(normalizedPatientId, pendingKeys));
       if (Object.keys(split.casePatch).length === 0) return existingPatient;
       patch = split.casePatch as UpdatePatientRecordPatch;
     }

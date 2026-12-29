@@ -12,10 +12,10 @@ import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { groupPatientCases, type FolderPerson } from "@/lib/patient-folders";
 import { PATIENTS_STORAGE_KEY, patients, type PatientRecord } from "@/lib/mock-data";
 import {
-  applyFolderPerson,
+  applyFolderPersonLocally,
+  applyFolderPersonPatchLocally,
   enqueueFolderCloudMutation,
   loadFolderCloud,
-  mergeFolderPersonPatch,
   saveFolderPersonRecord,
   setFolderCloudCacheListener,
   type FolderPersonPatch,
@@ -201,7 +201,9 @@ export async function savePersonPatchForCase(
   patch: FolderPersonPatch,
 ): Promise<{ cloudOk: boolean }> {
   if (!patientFoldersEnabled()) return { cloudOk: false };
-  const folderId = folderIdForCase(caseId, true);
+  // Resolve the folder without repainting. The patch is written to the local
+  // folder copy first, and only then does the overlay notify the case page.
+  const folderId = folderIdForCase(caseId, false);
   if (!folderId) return { cloudOk: false };
   return saveFolderPersonPatch(folderId, patch, fallbackPersonForCase(caseId, folderId));
 }
@@ -212,13 +214,10 @@ export async function saveFolderPersonPatch(
   fallback?: FolderPersonWrite,
 ): Promise<{ cloudOk: boolean }> {
   if (!patientFoldersEnabled()) return { cloudOk: false };
-  const updatedAt = new Date().toISOString();
-  return enqueueFolderCloudMutation((cloud) => {
-    const previous = cloud.people[folderId] ?? fallback;
-    if (!previous) return;
-    const merged = mergeFolderPersonPatch(previous, patch);
-    applyFolderPerson(cloud, folderId, merged, updatedAt);
-  });
+  applyFolderPersonPatchLocally(folderId, patch, fallback);
+  // The local copy already has this patch. The queue only pushes that copy,
+  // so an earlier save cannot rewrite a newer one when its turn comes.
+  return enqueueFolderCloudMutation(() => {});
 }
 
 /** A case-page edit of phone, name, or address is stored on the folder, not the case row. */
@@ -227,13 +226,14 @@ export async function savePersonForCase(
   person: Omit<FolderPersonRecord, "folderId" | "updatedAt">,
 ): Promise<{ cloudOk: boolean }> {
   if (!patientFoldersEnabled()) return { cloudOk: false };
-  const folderId = folderIdForCase(caseId, true);
+  const folderId = folderIdForCase(caseId, false);
   if (!folderId) return { cloudOk: false };
   return saveFolderPerson(folderId, person);
 }
 
 export async function saveFolderPerson(folderId: string, person: Omit<FolderPersonRecord, "folderId" | "updatedAt">): Promise<{ cloudOk: boolean }> {
   if (!patientFoldersEnabled()) return { cloudOk: false };
+  applyFolderPersonLocally(folderId, person);
   const result = await saveFolderPersonRecord(folderId, person);
   installFolderPersonOverlay();
   return result;

@@ -92,7 +92,33 @@ export function splitPersonPatch<T extends Record<string, unknown>>(patch: T): {
   return { hasPerson, person, casePatch };
 }
 
+const pendingPersonKeys = new Map<string, Map<string, number>>();
+
+/** Mark person fields this page is still saving, so a sync cannot put the old value back. */
+export function markPersonSavePending(caseId: string, keys: readonly string[]): void {
+  if (!caseId || keys.length === 0) return;
+  const current = pendingPersonKeys.get(caseId) ?? new Map<string, number>();
+  for (const key of keys) current.set(key, (current.get(key) ?? 0) + 1);
+  pendingPersonKeys.set(caseId, current);
+}
+
+export function clearPersonSavePending(caseId: string, keys: readonly string[]): void {
+  const current = pendingPersonKeys.get(caseId);
+  if (!current) return;
+  for (const key of keys) {
+    const next = (current.get(key) ?? 1) - 1;
+    if (next <= 0) current.delete(key);
+    else current.set(key, next);
+  }
+  if (current.size === 0) pendingPersonKeys.delete(caseId);
+}
+
+export function personSavePending(caseId: string, key: string): boolean {
+  return (pendingPersonKeys.get(caseId)?.get(key) ?? 0) > 0;
+}
+
 /** Test-only reset. */
 export function resetFrozenPeople(): void {
   frozenByCaseId.clear();
+  pendingPersonKeys.clear();
 }

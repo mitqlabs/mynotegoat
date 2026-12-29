@@ -98,6 +98,7 @@ import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, dropStaleBlankPersonFie
 import { onLocalChange } from "@/lib/local-sync";
 import { getPatientById, PATIENTS_STORAGE_KEY, waitForLastPersonSave } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
+import { personSavePending } from "@/lib/patient-folder-guard";
 import { folderForCase, groupPatientCases, splitFullName } from "@/lib/patient-folders";
 import { loadFolderCloud, subscribeFolderCloud } from "@/lib/patient-folder-store";
 import { readSavedPersonForCase, savePatientPhoto } from "@/lib/patient-folder-runtime";
@@ -4627,6 +4628,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       });
       const { take } = takeExternal(base, flatten(live.build() as Record<string, unknown>), incoming);
       for (const k of take) {
+        if (personSavePending(patient.id, k)) continue;
         const v = decodeFlat(incoming[k]) as string;
         if (k === "caseStatus") setCaseStatus(v);
         else if (k === "compliance") setCompliance(v ?? "");

@@ -85,6 +85,11 @@ async function main() {
   const cleared = mergeFolderPersonPatch(savedPerson(), { address: "" });
   assert.equal(cleared.address, "");
   assert.equal(cleared.dob, "1984-06-18");
+  const keptUndefined = mergeFolderPersonPatch(savedPerson(), { sex: undefined, maritalStatus: undefined, alerts: undefined, dob: undefined });
+  assert.equal(keptUndefined.sex, "Female", "undefined sex keeps the saved value");
+  assert.equal(keptUndefined.maritalStatus, "Married", "undefined marital status keeps the saved value");
+  assert.deepEqual(keptUndefined.alerts, ["NEEDS INTERPRETER"], "undefined alerts keep the saved value");
+  assert.equal(keptUndefined.dob, "1984-06-18", "undefined DOB keeps the saved value");
 
   console.error = () => {};
   const mock = await import("../../src/lib/mock-data");
@@ -245,6 +250,51 @@ async function main() {
   const userEdited = flatten({ dob: "", phone: saved.phone, address: saved.address, sex: saved.sex, maritalStatus: saved.maritalStatus, email: saved.email, fullName: saved.fullName });
   const keptEdit = takeExternal(openedSaved, userEdited, incoming);
   assert.equal(keptEdit.take.includes("dob"), false, "a DOB the user cleared stays cleared");
+
+  // 8) Two saves queued behind a slow cloud write must not put the old value back on screen.
+  writeFolder({ ...savedPerson(), sex: "", maritalStatus: "" });
+  mock.replacePatientsFromCloud([tableRow() as never]);
+  runtime.installFolderPersonOverlay();
+  const releaseCloud = storeMod.holdFolderCloudWritesForTest();
+  const { markPersonSavePending, clearPersonSavePending, personSavePending } = await import("../../src/lib/patient-folder-guard");
+  let screenSex = "Female";
+  let screenMarital = "Married";
+  const syncScreen = () => {
+    const incomingPerson = runtime.readSavedPersonForCase(CASE_ID);
+    if (!incomingPerson) return;
+    const base = flatten({ sex: screenSex, maritalStatus: screenMarital });
+    const current = flatten({ sex: screenSex, maritalStatus: screenMarital });
+    const incomingFlat = flatten({ sex: incomingPerson.sex || undefined, maritalStatus: incomingPerson.maritalStatus || undefined });
+    const { take } = takeExternal(base, current, incomingFlat);
+    for (const key of take) {
+      if (personSavePending(CASE_ID, key)) continue;
+      const value = decodeFlat(incomingFlat[key]);
+      if (key === "sex") screenSex = typeof value === "string" ? value : "";
+      if (key === "maritalStatus") screenMarital = typeof value === "string" ? value : "";
+    }
+  };
+  const stopSync = storeMod.subscribeFolderCloud(syncScreen);
+  markPersonSavePending(CASE_ID, ["sex"]);
+  mock.updatePatientRecordById(CASE_ID, { sex: "Female" });
+  markPersonSavePending(CASE_ID, ["maritalStatus"]);
+  mock.updatePatientRecordById(CASE_ID, { maritalStatus: "Married" });
+  for (let i = 0; i < 40; i += 1) {
+    const current = runtime.readSavedPersonForCase(CASE_ID);
+    if (current?.sex === "Female" && current.maritalStatus === "Married") break;
+    await Promise.resolve();
+  }
+  syncScreen();
+  assert.equal(screenSex, "Female", "queued sex save stays on screen while the cloud write is held");
+  assert.equal(screenMarital, "Married", "queued marital-status save stays on screen while the cloud write is held");
+  assert.equal(runtime.readSavedPersonForCase(CASE_ID)?.sex, "Female");
+  assert.equal(runtime.readSavedPersonForCase(CASE_ID)?.maritalStatus, "Married");
+  releaseCloud();
+  await mock.waitForLastPersonSave();
+  stopSync();
+  clearPersonSavePending(CASE_ID, ["sex", "maritalStatus"]);
+  person = readPerson();
+  assert.equal(person.sex, "Female");
+  assert.equal(person.maritalStatus, "Married");
 
   console.error = origError;
 

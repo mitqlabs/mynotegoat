@@ -198,7 +198,9 @@ function personWriteFromRecord(person: FolderPersonRecord | FolderPersonWrite): 
 /**
  * Apply one save onto the stored person. A key that is not in the patch is
  * left alone, so saving an alert or one edited box cannot blank the others.
- * A key that is present, including "", is an intentional write or clear.
+ * A key that is present with a string, including "", is an intentional write
+ * or clear. A key whose value is undefined keeps the saved value, the same
+ * rule the case page used before folder saves.
  */
 export function mergeFolderPersonPatch(
   base: FolderPersonRecord | FolderPersonWrite,
@@ -208,14 +210,14 @@ export function mergeFolderPersonPatch(
   if ("fullName" in patch && typeof patch.fullName === "string" && patch.fullName.trim()) {
     next.fullName = patch.fullName;
   }
-  if ("dob" in patch) next.dob = typeof patch.dob === "string" ? patch.dob : "";
-  if ("phone" in patch) next.phone = typeof patch.phone === "string" ? patch.phone : "";
-  if ("email" in patch) next.email = typeof patch.email === "string" ? patch.email : "";
-  if ("address" in patch) next.address = typeof patch.address === "string" ? patch.address : "";
-  if ("sex" in patch) next.sex = typeof patch.sex === "string" ? patch.sex : "";
-  if ("maritalStatus" in patch) next.maritalStatus = typeof patch.maritalStatus === "string" ? patch.maritalStatus : "";
-  if ("alerts" in patch) {
-    next.alerts = Array.isArray(patch.alerts) ? patch.alerts.filter((item): item is string => typeof item === "string") : [];
+  if (typeof patch.dob === "string") next.dob = patch.dob;
+  if (typeof patch.phone === "string") next.phone = patch.phone;
+  if (typeof patch.email === "string") next.email = patch.email;
+  if (typeof patch.address === "string") next.address = patch.address;
+  if (typeof patch.sex === "string") next.sex = patch.sex;
+  if (typeof patch.maritalStatus === "string") next.maritalStatus = patch.maritalStatus;
+  if (Array.isArray(patch.alerts)) {
+    next.alerts = patch.alerts.filter((item): item is string => typeof item === "string");
   }
   if ("photoDataUrl" in patch) next.photoDataUrl = patch.photoDataUrl;
   if ("photoPath" in patch) next.photoPath = patch.photoPath;
@@ -248,6 +250,19 @@ type FolderMutator = (cloud: PatientFolderCloud) => void;
 
 let folderWriteChain: Promise<{ cloudOk: boolean }> = Promise.resolve({ cloudOk: true });
 let afterFolderCloudCache: (() => void) | null = null;
+let folderCloudGate: Promise<void> = Promise.resolve();
+
+/** Test-only: hold the cloud half of a folder write so a second save stays queued. */
+export function holdFolderCloudWritesForTest(): () => void {
+  let release = () => {};
+  folderCloudGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => {
+    release();
+    folderCloudGate = Promise.resolve();
+  };
+}
 
 /** Runtime paints in-memory cases as soon as the local folder copy is updated. */
 export function setFolderCloudCacheListener(listener: (() => void) | null): void {
@@ -257,6 +272,7 @@ export function setFolderCloudCacheListener(listener: (() => void) | null): void
 /** Test-only: start the write queue clean. */
 export function resetFolderWriteQueue(): void {
   folderWriteChain = Promise.resolve({ cloudOk: true });
+  folderCloudGate = Promise.resolve();
 }
 
 /**
@@ -279,10 +295,13 @@ async function commitFolderCloud(mutate: FolderMutator): Promise<{ cloudOk: bool
   mutate(next);
   cache(next);
   afterFolderCloudCache?.();
+  await folderCloudGate;
   try {
     const kv = await import("@/lib/kv-cloud");
     const remote = await kv.fetchKvValue<unknown>(PATIENT_FOLDERS_KEY).catch(() => null);
-    const merged = normalizeFolderCloud(unionMerge(next, remote));
+    // A later save may have updated the local copy while this cloud write waited.
+    const latest = loadFolderCloud();
+    const merged = normalizeFolderCloud(unionMerge(latest, remote));
     cache(merged);
     afterFolderCloudCache?.();
     await kv.dualWriteKvOrThrow(PATIENT_FOLDERS_KEY, "tasks", merged);
@@ -293,16 +312,38 @@ async function commitFolderCloud(mutate: FolderMutator): Promise<{ cloudOk: bool
   }
 }
 
+/** Apply a person patch to the local folder copy now, before the cloud queue runs. */
+export function applyFolderPersonPatchLocally(
+  folderId: string,
+  patch: FolderPersonPatch,
+  fallback?: FolderPersonWrite,
+): void {
+  if (!patientFoldersEnabled() || typeof window === "undefined") return;
+  const cloud = loadFolderCloud();
+  const previous = cloud.people[folderId] ?? fallback;
+  if (!previous) return;
+  const merged = mergeFolderPersonPatch(previous, patch);
+  applyFolderPerson(cloud, folderId, merged, new Date().toISOString());
+  cache(cloud);
+}
+
+/** Apply a full person record to the local folder copy now. */
+export function applyFolderPersonLocally(folderId: string, person: FolderPersonWrite): void {
+  if (!patientFoldersEnabled() || typeof window === "undefined") return;
+  const cloud = loadFolderCloud();
+  applyFolderPerson(cloud, folderId, person, new Date().toISOString());
+  cache(cloud);
+}
+
 /** One person write. Goes through the queue so rapid clicks all persist. */
 export async function saveFolderPersonRecord(
   folderId: string,
   person: FolderPersonWrite,
 ): Promise<{ cloudOk: boolean }> {
   if (!patientFoldersEnabled()) return { cloudOk: false };
-  const updatedAt = new Date().toISOString();
-  return enqueueFolderCloudMutation((cloud) => {
-    applyFolderPerson(cloud, folderId, person, updatedAt);
-  });
+  applyFolderPersonLocally(folderId, person);
+  // The local copy already has this person. The queue only pushes that copy.
+  return enqueueFolderCloudMutation(() => {});
 }
 
 /**

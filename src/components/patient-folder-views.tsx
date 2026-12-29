@@ -361,9 +361,11 @@ export function PatientFolderPageView({
   // after typing stops and before leaving (open a case, back, refresh), so
   // DOB / Sex / Marital Status / Address are never lost for want of Save.
   const savedPersonKeyRef = useRef(personDraftKey(person));
+  const pendingSaveRef = useRef(false);
   const personRef = useRef(person);
   personRef.current = person;
   useEffect(() => {
+    if (pendingSaveRef.current) return;
     const next = folderPersonDraft();
     if (personDraftKey(personRef.current) !== savedPersonKeyRef.current) return;
     if (personDraftKey(next) === savedPersonKeyRef.current) return;
@@ -385,7 +387,12 @@ export function PatientFolderPageView({
     if (key === savedPersonKeyRef.current) return;
     if (!personAutosaveReady(current.dob)) return;
     savedPersonKeyRef.current = key;
-    await onSavePersonRef.current(current);
+    pendingSaveRef.current = true;
+    try {
+      await onSavePersonRef.current(current);
+    } finally {
+      pendingSaveRef.current = false;
+    }
   };
   const flushPersonRef = useRef(flushPerson);
   flushPersonRef.current = flushPerson;
@@ -413,7 +420,12 @@ export function PatientFolderPageView({
     setClosing(true);
     try {
       savedPersonKeyRef.current = personDraftKey(person);
-      await onSavePerson(person);
+      pendingSaveRef.current = true;
+      try {
+        await onSavePerson(person);
+      } finally {
+        pendingSaveRef.current = false;
+      }
       const savedName =
         [person.lastName, person.firstName].map((part) => part.trim()).filter(Boolean).join(", ") || folder.name;
       if (onSaveAndClose) onSaveAndClose(savedName);
@@ -501,7 +513,10 @@ export function PatientFolderPageView({
             data-testid="patient-info-save"
             onClick={() => {
               savedPersonKeyRef.current = personDraftKey(person);
-              void onSavePerson(person);
+              pendingSaveRef.current = true;
+              void Promise.resolve(onSavePerson(person)).finally(() => {
+                pendingSaveRef.current = false;
+              });
             }}
             type="button"
           >
