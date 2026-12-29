@@ -1,7 +1,8 @@
 /**
- * goat_case_flow / goat_mri_due (read-only): the rows must be exactly the rows
- * the Patient List → Case List → Case Flow screen builds (buildFollowUpItems +
- * caseFlowOptions), filtered by category / Follow Up. Made-up fixtures only.
+ * goat_case_flow / goat_mri_due (read-only): Case Flow rules from the screen
+ * (buildFollowUpItems + caseFlowOptions), limited to the shared Case Review
+ * patient set (intake and Case Closed left out). Unique-patient counts.
+ * Made-up fixtures only.
  * Run: npx tsx scripts/tests/mcp-case-flow.test.ts
  */
 import assert from "node:assert/strict";
@@ -11,6 +12,8 @@ import { runTool, registeredTools } from "../../src/lib/mcp/server";
 import { caseFlowTool, mriDueTool, ageOnOfficeDay, caseFlowCategoryOf } from "../../src/lib/mcp/tools/case-flow-tool";
 import { buildFollowUpItems } from "../../src/lib/follow-up-queue";
 import { caseFlowOptions } from "../../src/lib/case-flow-options";
+import { officeCaseReviewPatients, uniquePatientCount } from "../../src/lib/case-review-set";
+import { buildNewPatientIntakeIndex, isInNewPatientIntake } from "../../src/lib/patient-list-intake";
 import { normalizeDashboardWorkspaceSettings } from "../../src/lib/dashboard-workspace-settings";
 import { buildInitialExamIndex, patientInitialExamIso } from "../../src/lib/initial-exam-date";
 import { normalizeOverrides, normalizeClearedIds, toPatientRecord, KEYS } from "../../src/lib/mcp/records";
@@ -42,15 +45,19 @@ const patients: PatientRowLite[] = [
   pat("p6", "Harbor, Juno", { case_status: "Case Closed", matrix: { initialExam: "08/01/2026" } }),
   // No MRI marked
   pat("p7", "Grove, Mira", { matrix: { initialExam: "09/10/2026" } }),
+  // still in New Patient Intake: attorney set, New Patient visit only Scheduled
+  pat("p8", "Intake, Nell", { attorney: "Lantern Law", date_of_loss: "12/01/2026", matrix: {} }),
+  // Case Closed status used by this office (Subpoena)
+  pat("p9", "Closed, Subpoena", { case_status: "Subpoena", matrix: { initialExam: "08/01/2026" } }),
 ];
 const appts: AppointmentRowLite[] = patients.map((p, i) => ({
   id: `a${i}`, patient_id: p.id, patient_name: p.full_name, provider: "Dr. Wren", location: "", appointment_type: "Personal Injury New Patient",
-  room: "", date: "2026-10-05", start_time: "09:00", duration_min: 30, status: "Checked Out",
+  room: "", date: p.id === "p8" ? "2026-12-16" : "2026-10-05", start_time: "09:00", duration_min: 30, status: p.id === "p8" ? "Scheduled" : "Checked Out",
 }));
 const kv: Record<string, unknown> = {
   "casemate.office-settings.v1": { officeName: "Test Office" },
   "casemate.mcp-connector.v1": { enabled: true, timezone: "America/Los_Angeles" },
-  "casemate.case-statuses.v1": { statuses: [{ name: "Active" }, { name: "Case Closed", isCaseClosed: true }] },
+  "casemate.case-statuses.v1": { statuses: [{ name: "Active" }, { name: "Case Closed", isCaseClosed: true }, { name: "Subpoena", isCaseClosed: true }] },
   [KEYS.overrides]: { p7: { patientId: "p7", mriCt: { notNeeded: true } } },
 };
 const audit: AuditRowInput[] = [];
@@ -95,14 +102,19 @@ async function run(tool: unknown, c: McpCaller, args: unknown): Promise<Loose> {
   return (r as { ok: true; data: Loose }).data;
 }
 
-/** What the screen builds: same inputs as patients/page.tsx followUpItems. */
-function screenRows() {
+/** Shared Case Review set: office Case Flow rules, intake and Case Closed left out. */
+function reviewRows() {
   const fu = normalizeDashboardWorkspaceSettings(kv[KEYS.dashboard]).patientFollowUp;
   const ids = new Set(appts.filter((a) => a.status !== "Canceled" && a.status !== "No Show").map((a) => a.patient_id));
   const index = buildInitialExamIndex(appts.map((a) => ({ patientId: a.patient_id, patientName: a.patient_name, appointmentType: a.appointment_type, status: a.status, date: a.date })));
-  const pi = patients.filter((p) => !p.is_cash_patient).map(toPatientRecord);
-  return buildFollowUpItems(pi, {
-    ...caseFlowOptions(fu, ["Case Closed"], normalizeOverrides(kv[KEYS.overrides])),
+  const records = patients.filter((p) => !p.is_cash_patient).map(toPatientRecord);
+  const open = officeCaseReviewPatients(records, {
+    appointments: appts.map((a) => ({ patientId: a.patient_id, patientName: a.patient_name, appointmentType: a.appointment_type, status: a.status, date: a.date })),
+    todayIso: TODAY,
+    closedStatuses: ["Case Closed", "Subpoena"],
+  });
+  return buildFollowUpItems(open, {
+    ...caseFlowOptions(fu, ["Case Closed", "Subpoena"], normalizeOverrides(kv[KEYS.overrides])),
     patientIdsWithVisit: ids,
     effectiveInitialExam: (p) => ((p.matrix?.initialExam ?? "").trim() ? p.matrix?.initialExam ?? "" : patientInitialExamIso(p, index)),
     clearedIds: normalizeClearedIds(kv[KEYS.cleared]),
@@ -118,15 +130,19 @@ test("registered as read tools", () => {
   assert.equal(mriDueTool.kind, "read");
 });
 
-test("goat_case_flow returns exactly the Case Flow screen rows", async () => {
+test("goat_case_flow returns the shared Case Review rows", async () => {
   const c = await caller();
   const d = await run(caseFlowTool, c, {});
-  const screen = screenRows();
+  const screen = reviewRows();
   assert.deepEqual(
     d.rows.map((r: Loose) => key(r.patient_id, r.category, r.follow_up)).sort(),
     screen.map((i) => key(i.patientId, i.category, i.stage)).sort(),
   );
   assert.ok(!d.rows.some((r: Loose) => r.patient_id === "p5"), "cash patient left out");
+  assert.ok(!d.rows.some((r: Loose) => r.patient_id === "p8"), "New Patient Intake left out");
+  assert.ok(!d.rows.some((r: Loose) => r.patient_id === "p6" || r.patient_id === "p9"), "Case Closed statuses left out");
+  assert.equal(d.count, uniquePatientCount(screen));
+  assert.equal(d.row_count, screen.length);
   for (const r of d.rows) {
     const s = screen.find((i) => i.patientId === r.patient_id && i.category === r.category)!;
     assert.equal(r.case_number, s.caseNumber || "");
@@ -135,9 +151,9 @@ test("goat_case_flow returns exactly the Case Flow screen rows", async () => {
   }
 });
 
-test("MRI-CT filter and goat_mri_due match the screen's MRI / CT rows", async () => {
+test("MRI-CT filter and goat_mri_due match the shared Case Review MRI / CT rows", async () => {
   const c = await caller();
-  const want = screenRows().filter((i) => i.category === "MRI / CT").map((i) => key(i.patientId, i.category, i.stage)).sort();
+  const want = reviewRows().filter((i) => i.category === "MRI / CT").map((i) => key(i.patientId, i.category, i.stage)).sort();
   const a = await run(caseFlowTool, c, { category: "MRI-CT" });
   const b = await run(mriDueTool, c, {});
   const listA = await run(caseFlowTool, c, { category: ["mri"] });
@@ -154,6 +170,8 @@ test("follow_up filter, min_age_days, sort oldest first", async () => {
   const d = await run(caseFlowTool, c, { category: "MRI-CT", follow_up: "needs referral" });
   assert.ok(d.rows.length > 0 && d.rows.every((r: Loose) => r.follow_up === "Needs Referral"));
   const all = await run(caseFlowTool, c, {});
+  const intakeIndex = buildNewPatientIntakeIndex(appts.map((a) => ({ patientId: a.patient_id, patientName: a.patient_name, appointmentType: a.appointment_type, status: a.status, date: a.date })));
+  assert.equal(isInNewPatientIntake(toPatientRecord(patients.find((p) => p.id === "p8")!), intakeIndex, TODAY), true);
   const ages = all.rows.map((r: Loose) => r.age_days ?? -Infinity);
   assert.deepEqual(ages, [...ages].sort((x, y) => y - x));
   const old = await run(caseFlowTool, c, { min_age_days: 60 });

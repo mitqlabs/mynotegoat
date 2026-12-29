@@ -493,7 +493,8 @@ test("goat_get_tits_rules: read-only lookup with search, code and unused_only", 
   assert.ok((await ids({ search: "adjustment" })).some((r) => r.id === "TREAT-06"));
   assert.ok((await ids({ search: "52" })).some((r) => r.id === "CARD-05"));
   const unused = await ids({ unused_only: true });
-  assert.ok(!unused.some((r) => r.id === "ROM-02" || r.id.startsWith("GEN-")));
+  assert.ok(!unused.some((r) => r.id === "ROM-02" || (r.id.startsWith("GEN-") && r.id !== "GEN-08")));
+  assert.ok(unused.some((r) => r.id === "GEN-08"), "counted Morning Debrief rule can appear unused");
   assert.equal((await run({ unused_only: true }, {} as TitsRuleUsageStore)).ok, false);
 });
 
@@ -638,6 +639,7 @@ const COVERED_ELSEWHERE: Record<string, [string, RegExp]> = {
   "DX-02": ["mcp-diagnosis-rules.test.ts", /bundle/i],
   "REF-02": ["mcp-referral-pdf-tools.test.ts", /same document|SAME document/i],
   "PT-03": ["mcp-create-patient.test.ts", /confirm: saves the UI-shaped record/],
+  "GEN-08": ["mcp-morning-debrief.test.ts", /GEN-08/],
 };
 
 test("registry: permanent IDs are unique, every Word rule 1-87 is mapped or dropped, every enforced rule is tested", () => {

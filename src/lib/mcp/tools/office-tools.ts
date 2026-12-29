@@ -21,7 +21,7 @@ import { newPatientsForDay } from "@/lib/mcp/new-patients";
 import { KEYS, normalizeBilling, normalizeContacts, patientMoney, toScheduleRecord } from "@/lib/mcp/records";
 import { fileLines, fileLinesWithLinks } from "@/lib/mcp/patient-files";
 import { LIST_CAP, locationArg, pickPatient } from "@/lib/mcp/tools/read-tools";
-import { canSeeMoney, caseFlowItems, inIntake, intakeIndexOf, isOpenCase, loadCaseWorld, openTasks, type CaseWorld } from "@/lib/mcp/tools/case-context";
+import { canSeeMoney, caseFlowItems, inIntake, intakeIndexOf, loadCaseWorld, officeCaseReviewItems, openTasks, type CaseWorld } from "@/lib/mcp/tools/case-context";
 import { addDaysIso, displayName, inScope, isoDateInZone, resolveLocation, time12, usDate, weekdayName, type LocationScope, type ToolDef } from "@/lib/mcp/tools/shared";
 
 /** Office wall-clock hour and minute for `now`. */
@@ -259,8 +259,7 @@ export const dailyBriefingTool: ToolDef<typeof scopeInput> = {
       const biz = quickBiz(brief).text;
       data.quick_biz = money ? biz : biz.split("\n").filter((l) => !/collected/i.test(l)).join("\n");
       if (!caller.access.sectionHidden("reExam")) {
-        const index = intakeIndexOf(world.appts ?? [], today);
-        const items = caseFlowItems(caller, world, patients.filter((p) => isOpenCase(caller, p, index)));
+        const items = officeCaseReviewItems(caller, world, patients, today);
         data.case_review = caseReviewAnswer(
           { mode: "summary" },
           { today, items, closedStatuses: caller.closedStatuses, patients: patients.map((p) => ({ id: p.id, fullName: p.full_name, caseStatus: p.case_status || "Active", cash: p.is_cash_patient === true })) },

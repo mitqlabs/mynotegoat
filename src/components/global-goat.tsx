@@ -84,7 +84,7 @@ import { loadTasks } from "@/lib/tasks";
 import { clearedIdSet, taskClearId } from "@/lib/cleared-tasks";
 import { caseReviewAnswer, detectPipeline, detectReview, pipelineAnswer, type PipelineKind, type ReviewAsk } from "@/lib/goat-pipeline";
 import { buildFollowUpItems } from "@/lib/follow-up-queue";
-import { caseFlowOptions } from "@/lib/case-flow-options";
+import { buildOfficeCaseReviewItems, officeCaseReviewPatients } from "@/lib/case-review-set";
 import { loadDashboardWorkspaceSettings } from "@/lib/dashboard-workspace-settings";
 import { caseStatusLabel, loadCaseStatuses, loadCaseStatusSettings } from "@/lib/case-statuses";
 import { understandCompliance } from "@/lib/goat-compliance";
@@ -939,13 +939,31 @@ export function GlobalGoatPopup({
       })),
     };
   };
-  /** Case pipeline lists: the Case Flow screen's own rules (lib/case-flow-options), cleared tasks left out. */
+  /** Case Review / pipeline: office Case Flow rules, intake and Case Closed left out, cleared tasks left out. */
   const pipelineData = () => {
     const d = practiceData();
     const index = buildInitialExamIndex(d.appointments);
     const pts = d.patients as unknown as PatientRecord[];
     const closed = practiceOverride ? [] : loadCaseStatuses().filter((c) => c.isCaseClosed).map((c) => c.name);
-    const items = buildFollowUpItems(pts.filter((p) => !p.isCashPatient), practiceOverride ? {} : caseFlowOptions(loadDashboardWorkspaceSettings().patientFollowUp, closed, loadPatientFollowUpOverridesMap()));
+    const appointments = d.appointments.map((a) => ({
+      patientId: a.patientId,
+      patientName: a.patientName,
+      appointmentType: a.appointmentType ?? "",
+      status: a.status,
+      date: a.date,
+      startTime: a.startTime ?? "",
+    }));
+    const items = practiceOverride
+      ? buildFollowUpItems(officeCaseReviewPatients(pts, { appointments, todayIso: d.today, closedStatuses: closed }), { clearedIds: clearedIdSet() })
+      : buildOfficeCaseReviewItems({
+          patients: pts,
+          appointments,
+          todayIso: d.today,
+          followUp: loadDashboardWorkspaceSettings().patientFollowUp,
+          closedStatuses: closed,
+          overrides: loadPatientFollowUpOverridesMap(),
+          clearedIds: clearedIdSet(),
+        });
     return {
       today: d.today,
       items,

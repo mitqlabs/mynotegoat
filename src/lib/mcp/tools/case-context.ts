@@ -5,6 +5,7 @@
  */
 import { buildFollowUpItems, type FollowUpItem } from "@/lib/follow-up-queue";
 import { caseFlowOptions } from "@/lib/case-flow-options";
+import { officeCaseReviewPatients } from "@/lib/case-review-set";
 import { normalizeDashboardWorkspaceSettings } from "@/lib/dashboard-workspace-settings";
 import { buildInitialExamIndex, patientInitialExamIso, type InitialExamIndex } from "@/lib/initial-exam-date";
 import { buildNewPatientIntakeIndex, isInNewPatientIntake, type NewPatientIntakeIndex } from "@/lib/patient-list-intake";
@@ -67,6 +68,36 @@ export async function loadCaseWorld(caller: McpCaller, opts: { appointments: boo
   if (!data || !kv) return null;
   const appts: AppointmentRowLite[] | null = apptRes ? (apptRes.ok ? apptRes.data : null) : null;
   return { data, patients: data.patients, appts, kv };
+}
+
+/**
+ * Office-wide Case Review rows: same Case Flow rules as the screen, limited to
+ * the shared patient set (intake and Case Closed statuses left out). One
+ * patient's snapshot still uses caseFlowItems so a lookup of that chart is
+ * unchanged.
+ */
+export function officeCaseReviewItems(caller: McpCaller, world: CaseWorld, patients: PatientRowLite[], todayIso: string): FollowUpItem[] {
+  const appts = (world.appts ?? []).map((a) => ({
+    patientId: a.patient_id,
+    patientName: a.patient_name,
+    appointmentType: a.appointment_type || "",
+    status: a.status,
+    date: a.date,
+    startTime: a.start_time || "",
+  }));
+  const open = officeCaseReviewPatients(
+    patients.map((p) => ({
+      id: p.id,
+      fullName: p.full_name,
+      attorney: p.attorney,
+      caseStatus: p.case_status || "Active",
+      isCashPatient: p.is_cash_patient === true,
+      matrix: p.matrix ?? undefined,
+    })),
+    { appointments: appts, todayIso, closedStatuses: caller.closedStatuses },
+  );
+  const ids = new Set(open.map((p) => p.id));
+  return caseFlowItems(caller, world, patients.filter((p) => ids.has(p.id)));
 }
 
 /** Case Flow rows, cleared ones left out, same options as the Case Flow screen. */

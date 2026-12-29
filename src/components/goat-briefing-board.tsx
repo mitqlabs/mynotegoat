@@ -41,7 +41,10 @@ import { printGoatHandoff } from "@/lib/print-goat-handoff";
 import { isNewPatientAppointmentType } from "@/lib/initial-exam-date";
 import { buildNewPatientIntakeIndex, isInNewPatientIntake } from "@/lib/patient-list-intake";
 import type { KeyDateRecord } from "@/lib/key-dates";
-import { buildFollowUpItems } from "@/lib/follow-up-queue";
+import { buildOfficeCaseReviewItems } from "@/lib/case-review-set";
+import { clearedIdSet } from "@/lib/cleared-tasks";
+import { loadDashboardWorkspaceSettings } from "@/lib/dashboard-workspace-settings";
+import { loadPatientFollowUpOverridesMap } from "@/lib/patient-follow-up-overrides";
 import { caseReviewAnswer } from "@/lib/goat-pipeline";
 import type { CloseoutModel } from "@/lib/goat-closeout";
 import type { ScheduleSettingsConfig } from "@/lib/schedule-settings";
@@ -51,7 +54,7 @@ import type { PatientRecord } from "@/lib/mock-data";
 
 const Grid = WidthProvider(Responsive);
 
-type StatusConfig = { name: string; color?: string };
+type StatusConfig = { name: string; color?: string; isCaseClosed?: boolean };
 
 type PatientLike = PatientRecord;
 
@@ -234,13 +237,29 @@ export function GoatBriefingBoard({
     };
     let review = "Case review is unavailable right now.";
     try {
-      const items = buildFollowUpItems(patients);
+      const closedStatuses = caseStatuses.filter((status) => status.isCaseClosed).map((status) => status.name);
+      const items = buildOfficeCaseReviewItems({
+        patients: patients.filter((patient) => !patient.deleted),
+        appointments: appointments.map((visit) => ({
+          patientId: visit.patientId,
+          patientName: visit.patientName,
+          appointmentType: visit.appointmentType ?? "",
+          status: visit.status,
+          date: visit.date,
+          startTime: visit.startTime,
+        })),
+        todayIso,
+        followUp: loadDashboardWorkspaceSettings().patientFollowUp,
+        closedStatuses,
+        overrides: loadPatientFollowUpOverridesMap(),
+        clearedIds: clearedIdSet(),
+      });
       review = caseReviewAnswer(
         { mode: "summary" },
         {
           today: todayIso,
           items,
-          closedStatuses: [],
+          closedStatuses,
           patients: patients.map((patient) => ({ id: patient.id, fullName: patient.fullName, caseStatus: patient.caseStatus, cash: patient.isCashPatient })),
         },
       ).text;
@@ -252,7 +271,7 @@ export function GoatBriefingBoard({
       biz: isAdmin ? quickBiz(data).text : ADMIN_ONLY_REPLY,
       review: isAdmin ? review : ADMIN_ONLY_REPLY,
     };
-  }, [appointments, isAdmin, patients, todayIso]);
+  }, [appointments, caseStatuses, isAdmin, patients, todayIso]);
 
   const officeDay = useMemo(() => nextOpenOfficeDay(todayIso, scheduleSettings, keyDates), [keyDates, scheduleSettings, todayIso]);
   const intakeIndex = useMemo(
