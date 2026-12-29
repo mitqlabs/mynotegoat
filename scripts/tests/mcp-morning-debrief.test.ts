@@ -57,7 +57,9 @@ const patients: PatientRowLite[] = [
     specialist_referrals: [{ specialist: "Dr. Pell", sentDate: "10/25/2026", scheduledDate: "10/28/2026", reportReceivedDate: "11/01/2026" }],
   }),
   pat("intake", "Gale, Ivy", { attorney: "Lantern Law", date_of_loss: "12/01/2026", matrix: {} }),
+  pat("intake-later", "Later, Nell", { attorney: "Lantern Law", date_of_loss: "12/01/2026", matrix: {} }),
   pat("closed", "Closed, Subpoena", { case_status: "Subpoena", matrix: { initialExam: "08/01/2026" } }),
+  pat("closed-idle", "Closed, Idle", { case_status: "Subpoena", matrix: {} }),
   pat("idle", "Idle, Pat", {
     matrix: { initialExam: "10/05/2026", mriReviewed: "10/22/2026", xrayReviewed: "10/12/2026", specialistReport: "11/01/2026", lien: "Received" },
     mri_referrals: [{ center: "Maple MRI", regions: ["L-Spine"], sentDate: "10/10/2026", scheduledDate: "10/15/2026", doneDate: "10/15/2026", reportReceivedDate: "10/20/2026", reportReviewedDate: "10/22/2026" }],
@@ -82,6 +84,7 @@ const appts: AppointmentRowLite[] = [
   ap("n6", "spec", "2026-10-05", "Checked Out", "Personal Injury New Patient"),
   ap("n7", "lien", "2026-10-05", "Checked Out", "Personal Injury New Patient"),
   ap("n8", "intake", "2026-12-16", "Scheduled", "Personal Injury New Patient"),
+  ap("n8b", "intake-later", "2026-12-28", "Scheduled", "Personal Injury New Patient"),
   ap("n9", "closed", "2026-08-01", "Checked Out", "Personal Injury New Patient"),
   ap("n10", "idle", "2026-10-05", "Checked Out", "Personal Injury New Patient"),
   ap("n11", "idle", "2026-12-10", "Checked Out", "Personal Injury Office Visit"),
@@ -102,6 +105,7 @@ const kv: Record<string, unknown> = {
 
 const audit: AuditRowInput[] = [];
 const writes: string[] = [];
+let appointmentsOk = true;
 const members: Record<string, { workspace_owner_id: string; label: string; permissions: unknown } | null> = {
   [OWNER]: null,
   [STAFF]: { workspace_owner_id: OWNER, label: "Staff", permissions: { roleTier: "staff" } },
@@ -114,7 +118,7 @@ const backend: McpBackend = {
       profile: async () => ({ ok: true as const, data: { approval_status: "approved", is_admin: false } }),
       kv: async (_w: string, keys: string[]) => ({ ok: true as const, data: new Map(keys.filter((k) => k in kv).map((k) => [k, kv[k]])) }),
       patients: async () => ({ ok: true as const, data: patients }),
-      appointments: async () => ({ ok: true as const, data: appts }),
+      appointments: async () => (appointmentsOk ? { ok: true as const, data: appts } : { ok: false as const, error: "no schedule" }),
       encounters: async () => ({ ok: true as const, data: [] as EncounterRowLite[] }),
       files: async () => ({ ok: true as const, data: [] }),
       encounterNotesForPatient: async () => ({ ok: true as const, data: [] }),
@@ -184,21 +188,50 @@ test("Appointment Check keeps intake out of the other groups and lists New Patie
   const d = await run(morningDebriefTool, await caller());
   const bookedIds = [...d.appointment_check.no_appointments_booked, ...d.appointment_check.running_out_this_week].map((r: Loose) => r.patient_id);
   assert.ok(!bookedIds.includes("intake"));
-  assert.ok(d.new_patient_intake.patients.some((p: Loose) => p.patient_id === "intake"));
+  assert.ok(d.new_patient_intake.patients.some((p: Loose) => p.patient_id === "intake"), "intake patient running out this week");
   assert.equal(d.new_patient_intake.patients.filter((p: Loose) => p.patient_id === "intake").length, 1);
+  assert.ok(!d.new_patient_intake.patients.some((p: Loose) => p.patient_id === "intake-later"), "intake with a later booking stays out");
+  assert.ok(!d.new_patient_intake.patients.some((p: Loose) => p.patient_id === "closed" || p.patient_id === "closed-idle"), "closed cases cannot land in New Patient Intake");
+  assert.ok(!bookedIds.includes("closed-idle"));
   assert.ok(d.appointment_check.no_appointments_booked.some((r: Loose) => r.patient_id === "idle"), "active patient with no future visits");
+  const brief = await run(dailyBriefingTool, await caller());
+  for (const row of [...d.appointment_check.no_appointments_booked, ...d.appointment_check.running_out_this_week, ...d.new_patient_intake.patients]) {
+    assert.match(brief.appointment_check, new RegExp(row.patient.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  }
 });
 
 test("text debrief is compact and uses G.O.A.T. Title Case labels", async () => {
   const d = await run(morningDebriefTool, await caller());
   assert.match(d.text, /^Morning Debrief — Wednesday, 12\/16\/2026/);
-  assert.match(d.text, /Case Review/);
+  assert.match(d.text, /Case Review — \d+ Patients?\n/);
+  assert.doesNotMatch(d.text, /Case Review — .*\(.*Rows\)/);
   assert.match(d.text, /Appointment Check/);
   assert.match(d.text, /New Patient Intake/);
   assert.match(d.text, /No Re-Exam Scheduled/);
+  assert.match(d.text, /Rosa Quill · Stale/);
+  assert.doesNotMatch(d.text, /100126/);
+  assert.doesNotMatch(d.text, /Initial Exam/);
+  assert.doesNotMatch(d.text, /^the office$/m);
   assert.doesNotMatch(d.text, /\bGOAT\b/);
   assert.doesNotMatch(d.text, /Lien \/ LOP/);
   assert.doesNotMatch(d.text, /Initial Visit/);
+  const mri = d.case_review.categories.find((c: Loose) => c.category === "MRI / CT");
+  assert.ok(mri.needs[0].rows[0].case_number);
+  assert.ok(mri.needs[0].rows[0].needs);
+  assert.ok(mri.needs[0].rows[0].initial_exam_date);
+});
+
+test("missing schedule says Appointment Check is unavailable", async () => {
+  appointmentsOk = false;
+  try {
+    const d = await run(morningDebriefTool, await caller());
+    assert.equal(d.schedule_known, false);
+    assert.equal(d.appointment_check.available, false);
+    assert.match(d.text, /Appointment Check is unavailable/);
+    assert.doesNotMatch(d.text, /No Appointments Booked \(0\)/);
+  } finally {
+    appointmentsOk = true;
+  }
 });
 
 test("goat_case_flow and goat_daily_briefing share the same Case Review exclusions", async () => {

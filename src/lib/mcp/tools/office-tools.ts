@@ -41,7 +41,7 @@ function wallClockDate(now: Date, timeZone: string): Date {
 
 const hhmm = (h: number, m: number) => `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 
-function scopedAppts(caller: McpCaller, scope: LocationScope, appts: AppointmentRowLite[], patients: PatientRowLite[]): AppointmentRowLite[] {
+export function scopedAppts(caller: McpCaller, scope: LocationScope, appts: AppointmentRowLite[], patients: PatientRowLite[]): AppointmentRowLite[] {
   const byId = new Map(patients.map((p) => [p.id, p]));
   return appts.filter((a) => {
     const p = byId.get(a.patient_id);
@@ -49,7 +49,7 @@ function scopedAppts(caller: McpCaller, scope: LocationScope, appts: Appointment
   });
 }
 
-function briefAppts(appts: AppointmentRowLite[], byId: Map<string, PatientRowLite>) {
+export function briefAppts(appts: AppointmentRowLite[], byId: Map<string, PatientRowLite>) {
   return appts.map((a) => ({
     id: a.id,
     patientId: a.patient_id,

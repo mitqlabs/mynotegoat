@@ -13,10 +13,11 @@ import { isReExamType } from "@/lib/np-objective-trim";
 import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { McpCaller } from "@/lib/mcp/session";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
-import { KEYS, toPatientRecord } from "@/lib/mcp/records";
+import { KEYS, normalizeBilling, patientMoney, toPatientRecord } from "@/lib/mcp/records";
 import { locationArg } from "@/lib/mcp/tools/read-tools";
-import { inIntake, intakeIndexOf, loadCaseWorld, officeCaseReviewItems } from "@/lib/mcp/tools/case-context";
+import { canSeeMoney, inIntake, intakeIndexOf, isClosed, loadCaseWorld, officeCaseReviewItems } from "@/lib/mcp/tools/case-context";
 import { ageLabel, ageOnOfficeDay } from "@/lib/mcp/tools/case-flow-tool";
+import { briefAppts, scopedAppts } from "@/lib/mcp/tools/office-tools";
 import { noteTitsRule } from "@/lib/tits-rule-hits";
 import { displayName, inScope, isoDateInZone, resolveLocation, usDate, weekdayName, type ToolDef } from "@/lib/mcp/tools/shared";
 
@@ -131,17 +132,25 @@ function groupCaseReview(rows: DebriefRow[]) {
   }).filter((c) => c.row_count > 0);
 }
 
-function countPhrase(unique: number, rows: number): string {
-  const patients = `${unique} Patient${unique === 1 ? "" : "s"}`;
+function patientPhrase(unique: number): string {
+  return `${unique} Patient${unique === 1 ? "" : "s"}`;
+}
+
+/** Row counts only when one patient has more than one row in this group. */
+function groupCountPhrase(unique: number, rows: number): string {
+  const patients = patientPhrase(unique);
   return rows > unique ? `${patients} (${rows} Rows)` : patients;
 }
 
 function rowLine(r: DebriefRow): string {
-  const bits = [r.patient, r.case_number, r.needs, r.age];
+  const bits = [r.patient, r.age];
   if (r.sent_to) bits.push(`Sent To ${r.sent_to}`);
   if (r.re_exam_label) bits.push(r.re_exam_timing === "none" ? r.re_exam_label : `Re-Exam ${r.re_exam_label}`);
-  if (r.initial_exam_date) bits.push(`Initial Exam ${r.initial_exam_date}${r.days_since_initial_exam !== null && r.days_since_initial_exam !== undefined ? ` (${r.days_since_initial_exam} Days)` : ""}`);
   return `- ${bits.filter(Boolean).join(" · ")}`;
+}
+
+function genericLocation(words: string): boolean {
+  return /^the office$/i.test(words.trim());
 }
 
 export function morningDebriefText(input: {
@@ -150,34 +159,36 @@ export function morningDebriefText(input: {
   location: string;
   caseReview: ReturnType<typeof groupCaseReview>;
   uniquePatients: number;
-  rowCount: number;
   noneBooked: Array<{ name: string; detail: string }>;
   runningOut: Array<{ name: string; detail: string }>;
   intake: Array<{ name: string; detail: string }>;
+  scheduleKnown: boolean;
 }): string {
-  const lines = [
-    `Morning Debrief — ${input.weekday}, ${input.today}`,
-    input.location,
-    "",
-    `Case Review — ${countPhrase(input.uniquePatients, input.rowCount)}`,
-  ];
+  const lines = [`Morning Debrief — ${input.weekday}, ${input.today}`];
+  if (input.location && !genericLocation(input.location)) lines.push(input.location);
+  lines.push("", `Case Review — ${patientPhrase(input.uniquePatients)}`);
   if (!input.caseReview.length) lines.push("Nothing open on X-Ray, MRI / CT, or Specialist.");
   for (const cat of input.caseReview) {
-    lines.push(`${cat.category} — ${countPhrase(cat.unique_patients, cat.row_count)}`);
+    lines.push(`${cat.category} — ${groupCountPhrase(cat.unique_patients, cat.row_count)}`);
     for (const need of cat.needs) {
-      lines.push(`  ${need.needs} — ${countPhrase(need.unique_patients, need.row_count)}`);
+      lines.push(`  ${need.needs} — ${groupCountPhrase(need.unique_patients, need.row_count)}`);
       for (const row of need.rows) lines.push(`  ${rowLine(row)}`);
     }
   }
   lines.push("", "Appointment Check");
-  lines.push(`No Appointments Booked (${input.noneBooked.length})`);
-  if (input.noneBooked.length) for (const r of input.noneBooked) lines.push(`- ${r.name} — ${r.detail}`);
-  else lines.push("- None");
-  lines.push(`Running Out This Week (${input.runningOut.length})`);
-  if (input.runningOut.length) for (const r of input.runningOut) lines.push(`- ${r.name} — ${r.detail}`);
-  else lines.push("- None");
-  lines.push("", `New Patient Intake (${input.intake.length})`);
-  if (input.intake.length) for (const r of input.intake) lines.push(`- ${r.name}${r.detail ? ` — ${r.detail}` : ""}`);
+  if (!input.scheduleKnown) {
+    lines.push("Appointment Check is unavailable. Needs the Schedule.");
+  } else {
+    lines.push(`No Appointments Booked (${input.noneBooked.length})`);
+    if (input.noneBooked.length) for (const r of input.noneBooked) lines.push(`- ${r.name} — ${r.detail}`);
+    else lines.push("- None");
+    lines.push(`Running Out This Week (${input.runningOut.length})`);
+    if (input.runningOut.length) for (const r of input.runningOut) lines.push(`- ${r.name} — ${r.detail}`);
+    else lines.push("- None");
+  }
+  lines.push("", `New Patient Intake (${input.scheduleKnown ? input.intake.length : 0})`);
+  if (!input.scheduleKnown) lines.push("New Patient Intake is unavailable. Needs the Schedule.");
+  else if (input.intake.length) for (const r of input.intake) lines.push(`- ${r.name}${r.detail ? ` — ${r.detail}` : ""}`);
   else lines.push("- None");
   return lines.join("\n");
 }
@@ -226,34 +237,28 @@ async function runMorningDebrief(caller: McpCaller, args: z.infer<typeof morning
   const caseReview = groupCaseReview(rows);
   const uniquePatients = uniquePatientCount(rows.map((r) => ({ patientId: r.patient_id })));
 
-  const appts = world.appts ?? [];
+  const scheduleKnown = world.appts !== null;
+  const scoped = world.appts ? scopedAppts(caller, loc.scope, world.appts, world.patients) : null;
+  const visits = scoped ? briefAppts(scoped, byId) : [];
+  const money = canSeeMoney(caller);
+  const billing = money ? normalizeBilling(world.kv.get(KEYS.billing)) : new Map();
+  let encAll: Awaited<ReturnType<McpCaller["reader"]["encounters"]>> | null = null;
+  if (money) encAll = await caller.reader.encounters(caller.workspaceId, {});
   const brief: BriefData = {
     today,
-    patients: patients.map((p) => ({
-      id: p.id,
-      fullName: displayName(p.full_name),
-      caseStatus: p.case_status || "Active",
-      locationId: p.location_id ?? undefined,
-      firstVisit: p.matrix?.initialExam,
-      cash: p.is_cash_patient === true,
-    })),
-    appointments: appts.map((a) => ({
-      id: a.id,
-      patientId: a.patient_id,
-      patientName: displayName(byId.get(a.patient_id)?.full_name ?? a.patient_name),
-      date: a.date,
-      startTime: a.start_time,
-      status: a.status,
-      appointmentType: a.appointment_type,
-      location: a.location,
-    })),
+    patients: patients.map((p) => {
+      const mm = money && encAll?.ok ? patientMoney(p, billing.get(p.id), encAll.data.filter((e) => e.patient_id === p.id)) : null;
+      return { id: p.id, fullName: displayName(p.full_name), caseStatus: p.case_status || "Active", locationId: p.location_id ?? undefined, firstVisit: p.matrix?.initialExam, cash: p.is_cash_patient === true, ...(mm ? { paid: mm.paid, paidDate: mm.paidDate } : {}) };
+    }),
+    appointments: visits,
     tasks: [],
-    locations: [],
+    locations: loc.scope.id ? [] : (caller.office.multiLocation ? caller.office.locations : []).map((l) => ({ id: l.id, name: l.name, nickname: l.nickname })),
   };
-  const groups = world.appts ? appointmentCheckGroups(brief) : { noneBooked: [], runningOut: [] };
-  const intakeCtx = intakeIndexOf(appts, today);
-  const intakePatients = patients.filter((p) => !p.is_cash_patient && inIntake(p, intakeCtx));
-  const intakeIds = new Set(intakePatients.map((p) => p.id));
+  const groups = scheduleKnown ? appointmentCheckGroups(brief) : { noneBooked: [], runningOut: [] };
+  const intakeCtx = intakeIndexOf(world.appts ?? [], today);
+  const intakeIds = new Set(
+    patients.filter((p) => !p.is_cash_patient && !isClosed(caller, p.case_status) && inIntake(p, intakeCtx)).map((p) => p.id),
+  );
 
   const noneBooked = groups.noneBooked
     .filter((r) => !intakeIds.has(r.patient.id))
@@ -272,15 +277,21 @@ async function runMorningDebrief(caller: McpCaller, args: z.infer<typeof morning
       last_this_week: usDate(r.lastThisWeek),
       detail: `Last This Week ${usDate(r.lastThisWeek)}`,
     }));
-  const intake = intakePatients
-    .slice()
-    .sort((a, b) => displayName(a.full_name).localeCompare(displayName(b.full_name)))
-    .map((p) => ({
-      patient_id: p.id,
-      patient: displayName(p.full_name),
-      phone: p.phone || "",
-      detail: p.phone?.trim() ? p.phone : "No Phone Yet",
-    }));
+  const checkRows = [
+    ...groups.noneBooked.map((r) => ({
+      patient_id: r.patient.id,
+      patient: r.patient.fullName,
+      detail: r.lastVisit ? `Last Visit ${usDate(r.lastVisit)} (${r.daysAgo} Day${r.daysAgo === 1 ? "" : "s"} Ago)` : "No Visits Ever",
+    })),
+    ...groups.runningOut.map((r) => ({
+      patient_id: r.patient.id,
+      patient: r.patient.fullName,
+      detail: `Last This Week ${usDate(r.lastThisWeek)}`,
+    })),
+  ];
+  const intake = checkRows
+    .filter((r) => intakeIds.has(r.patient_id))
+    .sort((a, b) => a.patient.localeCompare(b.patient));
 
   noteTitsRule("GEN-08");
 
@@ -292,10 +303,10 @@ async function runMorningDebrief(caller: McpCaller, args: z.infer<typeof morning
     location: loc.scope.words,
     caseReview,
     uniquePatients,
-    rowCount: rows.length,
     noneBooked: noneBooked.map((r) => ({ name: r.patient, detail: r.detail })),
     runningOut: runningOut.map((r) => ({ name: r.patient, detail: r.detail })),
     intake: intake.map((r) => ({ name: r.patient, detail: r.detail })),
+    scheduleKnown,
   });
 
   return {
@@ -304,20 +315,22 @@ async function runMorningDebrief(caller: McpCaller, args: z.infer<typeof morning
       today: todayUs,
       weekday,
       location_scope: loc.scope.words,
-      schedule_known: world.appts !== null,
+      schedule_known: scheduleKnown,
       case_review: {
         unique_patients: uniquePatients,
         row_count: rows.length,
         categories: caseReview,
       },
-      appointment_check: {
-        no_appointments_booked: noneBooked,
-        running_out_this_week: runningOut,
-      },
-      new_patient_intake: {
-        count: intake.length,
-        patients: intake,
-      },
+      appointment_check: scheduleKnown
+        ? {
+            available: true,
+            no_appointments_booked: noneBooked,
+            running_out_this_week: runningOut,
+          }
+        : { available: false, why: "Needs the Schedule." },
+      new_patient_intake: scheduleKnown
+        ? { available: true, count: intake.length, patients: intake }
+        : { available: false, why: "Needs the Schedule.", count: 0, patients: [] },
       text,
     },
   };
@@ -327,7 +340,7 @@ export const morningDebriefTool: ToolDef<typeof morningDebriefInput> = {
   name: "goat_morning_debrief",
   title: "Morning Debrief",
   description:
-    "Read-only weekday Morning Debrief for the office owner. Case Review uses the office's Case Flow settings, overrides, and cleared tasks, limited to X-Ray, MRI / CT, and Specialist. New Patient Intake and Case Closed statuses are left out of Case Review. No calendar-year filter. Counts are unique patients, with row counts when a patient has more than one row. MRI Needs Referral rows include the next booked Re-Exam on or after today, else the latest past Re-Exam labeled Past, else No Re-Exam Scheduled, plus the Initial Exam date and days since it (office local date). Appointment Check reuses the G.O.A.T. Page groups (No Appointments Booked, Running Out This Week). Patients still in New Patient Intake are listed only under New Patient Intake. Also returns a compact text version of the whole debrief.",
+    "Read-only weekday Morning Debrief for the office owner. Case Review uses the office's Case Flow settings, overrides, and cleared tasks, limited to X-Ray, MRI / CT, and Specialist. New Patient Intake and Case Closed statuses are left out of Case Review. No calendar-year filter. Counts are unique patients, with row counts when a patient has more than one row in the same category. MRI Needs Referral rows include the next booked Re-Exam on or after today, else the latest past Re-Exam labeled Past, else No Re-Exam Scheduled, plus the Initial Exam date and days since it (office local date). Appointment Check reuses the same groups as goat_daily_briefing (No Appointments Booked, Running Out This Week). New Patient Intake lists only intake patients who would otherwise have been in those Appointment Check groups. Also returns a compact text version of the whole debrief.",
   kind: "read",
   area: "patients",
   heavy: true,
