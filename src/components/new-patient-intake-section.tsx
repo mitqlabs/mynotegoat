@@ -14,6 +14,7 @@ import type { PatientRecord } from "@/lib/mock-data";
 import { MissingInfoChip } from "@/components/missing-info";
 import type { MissingInfoKey } from "@/lib/missing-info";
 import { hasPatientPhone } from "@/lib/phone-format";
+import { formatUsDateDisplay } from "@/lib/follow-up-queue";
 
 /** "Last, First" (or a plain full name) into the same parts the Patient List phone uses. */
 function splitFullName(fullName: string): { firstName: string; lastName: string } {
@@ -68,6 +69,33 @@ type IntakeRow = Pick<PatientRecord, "id" | "fullName" | "phone"> &
  */
 export function intakePatientHasCase(patient: Omit<IntakeRow, "id" | "fullName" | "phone">): boolean {
   return Boolean((patient.dateOfLoss ?? "").trim() || (patient.matrix?.initialExam ?? "").trim());
+}
+
+function presentValue(value: string | null | undefined): string {
+  const trimmed = (value ?? "").trim();
+  return trimmed === "-" || trimmed === "—" ? "" : trimmed;
+}
+
+/** Display only: the case's Attorney and Date of Injury, when the chart has them. */
+function IntakeCaseDetails({ patient }: { patient: IntakeRow }) {
+  const attorney = presentValue(patient.attorney).replace(/\s+/g, " ");
+  const rawDateOfLoss = presentValue(patient.dateOfLoss);
+  const dateOfLoss = rawDateOfLoss ? formatUsDateDisplay(rawDateOfLoss) : "";
+  if (!attorney && !dateOfLoss) return null;
+  return (
+    <div
+      className="flex min-w-0 max-w-full items-baseline gap-1.5 whitespace-nowrap text-sm text-[var(--text-muted)]"
+      data-testid="intake-case-details"
+    >
+      {attorney && (
+        <span className="min-w-0 truncate" title={attorney}>
+          {attorney}
+        </span>
+      )}
+      {attorney && dateOfLoss && <span aria-hidden="true" className="shrink-0">·</span>}
+      {dateOfLoss && <span className="shrink-0">DOL {dateOfLoss}</span>}
+    </div>
+  );
 }
 
 /**
@@ -137,6 +165,7 @@ export function NewPatientIntakeSection({
                   />
                 </p>
               )}
+              <IntakeCaseDetails patient={patient} />
             </div>
             <span className="flex flex-wrap items-center gap-2">
               {schedule && (
