@@ -76,23 +76,46 @@ function presentValue(value: string | null | undefined): string {
   return trimmed === "-" || trimmed === "—" ? "" : trimmed;
 }
 
-/** Display only: the case's Attorney and Date of Injury, when the chart has them. */
-function IntakeCaseDetails({ patient }: { patient: IntakeRow }) {
+/** Display only: phone, attorney, and date of loss on one line, omitting blanks. */
+function IntakeRowMeta({ patient }: { patient: IntakeRow }) {
+  const hasPhone = hasPatientPhone(patient.phone);
   const attorney = presentValue(patient.attorney).replace(/\s+/g, " ");
   const rawDateOfLoss = presentValue(patient.dateOfLoss);
   const dateOfLoss = rawDateOfLoss ? formatUsDateDisplay(rawDateOfLoss) : "";
-  if (!attorney && !dateOfLoss) return null;
+  if (!hasPhone && !attorney && !dateOfLoss) return null;
   return (
     <div
       className="flex min-w-0 max-w-full items-baseline gap-1.5 whitespace-nowrap text-sm text-[var(--text-muted)]"
       data-testid="intake-case-details"
     >
+      {hasPhone && (
+        <span className="shrink-0">
+          <SmsSendMenu
+            context={{
+              patient: {
+                ...splitFullName(patient.fullName),
+                fullName: patient.fullName,
+              },
+            }}
+            phone={patient.phone}
+          />
+        </span>
+      )}
+      {hasPhone && (attorney || dateOfLoss) && (
+        <span aria-hidden="true" className="shrink-0">
+          ·
+        </span>
+      )}
       {attorney && (
         <span className="min-w-0 truncate" title={attorney}>
           {attorney}
         </span>
       )}
-      {attorney && dateOfLoss && <span aria-hidden="true" className="shrink-0">·</span>}
+      {attorney && dateOfLoss && (
+        <span aria-hidden="true" className="shrink-0">
+          ·
+        </span>
+      )}
       {dateOfLoss && <span className="shrink-0">DOL {dateOfLoss}</span>}
     </div>
   );
@@ -143,7 +166,7 @@ export function NewPatientIntakeSection({
       <ul className="mt-3 divide-y divide-[var(--line-soft)]">
         {patients.map((patient) => (
           <li className="flex flex-wrap items-center justify-between gap-2 py-2" key={patient.id}>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <Link className="font-semibold text-[var(--brand-primary)] hover:underline" href={`/patients/${patient.id}`}>
                 {patient.fullName}
               </Link>
@@ -152,20 +175,7 @@ export function NewPatientIntakeSection({
                   <MissingInfoChip keys={missingInfoFor(patient)} />
                 </span>
               )}
-              {hasPatientPhone(patient.phone) && (
-                <p className="text-sm text-[var(--text-muted)]">
-                  <SmsSendMenu
-                    context={{
-                      patient: {
-                        ...splitFullName(patient.fullName),
-                        fullName: patient.fullName,
-                      },
-                    }}
-                    phone={patient.phone}
-                  />
-                </p>
-              )}
-              <IntakeCaseDetails patient={patient} />
+              <IntakeRowMeta patient={patient} />
             </div>
             <span className="flex flex-wrap items-center gap-2">
               {schedule && (

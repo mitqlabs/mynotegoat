@@ -101,8 +101,9 @@ const section = readFileSync(new URL("../../src/components/new-patient-intake-se
 assert.doesNotMatch(section, /Self counts/, "the explainer subtitle is gone");
 assert.match(section, />\s*Delete\s*</);
 assert.match(section, /Delete this patient\? This can't be undone\./);
-assert.match(section, /<p className="text-sm text-\[var\(--text-muted\)\]">\s*<SmsSendMenu/);
+assert.match(section, /<SmsSendMenu/);
 assert.match(section, /phone=\{patient\.phone\}/);
+assert.match(section, /data-testid="intake-case-details"/);
 assert.doesNotMatch(section, /text-xs text-\[var\(--text-muted\)\]">\{patient\.phone/);
 assert.doesNotMatch(section, /No phone/);
 assert.match(section, /disabled=\{Boolean\(reason\)\}/);
