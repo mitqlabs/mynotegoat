@@ -49,6 +49,7 @@ import {
 } from "@/lib/price-schedules";
 import { normalizeEditorBlocks } from "@/lib/soap-html-normalize";
 import type { TreatmentPlanSettings } from "@/lib/treatment-plan-settings";
+import { orderDecompressionSegments } from "@/lib/decompression-segments";
 import {
   computeDecompressionWeight,
   isDecompressionMacroName,
@@ -626,6 +627,18 @@ export interface TreatmentPlanCatalog {
   plan_overrides_salt: boolean;
   regions: TreatmentPlanCatalogRegion[];
   all_modalities: string[];
+}
+
+/** Read-only catalog listing, in the same order as the Treatment Plan UI. */
+export function displayTreatmentPlanCatalog(catalog: TreatmentPlanCatalog): TreatmentPlanCatalog {
+  return {
+    ...catalog,
+    regions: catalog.regions.map((region) =>
+      region.is_decompression
+        ? { ...region, modalities: orderDecompressionSegments(region.modalities) }
+        : region,
+    ),
+  };
 }
 
 export function buildTreatmentPlanCatalog(

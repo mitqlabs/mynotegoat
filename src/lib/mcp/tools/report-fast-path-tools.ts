@@ -105,6 +105,7 @@ import {
 } from "@/lib/treatment-plan-settings";
 import {
   buildTreatmentPlanCatalog,
+  displayTreatmentPlanCatalog,
   detectTreatmentPlanBlocks,
   formatTreatmentPlanSummary,
 } from "@/lib/treatment-plan-fill";
@@ -740,9 +741,8 @@ export const reportSessionPlanTool: ToolDef = {
         existing_treatment_plans: patientPlans.map((plan) =>
           formatTreatmentPlanSummary(plan, cfg.macroLibrary),
         ),
-        treatment_plan_catalog: buildTreatmentPlanCatalog(
-          cfg.macroLibrary,
-          cfg.treatmentPlanSettings,
+        treatment_plan_catalog: displayTreatmentPlanCatalog(
+          buildTreatmentPlanCatalog(cfg.macroLibrary, cfg.treatmentPlanSettings),
         ),
         timeline,
         re_exams: reExams,
