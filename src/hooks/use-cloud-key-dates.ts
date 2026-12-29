@@ -42,11 +42,8 @@ import { notifyChange } from "@/lib/local-sync";
 import {
   createKeyDateId,
   findClosedKeyDateForDate,
-  isPendingKeyDate,
-  loadKeyDates,
   normalizeKeyDateTime,
   normalizeKeyDates,
-  saveKeyDates,
   type KeyDateOfficeStatus,
   type KeyDateRecord,
 } from "@/lib/key-dates";
@@ -97,9 +94,9 @@ async function getActiveWorkspaceId(): Promise<string | null> {
 
 async function fetchKeyDatesFromCloud(): Promise<KeyDateRecord[]> {
   const supabase = getSupabaseBrowserClient();
-  if (!supabase) return loadKeyDates();
+  if (!supabase) return [];
   const workspaceId = await getActiveWorkspaceId();
-  if (!workspaceId) return loadKeyDates();
+  if (!workspaceId) return [];
 
   const { data, error } = await supabase
     .from("workspace_kv")
@@ -117,15 +114,9 @@ async function fetchKeyDatesFromCloud(): Promise<KeyDateRecord[]> {
 
 async function writeKeyDatesToCloud(records: KeyDateRecord[]): Promise<void> {
   const supabase = getSupabaseBrowserClient();
-  if (!supabase) {
-    saveKeyDates(normalizeKeyDates(records));
-    return;
-  }
+  if (!supabase) throw new Error("Supabase not configured");
   const workspaceId = await getActiveWorkspaceId();
-  if (!workspaceId) {
-    saveKeyDates(normalizeKeyDates(records));
-    return;
-  }
+  if (!workspaceId) throw new Error("No active workspace");
 
   const { error } = await supabase
     .from("workspace_kv")
@@ -136,17 +127,6 @@ async function writeKeyDatesToCloud(records: KeyDateRecord[]): Promise<void> {
 
   if (error) {
     throw new Error(`[cloud-key-dates] write failed: ${error.message}`);
-  }
-  mirrorKeyDatesLocally(records);
-}
-
-function mirrorKeyDatesLocally(records: KeyDateRecord[]) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeKeyDates(records)));
-    notifyChange(STORAGE_KEY);
-  } catch {
-    // Quota — the cloud row is the source of truth and rehydrates on boot.
   }
 }
 
@@ -163,12 +143,7 @@ const keyDateLabel = (k: { startDate: string; endDate: string; officeStatus: str
  * Callers should invalidate `cloudKeyDatesQueryKey` afterwards.
  */
 export async function addKeyDatesToCloud(
-  entries: {
-    date: string;
-    reason: string;
-    officeStatus: KeyDateOfficeStatus;
-    suggestedOfficeStatus?: "Closed" | "Open";
-  }[],
+  entries: { date: string; reason: string; officeStatus: KeyDateOfficeStatus }[],
 ): Promise<KeyDateRecord[]> {
   if (!entries.length) return [];
   const current = await fetchKeyDatesFromCloud();
@@ -178,15 +153,20 @@ export async function addKeyDatesToCloud(
     endDate: entry.date,
     officeStatus: entry.officeStatus,
     reason: normalizeReason(entry.reason),
-    ...(entry.officeStatus === "Pending"
-      ? { suggestedOfficeStatus: entry.suggestedOfficeStatus === "Open" ? "Open" : "Closed" }
-      : {}),
   }));
   const next = [...current, ...added];
   await writeKeyDatesToCloud(next);
   added.forEach((record) =>
     logActivity({ category: "keyDates", action: "keydate.added", summary: `Added key date ${keyDateLabel(record)}` }),
   );
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeKeyDates(next)));
+      notifyChange(STORAGE_KEY);
+    } catch {
+      // Quota — the cloud row is the source of truth and rehydrates on boot.
+    }
+  }
   return added;
 }
 
@@ -313,21 +293,10 @@ export function useCloudKeyDates() {
       let updated: KeyDateRecord | null = null;
       const next = current.map((entry) => {
         if (entry.id !== id) return entry;
-        const { openStart: _s, openEnd: _e, suggestedOfficeStatus: _suggested, ...rest } = entry;
+        const { openStart: _s, openEnd: _e, ...rest } = entry;
         void _s;
         void _e;
-        void _suggested;
-        updated = {
-          ...rest,
-          startDate,
-          endDate,
-          officeStatus: draft.officeStatus,
-          reason,
-          ...draftHours(draft),
-          ...(draft.officeStatus === "Pending"
-            ? { suggestedOfficeStatus: entry.suggestedOfficeStatus === "Open" ? "Open" : "Closed" }
-            : {}),
-        };
+        updated = { ...rest, startDate, endDate, officeStatus: draft.officeStatus, reason, ...draftHours(draft) };
         return updated;
       });
       if (!updated) return { updated: false, reason: "Key date not found." };
@@ -374,22 +343,6 @@ export function useCloudKeyDates() {
     updateKeyDate: (id: string, draft: KeyDateDraft): Promise<UpdateKeyDateResult> =>
       updateMutation.mutateAsync({ id, draft }),
     removeKeyDate: (id: string): Promise<void> => removeMutation.mutateAsync(id),
-    approvePendingHoliday: async (id: string, officeStatus: "Closed" | "Open"): Promise<UpdateKeyDateResult> => {
-      const current = await fetchKeyDatesFromCloud();
-      const before = current.find((entry) => entry.id === id);
-      if (!before || !isPendingKeyDate(before)) {
-        return { updated: false, reason: "Pending holiday not found." };
-      }
-      return updateMutation.mutateAsync({
-        id,
-        draft: {
-          startDate: before.startDate,
-          endDate: before.endDate,
-          officeStatus,
-          reason: before.reason,
-        },
-      });
-    },
     isSaving: addMutation.isPending || updateMutation.isPending || removeMutation.isPending,
   };
 }

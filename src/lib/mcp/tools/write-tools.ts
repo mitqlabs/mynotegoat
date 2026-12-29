@@ -29,7 +29,7 @@ import { normalizeAttorneyKey } from "@/lib/attorney-name";
 import { normalizeCaseStatusSettings } from "@/lib/case-statuses";
 import { isSelfRepresentedAttorney } from "@/lib/attorney-picker";
 import { caseNumberOf } from "@/lib/follow-up-queue";
-import { activeKeyDates, normalizeKeyDates } from "@/lib/key-dates";
+import { normalizeKeyDates } from "@/lib/key-dates";
 import { isObviouslyBadPatientName, officeDefaultsForDraft, reviewCasePopup, scheduleCaseLabel } from "@/lib/new-patient-intake";
 import { buildNewPatientRecord, cleanString, toIsoDate } from "@/lib/new-patient-record";
 import { duplicateDateIso, findDuplicateCases, splitPatientName } from "@/lib/patient-duplicate";
@@ -302,7 +302,7 @@ async function prepareNewPatient(caller: McpCaller, a: z.infer<typeof newPatient
 
   const types = normalizeAppointmentTypes(kv.get(APPOINTMENT_TYPES_KEY));
   const settings = settingsFor(caller, kv, locationId);
-  const keyDates = activeKeyDates(normalizeKeyDates(kv.get(KEYS.keyDates)));
+  const keyDates = normalizeKeyDates(kv.get(KEYS.keyDates));
   const appts = visitIso ? await caller.reader.appointments(caller.workspaceId, { from: visitIso, to: visitIso }) : null;
   if (appts && !appts.ok) return { ok: false, refusal: CANT_VERIFY, reason: "error" };
   const dayAppts = appts && appts.ok ? appts.data.map(toScheduleRecord) : [];
@@ -513,7 +513,7 @@ async function confirmNewPatient(caller: McpCaller, a: { confirm_token: string }
     }
   }
   if (visit) {
-    const closed = closedDateHit(activeKeyDates(normalizeKeyDates(kv.get(KEYS.keyDates))), visit.date);
+    const closed = closedDateHit(normalizeKeyDates(kv.get(KEYS.keyDates)), visit.date);
     const day = await caller.reader.appointments(caller.workspaceId, { from: visit.date, to: visit.date });
     if (!day.ok) return { ok: false, refusal: CANT_VERIFY, reason: "error" };
     const settings = settingsFor(caller, kv, patient.locationId ?? "");
@@ -559,7 +559,7 @@ async function prepareBooking(caller: McpCaller, a: z.infer<typeof bookingInput>
   if (!day || !realDate(day)) return { ok: false, reason: "input", refusal: "Nothing was saved. I couldn't tell which day that is. Use a date like 12/21/2026 or a day like tomorrow." };
   if (day < today) return { ok: false, reason: "input", refusal: `Nothing was saved. ${mdy(day)} is in the past.` };
 
-  const closed = closedDateHit(activeKeyDates(normalizeKeyDates(kv.get(KEYS.keyDates))), day);
+  const closed = closedDateHit(normalizeKeyDates(kv.get(KEYS.keyDates)), day);
   if (closed) {
     return { ok: true, data: { nothing_saved: true, can_book: false, problem: `The office is closed on ${mdy(day)}${closed.reason ? ` (${closed.reason})` : ""}. Ask for another day.` } };
   }
@@ -692,7 +692,7 @@ async function confirmBooking(caller: McpCaller, a: { confirm_token: string }, n
   });
   // Confirming the same preview twice never books twice.
   if (day.data.some((x) => x.id === visit.id)) return done({ already_booked: true });
-  if (closedDateHit(activeKeyDates(normalizeKeyDates(kv.get(KEYS.keyDates))), visit.date)) {
+  if (closedDateHit(normalizeKeyDates(kv.get(KEYS.keyDates)), visit.date)) {
     return { ok: false, reason: "conflict", refusal: "The office is now closed that day, so nothing was booked. Ask for a new preview." };
   }
   const settings = settingsFor(caller, kv, patient.location_id ?? "");

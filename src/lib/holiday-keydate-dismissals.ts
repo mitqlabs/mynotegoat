@@ -39,10 +39,31 @@ export function saveDismissedHolidayDates(dates: Iterable<string>) {
   void import("@/lib/kv-cloud").then((m) => m.dualWriteKv(STORAGE_KEY, "tasks", sorted));
 }
 
+export async function saveDismissedHolidayDatesToCloud(dates: Iterable<string>) {
+  const sorted = normalizeList(Array.from(dates));
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(sorted));
+    } catch {
+      // Quota — the cloud write below is the source of truth.
+    }
+  }
+  const { getSupabaseBrowserClient } = await import("@/lib/supabase-browser");
+  if (!getSupabaseBrowserClient()) throw new Error("Supabase not configured");
+  const { upsertKvValue } = await import("@/lib/kv-cloud");
+  await upsertKvValue(STORAGE_KEY, sorted);
+}
+
 export function dismissHolidayDate(dateIso: string) {
   const next = loadDismissedHolidayDates();
   next.add(dateIso);
   saveDismissedHolidayDates(next);
+}
+
+export async function dismissHolidayDateToCloud(dateIso: string) {
+  const next = loadDismissedHolidayDates();
+  next.add(dateIso);
+  await saveDismissedHolidayDatesToCloud(next);
 }
 
 export async function loadDismissedHolidayDatesFromCloud(): Promise<Set<string> | null> {

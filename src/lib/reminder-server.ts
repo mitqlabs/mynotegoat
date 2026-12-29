@@ -181,7 +181,7 @@ type Kv = Record<string, unknown>;
 
 /** Special hours for every date a Key Date with hours covers. */
 export function hoursByDateFromKeyDates(value: unknown): Map<string, KeyDateHours> {
-  const rows = normalizeKeyDates(value).filter((row) => row.officeStatus !== "Pending" && keyDateHasHours(row));
+  const rows = normalizeKeyDates(value).filter(keyDateHasHours);
   const out = new Map<string, KeyDateHours>();
   for (const row of rows) {
     let iso = row.startDate;

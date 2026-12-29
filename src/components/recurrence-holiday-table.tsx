@@ -21,22 +21,14 @@ export type RecurrenceHolidayRow = {
 
 type RecurrenceHolidayTableProps = {
   holidays: RecurrenceHolidayRow[];
-  keepScheduleDates: string[];
-  /** Keep (true) suggests Open; Closed (false, default) suggests Closed. Visits stay booked until Key Dates approval. */
-  onChooseKeep: (dateIso: string, keep: boolean) => void;
 };
 
 /**
  * Federal holidays inside a recurring series' range, shown full-width
  * under the Ends By / End Date / Projected row of the New Appointment
- * modal: name | date | Keep / Closed toggle (or a status label).
- * Fixed grid columns on sm+ so rows line up; stacks on narrow screens.
+ * modal: name | date | status. New holidays wait for Key Dates approval.
  */
-export function RecurrenceHolidayTable({
-  holidays,
-  keepScheduleDates,
-  onChooseKeep,
-}: RecurrenceHolidayTableProps) {
+export function RecurrenceHolidayTable({ holidays }: RecurrenceHolidayTableProps) {
   if (!holidays.length) return null;
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-[rgba(201,66,58,0.3)] bg-white">
@@ -53,8 +45,6 @@ export function RecurrenceHolidayTable({
               {holiday.name}
             </span>
             <span className="whitespace-nowrap tabular-nums text-[#b43b34]">{holiday.dateLabel}</span>
-            {/* Already-booked count, open workdays only: many = the office
-                was open that day; a few = special overrides. */}
             <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">
               {holiday.regularDayOff
                 ? ""
@@ -67,64 +57,15 @@ export function RecurrenceHolidayTable({
                 <span className="text-[var(--text-muted)]">Office closed (Key Date)</span>
               ) : holiday.officeOpen ? (
                 <span className="font-semibold text-[#257a49]">Open (Key Date)</span>
-              ) : holiday.officePending ? (
-                <span className="text-[var(--text-muted)]">Pending Approval</span>
               ) : holiday.regularDayOff ? (
                 <span className="text-[var(--text-muted)]">Office closed (regular day off)</span>
               ) : (
-                <KeepClosedToggle
-                  keep={keepScheduleDates.includes(holiday.date)}
-                  label={holiday.name}
-                  onChange={(keep) => onChooseKeep(holiday.date, keep)}
-                />
+                <span className="text-[var(--text-muted)]">Pending Approval</span>
               )}
             </span>
           </li>
         ))}
       </ul>
     </div>
-  );
-}
-
-/** Compact two-option segmented control: Keep | Closed. */
-function KeepClosedToggle({
-  keep,
-  label,
-  onChange,
-}: {
-  keep: boolean;
-  label: string;
-  onChange: (keep: boolean) => void;
-}) {
-  const base = "px-2.5 py-0 text-[11px] font-semibold leading-[18px] transition-colors";
-  return (
-    <span
-      aria-label={`${label}: suggest Keep or Closed`}
-      className="inline-flex overflow-hidden rounded-full border border-[var(--line-soft)] bg-white"
-      role="radiogroup"
-    >
-      <button
-        aria-checked={keep}
-        className={`${base} ${
-          keep ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-        }`}
-        onClick={() => onChange(true)}
-        role="radio"
-        type="button"
-      >
-        Keep
-      </button>
-      <button
-        aria-checked={!keep}
-        className={`${base} border-l border-[var(--line-soft)] ${
-          !keep ? "bg-[#b43b34] text-white" : "text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-        }`}
-        onClick={() => onChange(false)}
-        role="radio"
-        type="button"
-      >
-        Closed
-      </button>
-    </span>
   );
 }

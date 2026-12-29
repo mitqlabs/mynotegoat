@@ -135,7 +135,7 @@ assert.ok(handbook.includes("still booked\\u201d is added only on a Closed day")
 
 // The page wires the real count, the closed-with-bookings alert and the form notice.
 const page = readFileSync("src/app/(portal)/key-dates/page.tsx", "utf8");
-assert.ok(page.includes("upcomingClosedBookings(activeKeyDates(keyDates), scheduleAppointments, todayIso, dismissals)"));
+assert.ok(page.includes("upcomingClosedBookings(keyDates, scheduleAppointments, todayIso, dismissals)"));
 assert.ok(page.includes("Closed days that still have patients booked"));
 assert.ok(page.includes("dismissalsToResetForClosure"));
 const route = readFileSync("src/app/api/reminders/queue/route.ts", "utf8");

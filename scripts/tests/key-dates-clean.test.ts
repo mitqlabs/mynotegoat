@@ -107,7 +107,7 @@ assert.equal(m.get("KD-1")?.count, 2);
 // ── the page wires it up ──
 assert.ok(readFileSync("src/app/(portal)/key-dates/page.tsx", "utf8").includes("keyDateAppointmentCounts(keyDates, scheduleAppointments)"));
 const page = readFileSync("src/app/(portal)/key-dates/page.tsx", "utf8");
-assert.ok(page.includes("upcomingClosedBookings(activeKeyDates(keyDates), scheduleAppointments, todayIso, dismissals)"));
+assert.ok(page.includes("upcomingClosedBookings(keyDates, scheduleAppointments, todayIso, dismissals)"));
 assert.ok(page.includes("still booked"));
 assert.ok(!/cleared<\/span>|\{cleared\} cleared/.test(page), "no 'N cleared' counts in the main table");
 assert.ok(!page.includes("· closed"), "no '1 appointment · closed' pill");

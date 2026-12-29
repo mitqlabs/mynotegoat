@@ -14,10 +14,8 @@ import { useCashPayments } from "@/hooks/use-cash-payments";
 import { patients } from "@/lib/mock-data";
 import { livePatientName } from "@/lib/live-patient-name";
 import {
-  activeKeyDates,
   findKeyDatesForDate,
   formatKeyDateHours,
-  isPendingKeyDate,
   isTimeWithinHours,
   keyDateHasHours,
   keyDateOverlapsYear,
@@ -36,9 +34,18 @@ import {
   type KeyDateRecord,
 } from "@/lib/key-dates";
 import {
-  dismissHolidayDate,
+  dismissHolidayDateToCloud,
   loadDismissedHolidayDatesFromCloud,
 } from "@/lib/holiday-keydate-dismissals";
+import {
+  fetchPendingHolidaysFromCloud,
+  loadPendingHolidays,
+  removePendingHolidayFromCloud,
+  type PendingHolidayRecord,
+} from "@/lib/pending-holiday-key-dates";
+import { useWorkspaceAccess } from "@/lib/workspace-access-context";
+import { onLocalChange } from "@/lib/local-sync";
+import { pendingHolidayKeyDatesStorageKey } from "@/lib/pending-holiday-key-dates";
 import { formatAppointmentStatusLabel, formatTimeLabel, type ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
 import { UsDateInput } from "@/components/us-date-input";
 import { appConfirm } from "@/components/app-dialog";
@@ -134,7 +141,10 @@ function compareConflictRows(left: ConflictRow, right: ConflictRow) {
 }
 
 export default function KeyDatesPage() {
-  const { keyDates, addKeyDate, updateKeyDate, removeKeyDate, approvePendingHoliday, isLoading } = useCloudKeyDates();
+  const { keyDates, addKeyDate, updateKeyDate, removeKeyDate, isLoading } = useCloudKeyDates();
+  const { canEdit } = useWorkspaceAccess();
+  const canEditKeyDates = canEdit("keyDates");
+  const [pendingHolidays, setPendingHolidays] = useState<PendingHolidayRecord[]>(() => loadPendingHolidays());
   const currentYear = new Date().getFullYear();
   const [yearFilter, setYearFilter] = useState(String(currentYear));
   const { scheduleAppointments, removeAppointment, updateAppointment } = useScheduleAppointments();
@@ -161,10 +171,32 @@ export default function KeyDatesPage() {
 
   useEffect(() => {
     void loadDismissedHolidayDatesFromCloud();
+    void fetchPendingHolidaysFromCloud()
+      .then((rows) => setPendingHolidays(rows))
+      .catch(() => setPendingHolidays(loadPendingHolidays()));
+    return onLocalChange(pendingHolidayKeyDatesStorageKey, () => setPendingHolidays(loadPendingHolidays()));
   }, []);
 
-  const pendingHolidays = useMemo(() => keyDates.filter(isPendingKeyDate), [keyDates]);
-  const configuredKeyDates = useMemo(() => activeKeyDates(keyDates), [keyDates]);
+  const decidePendingHoliday = async (row: PendingHolidayRecord, officeStatus: "Closed" | "Open") => {
+    if (!canEditKeyDates) {
+      setFormError("You can view Key Dates, but you cannot approve holidays.");
+      return;
+    }
+    const added = await addKeyDate({
+      startDate: row.date,
+      endDate: row.date,
+      officeStatus,
+      reason: row.reason,
+    });
+    if (!added.added) {
+      setFormError(added.reason ?? "Could not save holiday.");
+      return;
+    }
+    await removePendingHolidayFromCloud(row.id);
+    setPendingHolidays(loadPendingHolidays());
+  };
+
+  const configuredKeyDates = keyDates;
   const yearOptions = useMemo(() => keyDateYears(configuredKeyDates, currentYear), [configuredKeyDates, currentYear]);
   const visibleConfiguredKeyDates = useMemo(() => {
     if (yearFilter === "ALL") return configuredKeyDates;
@@ -191,7 +223,7 @@ export default function KeyDatesPage() {
       // OPEN key dates are normal days — never a conflict to resolve.
       // Key dates WITH special hours only flag visits outside those hours
       // (inside them it's a normal visit, whatever the status).
-      const matches = findKeyDatesForDate(activeKeyDates(keyDates), appointment.date).filter((entry) =>
+      const matches = findKeyDatesForDate(keyDates, appointment.date).filter((entry) =>
         keyDateHasHours(entry) ? outsideHours(entry, appointment.startTime) : entry.officeStatus !== "Open",
       );
       if (!matches.length) {
@@ -233,7 +265,7 @@ export default function KeyDatesPage() {
   // How many still-booked visits each upcoming Closed date has. Past dates,
   // Open / Covered days and empty Closed days are not in this map at all.
   const bookingsByKeyDateId = useMemo(
-    () => upcomingClosedBookings(activeKeyDates(keyDates), scheduleAppointments, todayIso, dismissals),
+    () => upcomingClosedBookings(keyDates, scheduleAppointments, todayIso, dismissals),
     [keyDates, scheduleAppointments, todayIso, dismissals],
   );
 
@@ -740,95 +772,101 @@ export default function KeyDatesPage() {
                   <th className="px-4 py-3 font-semibold">Date</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold">Reason</th>
-                  <th className="px-4 py-3 font-semibold">Suggested</th>
                   <th className="px-4 py-3 font-semibold">Appointments</th>
                   <th className="px-4 py-3 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {pendingHolidays.map((row) => {
-                  const count = appointmentCountByKeyDateId.get(row.id);
+                  const total = scheduleAppointments.filter((appointment) => appointment.date === row.date).length;
+                  const canceled = scheduleAppointments.filter(
+                    (appointment) => appointment.date === row.date && appointment.status === "Canceled",
+                  ).length;
                   const busy = pendingActionId === row.id;
                   return (
                     <tr key={row.id} className="border-t border-[var(--line-soft)]">
-                      <td className="px-4 py-3">{formatKeyDateRangeShort(row)}</td>
+                      <td className="px-4 py-3">{formatShortDateFromIso(row.date)}</td>
                       <td className="px-4 py-3">
                         <span className="rounded-full bg-[color-mix(in_srgb,var(--brand-primary)_12%,transparent)] px-2 py-0.5 text-xs font-semibold text-[var(--brand-ink)]">
                           Pending
                         </span>
                       </td>
                       <td className="px-4 py-3">{row.reason || "-"}</td>
-                      <td className="px-4 py-3">{row.suggestedOfficeStatus === "Open" ? "Open" : "Closed"}</td>
                       <td className="px-4 py-3">
-                        {count ? (
-                          <span className="text-[var(--text-main)]">{formatKeyDateAppointmentCount(count)}</span>
+                        {total > 0 ? (
+                          <span className="text-[var(--text-main)]">
+                            {formatKeyDateAppointmentCount({ total, canceled })}
+                          </span>
                         ) : (
                           <span className="text-[var(--text-muted)]">—</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-2">
-                          <button
-                            className="btn btn-primary btn-sm"
-                            disabled={busy}
-                            onClick={() => {
-                              void (async () => {
-                                setPendingActionId(row.id);
-                                try {
-                                  const result = await approvePendingHoliday(row.id, "Closed");
-                                  if (!result.updated) setFormError(result.reason ?? "Could not approve holiday.");
-                                } catch (err) {
-                                  setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
-                                } finally {
-                                  setPendingActionId(null);
-                                }
-                              })();
-                            }}
-                            type="button"
-                          >
-                            Approve Closed
-                          </button>
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            disabled={busy}
-                            onClick={() => {
-                              void (async () => {
-                                setPendingActionId(row.id);
-                                try {
-                                  const result = await approvePendingHoliday(row.id, "Open");
-                                  if (!result.updated) setFormError(result.reason ?? "Could not mark holiday Open.");
-                                } catch (err) {
-                                  setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
-                                } finally {
-                                  setPendingActionId(null);
-                                }
-                              })();
-                            }}
-                            type="button"
-                          >
-                            Mark Open
-                          </button>
-                          <button
-                            className="rounded-lg border border-[rgba(201,66,58,0.4)] bg-[rgba(201,66,58,0.08)] px-3 py-1 font-semibold text-[#b43b34]"
-                            disabled={busy}
-                            onClick={() => {
-                              void (async () => {
-                                setPendingActionId(row.id);
-                                try {
-                                  dismissHolidayDate(row.startDate);
-                                  await removeKeyDate(row.id);
-                                } catch (err) {
-                                  setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
-                                } finally {
-                                  setPendingActionId(null);
-                                }
-                              })();
-                            }}
-                            type="button"
-                          >
-                            Dismiss
-                          </button>
-                        </div>
+                        {canEditKeyDates ? (
+                          <div className="inline-flex flex-wrap justify-end gap-2">
+                            <button
+                              className="btn btn-primary btn-sm"
+                              disabled={busy}
+                              onClick={() => {
+                                void (async () => {
+                                  setPendingActionId(row.id);
+                                  try {
+                                    await decidePendingHoliday(row, "Closed");
+                                  } catch (err) {
+                                    setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
+                                  } finally {
+                                    setPendingActionId(null);
+                                  }
+                                })();
+                              }}
+                              type="button"
+                            >
+                              Approve Closed
+                            </button>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              disabled={busy}
+                              onClick={() => {
+                                void (async () => {
+                                  setPendingActionId(row.id);
+                                  try {
+                                    await decidePendingHoliday(row, "Open");
+                                  } catch (err) {
+                                    setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
+                                  } finally {
+                                    setPendingActionId(null);
+                                  }
+                                })();
+                              }}
+                              type="button"
+                            >
+                              Mark Open
+                            </button>
+                            <button
+                              className="rounded-lg border border-[rgba(201,66,58,0.4)] bg-[rgba(201,66,58,0.08)] px-3 py-1 font-semibold text-[#b43b34]"
+                              disabled={busy}
+                              onClick={() => {
+                                void (async () => {
+                                  setPendingActionId(row.id);
+                                  try {
+                                    await dismissHolidayDateToCloud(row.date);
+                                    await removePendingHolidayFromCloud(row.id);
+                                    setPendingHolidays(loadPendingHolidays());
+                                  } catch (err) {
+                                    setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
+                                  } finally {
+                                    setPendingActionId(null);
+                                  }
+                                })();
+                              }}
+                              type="button"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs font-semibold text-[var(--text-muted)]">View Only</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1094,7 +1132,7 @@ export default function KeyDatesPage() {
               {showingAll &&
                 focusedAppointments.map((appointment) => {
                   const canceled = appointment.status === "Canceled";
-                  const closedDay = findKeyDatesForDate(activeKeyDates(keyDates), appointment.date).some((entry) => entry.officeStatus === "Closed");
+                  const closedDay = findKeyDatesForDate(keyDates, appointment.date).some((entry) => entry.officeStatus === "Closed");
                   return (
                     <tr
                       key={`all-${appointment.id}`}

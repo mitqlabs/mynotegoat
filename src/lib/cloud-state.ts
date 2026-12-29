@@ -1169,6 +1169,9 @@ async function bootstrapTableBackedEntities() {
           "casemate.holiday-keydate-prompts.v1",
           // Holiday dates the owner dismissed on Key Dates. Union-merged.
           "casemate.holiday-keydate-dismissals.v1",
+          // Suggested holidays waiting for approval. Kept out of key-dates.v1
+          // so an older tab cannot normalize Pending to Closed and write it back.
+          "casemate.pending-holiday-key-dates.v1",
           "casemate.dashboard-priority-rules.v1",
           "casemate.files.v1",
           "casemate.case-notes.v1",
