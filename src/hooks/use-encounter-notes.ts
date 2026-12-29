@@ -19,9 +19,10 @@ import {
   createEncounterId,
   createEncounterMacroRunId,
   dehydrateNoteToSummary,
+  encounterNoteFingerprint,
   forceSaveAllEncountersToCloud,
+  isEncounterNoteLoaded,
   markEncounterNoteLoaded,
-  encounterHasContent,
   encounterSections,
   getNowUsDate,
   isNoteSoapHydrated,
@@ -38,7 +39,8 @@ import {
   type EncounterNoteRecord,
   type EncounterSection,
 } from "@/lib/encounter-notes";
-import { registerWorkspaceCacheClearListener } from "@/lib/workspace-storage";
+import { getActiveWorkspaceIdSync, registerWorkspaceCacheClearListener } from "@/lib/workspace-storage";
+import { isUnverifiedEmptyNote, noteTextIsEmpty } from "@/lib/encounter-note-load-state";
 import {
   formatMacroAnswerValue,
   renderMacroPromptSpan,
@@ -55,9 +57,8 @@ import { applyCheckInIfCheckedOut, loadScheduleAppointments } from "@/lib/schedu
 import {
   isEncounterDeleted,
   markEncounterDeleted,
-  mergeIncomingNote,
+  mergeFreshPatientCloudNotes,
   mergeNewerById,
-  mergePatientCloudNotes,
   unmarkEncounterDeleted,
 } from "@/lib/encounter-merge";
 import { logActivity } from "@/lib/activity-log";
@@ -66,8 +67,48 @@ const SYNC_KEY = "casemate.encounter-notes.v1";
 
 // Coalesce concurrent on-demand per-patient hydration requests across hook instances.
 const patientHydrationInFlight = new Map<string, Promise<EncounterNoteRecord[] | null>>();
+
+// Lets a patient read detect realtime changes that arrived while it was in flight.
+let realtimeSequence = 0;
+let allRealtimeSequence = 0;
+const realtimeSequenceByPatient = new Map<string, number>();
+const hydrationStartedAt = new WeakMap<Promise<EncounterNoteRecord[] | null>, number>();
+
+function noteRealtimeChange(patientId: string): void {
+  realtimeSequence++;
+  if (patientId) realtimeSequenceByPatient.set(patientId, realtimeSequence);
+  else allRealtimeSequence = realtimeSequence;
+}
+
+function latestRealtimeChangeForPatient(patientId: string): number {
+  return Math.max(allRealtimeSequence, realtimeSequenceByPatient.get(patientId) ?? 0);
+}
+
+// One stored-row read per note, shared by every hook instance on the page.
+const realtimeNoteRefetches = new Map<string, Promise<EncounterNoteRecord[] | null>>();
+
+function refetchRealtimeNote(id: string): Promise<EncounterNoteRecord[] | null> {
+  const running = realtimeNoteRefetches.get(id);
+  if (running) return running;
+  const promise = (async () => {
+    const { fetchEncounterNotesByIds } = await import("@/lib/encounter-notes-cloud");
+    let rows: EncounterNoteRecord[] | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const started = realtimeSequence;
+      rows = await fetchEncounterNotesByIds([id]);
+      if (!rows || started === realtimeSequence) break;
+    }
+    return rows;
+  })().finally(() => {
+    realtimeNoteRefetches.delete(id);
+  });
+  realtimeNoteRefetches.set(id, promise);
+  return promise;
+}
 registerWorkspaceCacheClearListener(() => {
   patientHydrationInFlight.clear();
+  realtimeNoteRefetches.clear();
+  realtimeSequenceByPatient.clear();
 });
 
 /** Set a linked Checked Out appointment back to Check In via the normal
@@ -305,41 +346,89 @@ export function useEncounterNotes() {
             // included. Normalize it through the same shaping that
             // a SELECT goes through so the field types match.
             void import("@/lib/encounter-notes-cloud").then(
-              ({ realtimePayloadToNoteUpdate, mergeRealtimeNoteUpdate }) => {
+              ({ realtimePayloadToNoteUpdate, applyRealtimeNoteUpdate, mergeRealtimeNoteUpdate }) => {
                 if (cancelled) return;
                 const update = realtimePayloadToNoteUpdate(payload.new);
                 if (!update) return;
+                const activeWorkspace = getActiveWorkspaceIdSync();
+                noteRealtimeChange(update.note.patientId);
+
+                const before = encountersForLogRef.current.find((n) => n.id === update.note.id);
+                if (before && before.patientId !== update.note.patientId) noteRealtimeChange(before.patientId);
                 setEncounters((local) => {
                   const idx = local.findIndex((n) => n.id === update.note.id);
                   // A payload without soap / macro_runs (unchanged large columns
                   // are left out of UPDATE events) never means "empty note":
                   // keep the local text and hydration state.
-                  const merged = mergeRealtimeNoteUpdate(idx < 0 ? undefined : local[idx], update);
-                  if (!merged) return local;
-                  const incoming = merged;
                   if (idx < 0) {
                     // Net-new encounter (created on another device).
-                    return [...local, incoming];
-                  }
-                  // Never let a BLANK hydrated incoming row replace a hydrated
-                  // local copy that has content (clobber guard).
-                  if (
-                    isNoteSoapHydrated(local[idx]) &&
-                    isNoteSoapHydrated(incoming) &&
-                    encounterHasContent(local[idx]) &&
-                    !encounterHasContent(incoming)
-                  ) {
-                    return local;
+                    const inserted = mergeRealtimeNoteUpdate(undefined, update);
+                    if (!inserted) return local;
+                    if (isNoteSoapHydrated(inserted) && !update.partial && update.missing.length === 0) {
+                      markEncounterNoteLoaded(inserted.id);
+                    }
+                    return [...local, inserted];
                   }
                   // Merge respecting hydration: a full realtime payload upgrades
                   // a summary-only row even at the same updatedAt, while a newer
                   // local mid-edit copy is preserved.
-                  const winner = mergeIncomingNote(local[idx], incoming);
-                  if (winner === local[idx]) return local;
+                  const existing = local[idx];
+                  const winner = applyRealtimeNoteUpdate(existing, update);
+                  if (
+                    !update.partial &&
+                    isNoteSoapHydrated(winner) &&
+                    ((winner.soap === update.note.soap && winner.macroRuns === update.note.macroRuns) ||
+                      encounterNoteFingerprint(winner) === encounterNoteFingerprint(update.note))
+                  ) {
+                    markEncounterNoteLoaded(winner.id);
+                  }
+                  if (winner === existing) return local;
                   const next = [...local];
                   next[idx] = winner;
                   return next;
                 });
+
+                // Content changed in a partial event. If this tab can't assemble
+                // the complete note from its own copy, read just that one row.
+                const carriesContent = !update.missing.includes("soap") || !update.missing.includes("macro_runs");
+                if (
+                  update.partial &&
+                  (carriesContent || (before && isUnverifiedEmptyNote(before))) &&
+                  (!before || !isNoteSoapHydrated(before) || isUnverifiedEmptyNote(before))
+                ) {
+                  const id = update.note.id;
+                  void refetchRealtimeNote(id).then((rows) => {
+                    if (cancelled || !rows || isEncounterDeleted(id)) return;
+                    if (getActiveWorkspaceIdSync() !== activeWorkspace) return;
+                    const full = rows.find((row) => row.id === id);
+                    if (!full) return;
+                    setEncounters((local) => {
+                      const idx = local.findIndex((n) => n.id === id);
+                      if (idx < 0 || isEncounterDeleted(id)) return local;
+                      const existing = local[idx];
+                      const mergedRows = mergeFreshPatientCloudNotes([existing], [full], full.patientId);
+                      const winner = mergedRows.find((n) => n.id === id) ?? existing;
+                      // Patient merge: take the full stored row for its new patient.
+                      const resolved = existing.patientId !== full.patientId
+                        ? ((Date.parse(full.updatedAt) || 0) >= (Date.parse(existing.updatedAt) || 0) ? full : existing)
+                        : winner;
+                      if (
+                        isNoteSoapHydrated(resolved) &&
+                        (resolved === full ||
+                          (resolved.soap === full.soap && resolved.macroRuns === full.macroRuns) ||
+                          encounterNoteFingerprint(resolved) === encounterNoteFingerprint(full))
+                      ) {
+                        markEncounterNoteLoaded(id);
+                      }
+                      if (resolved === existing) return local;
+                      const next = [...local];
+                      next[idx] = resolved;
+                      return next;
+                    });
+                  }).catch((err) => {
+                    console.warn("[use-encounter-notes] could not load the stored note after a partial update", err);
+                  });
+                }
               },
             );
           },
@@ -443,22 +532,32 @@ export function useEncounterNotes() {
     async (patientId: string): Promise<EncounterNoteRecord[] | null> => {
       const pid = patientId.trim();
       if (!pid) return [];
-      let req = patientHydrationInFlight.get(pid);
-      if (!req) {
-        req = (async () => {
-          const { fetchEncounterNotesForPatient } = await import("@/lib/encounter-notes-cloud");
-          return fetchEncounterNotesForPatient(pid);
-        })().finally(() => {
-          patientHydrationInFlight.delete(pid);
-        });
-        patientHydrationInFlight.set(pid, req);
+      let rows: EncounterNoteRecord[] | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let req = patientHydrationInFlight.get(pid);
+        if (!req) {
+          req = (async () => {
+            const { fetchEncounterNotesForPatient } = await import("@/lib/encounter-notes-cloud");
+            return fetchEncounterNotesForPatient(pid);
+          })().finally(() => {
+            patientHydrationInFlight.delete(pid);
+          });
+          hydrationStartedAt.set(req, realtimeSequence);
+          patientHydrationInFlight.set(pid, req);
+        }
+        rows = await req;
+        if (!rows) return null;
+        // A realtime change arrived while this read was in flight: read again
+        // so opening the patient shows the stored text, not an older copy.
+        if (latestRealtimeChangeForPatient(pid) <= (hydrationStartedAt.get(req) ?? 0)) break;
       }
-      const rows = await req;
       if (!rows) return null;
+      const loadedBefore = new Set(rows.filter((row) => isEncounterNoteLoaded(row.id)).map((row) => row.id));
       const { evictedPatientIds } = mergeHydratedEncounterNotesIntoCache(rows, pid);
       const evictedSet = evictedPatientIds.length > 0 ? new Set(evictedPatientIds) : null;
+      const fetched = rows;
       setEncounters((local) => {
-        let next = mergePatientCloudNotes(local, rows, pid);
+        let next = mergeFreshPatientCloudNotes(local, fetched, pid, isEncounterDeleted, loadedBefore);
         if (evictedSet) {
           let dehydratedAny = false;
           const mapped = next.map((rec) => {
@@ -490,8 +589,9 @@ export function useEncounterNotes() {
             );
             return entry;
           }
-          // The user is editing a note whose text this tab holds.
-          markEncounterNoteLoaded(entry.id);
+          // Only an edit that starts from text proves this tab held the note.
+          // Signing or editing a leftover empty copy must not mark it loaded.
+          if (!noteTextIsEmpty(entry)) markEncounterNoteLoaded(entry.id);
           const next = updater(entry);
           return {
             ...next,
@@ -711,6 +811,7 @@ export function useEncounterNotes() {
           beforeType,
         );
         if (!found) return false;
+        markEncounterNoteLoaded(found.id);
         const stamped = { ...found, appointmentType: nextType, updatedAt: nowIso() };
         updateRecords((current) =>
           current.some((e) => e.id === found.id)

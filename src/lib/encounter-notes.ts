@@ -3,6 +3,7 @@ import { type MacroAnswerMap } from "@/lib/macro-templates";
 import { notifyChange } from "@/lib/local-sync";
 import { bigCacheUsesIdb } from "@/lib/big-cache";
 import { canonicalJson, createNoteWriteQueue, type NoteWriteQueue } from "@/lib/note-write-queue";
+import { fullyLoadedNoteIds, isDirectCloudNote, isUnverifiedEmptyNote, noteTextIsEmpty } from "@/lib/encounter-note-load-state";
 
 export const encounterSections = [
   "subjective",
@@ -1062,8 +1063,6 @@ function encounterContentScore(r: EncounterNoteRecord): number {
  * Used by the save guard: an EMPTY copy of a note this tab never loaded must
  * not overwrite whatever the cloud stores for it.
  */
-const fullyLoadedNoteIds = new Set<string>();
-
 export function markEncounterNoteLoaded(id: string): void {
   if (id) fullyLoadedNoteIds.add(id);
 }
@@ -1075,18 +1074,6 @@ export function isEncounterNoteLoaded(id: string): boolean {
 /** Test helper. */
 export function __resetLoadedNoteIdsForTest(): void {
   fullyLoadedNoteIds.clear();
-}
-
-function noteTextIsEmpty(n: Pick<EncounterNoteRecord, "soap" | "macroRuns">): boolean {
-  const soap = n.soap ?? { subjective: "", objective: "", assessment: "", plan: "" };
-  const blank = (v: unknown) => typeof v !== "string" || v.replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim().length === 0;
-  return (
-    blank(soap.subjective) &&
-    blank(soap.objective) &&
-    blank(soap.assessment) &&
-    blank(soap.plan) &&
-    (!Array.isArray(n.macroRuns) || n.macroRuns.length === 0)
-  );
 }
 
 /** True if the encounter has any SOAP text, charges, diagnoses, or macro runs. */
@@ -1219,7 +1206,14 @@ export function replaceEncounterNotesFromCloud(cloudRecords: EncounterNoteRecord
   }
   previousNotesById = new Map(deduped.map((n) => [n.id, n]));
   for (const rec of deduped) {
-    if (isNoteSoapHydrated(rec)) markEncounterNoteLoaded(rec.id);
+    if (!isNoteSoapHydrated(rec)) continue;
+    const cloud = cloudById.get(rec.id);
+    // Only a full row actually read from the cloud proves that an empty note
+    // is really empty. Boot stand-ins and local merge winners may be cached
+    // copies left behind by the old partial-realtime bug.
+    if (!noteTextIsEmpty(rec) || (cloud && isDirectCloudNote(cloud) && isNoteSoapHydrated(cloud) && noteTextIsEmpty(cloud))) {
+      markEncounterNoteLoaded(rec.id);
+    }
   }
   // The cloud rows are what the cloud holds — that's the write queue's
   // baseline. A local copy that won the merge (newer than the cloud, e.g. a
@@ -1287,6 +1281,7 @@ export function clearEncounterNotesMemoryCaches(): void {
   summaryFetchInFlight = null;
   summaryLastResult = null;
   previousNotesById.clear();
+  fullyLoadedNoteIds.clear();
   parsedMemo = { raw: null, records: [] };
   pendingLocal = null;
   pendingChanged.clear();
@@ -1326,11 +1321,13 @@ export function mergeHydratedEncounterNotesIntoCache(
   }
 
   const toConfirm: EncounterNoteRecord[] = [];
+  const previouslyLoaded = new Set(fullyLoadedNoteIds);
   for (const row of hydrated) {
     const prior = previousNotesById.get(row.id);
     const rowTime = Date.parse(row.updatedAt) || 0;
     const priorTime = prior ? Date.parse(prior.updatedAt) || 0 : -1;
-    if (!prior || !isNoteSoapHydrated(prior) || rowTime >= priorTime) {
+    const recoverEmpty = prior && isUnverifiedEmptyNote(prior) && !noteTextIsEmpty(row);
+    if (!prior || !isNoteSoapHydrated(prior) || rowTime >= priorTime || recoverEmpty) {
       previousNotesById.set(row.id, row);
       toConfirm.push(row);
     }
@@ -1362,7 +1359,7 @@ export function mergeHydratedEncounterNotesIntoCache(
     let changed = false;
     for (const row of toConfirm) {
       const cur = byId.get(row.id);
-      if (!cur || !isNoteSoapHydrated(cur) || (Date.parse(row.updatedAt) || 0) >= (Date.parse(cur.updatedAt) || 0)) {
+      if (!cur || !isNoteSoapHydrated(cur) || ((Date.parse(row.updatedAt) || 0) >= (Date.parse(cur.updatedAt) || 0) || (!previouslyLoaded.has(cur.id) && noteTextIsEmpty(cur) && !noteTextIsEmpty(row)))) {
         byId.set(row.id, row);
         changed = true;
       }

@@ -168,13 +168,21 @@ async function readJsonColumns(
     if (error) return { ok: false, error: error.message };
     if (!data) return { ok: false, error: "encounter not found" };
     const raw = data as Record<string, unknown>;
+    const columns = ["soap", "macro_runs", "diagnoses", "charges"] as const;
+    for (const column of columns) {
+      if (!(column in raw) || raw[column] === undefined) {
+        return { ok: false, error: "could not read stored " + column };
+      }
+    }
+    // Write back exactly what is stored, including null or unexpected legacy
+    // values. Signing or editing must never normalize another column away.
     return {
       ok: true,
       columns: {
-        soap: (raw.soap ?? { subjective: "", objective: "", assessment: "", plan: "" }) as JsonColumns["soap"],
-        macro_runs: (Array.isArray(raw.macro_runs) ? raw.macro_runs : []) as JsonColumns["macro_runs"],
-        diagnoses: (Array.isArray(raw.diagnoses) ? raw.diagnoses : []) as JsonColumns["diagnoses"],
-        charges: (Array.isArray(raw.charges) ? raw.charges : []) as JsonColumns["charges"],
+        soap: raw.soap as JsonColumns["soap"],
+        macro_runs: raw.macro_runs as JsonColumns["macro_runs"],
+        diagnoses: raw.diagnoses as JsonColumns["diagnoses"],
+        charges: raw.charges as JsonColumns["charges"],
       },
     };
   } catch (e) {
@@ -231,15 +239,13 @@ export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter 
         if (patch.soap !== undefined) body.soap = patch.soap;
         if (patch.macro_runs !== undefined) body.macro_runs = patch.macro_runs;
         if (patch.charges !== undefined) body.charges = patch.charges;
-        // Keep soap / macro_runs in the realtime event (see closeEncounter).
-        if (body.soap === undefined || body.macro_runs === undefined) {
-          const unchanged = await readJsonColumns(db, workspaceId, encounterId);
-          if (!unchanged.ok) return unchanged;
-          if (body.soap === undefined) body.soap = unchanged.columns.soap;
-          if (body.macro_runs === undefined) body.macro_runs = unchanged.columns.macro_runs;
-          body.diagnoses = unchanged.columns.diagnoses;
-          if (body.charges === undefined) body.charges = unchanged.columns.charges;
-        }
+        // Keep every JSON column in the realtime event (see closeEncounter).
+        const unchanged = await readJsonColumns(db, workspaceId, encounterId);
+        if (!unchanged.ok) return unchanged;
+        if (body.soap === undefined) body.soap = unchanged.columns.soap;
+        if (body.macro_runs === undefined) body.macro_runs = unchanged.columns.macro_runs;
+        body.diagnoses = unchanged.columns.diagnoses;
+        if (body.charges === undefined) body.charges = unchanged.columns.charges;
         const { data, error } = await db
           .from("encounter_notes")
           .update(body)
