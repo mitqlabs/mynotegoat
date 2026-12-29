@@ -188,6 +188,7 @@ export const handbookChapters: HandbookChapter[] = [
         steps: [
           "Patient List → Case Flow.",
           "Each row is one outstanding thing for one patient. Age tells you how long it's been waiting.",
+          "Patients still in New Patient Intake are left out of Case Flow, its counts and its printout. They appear once they leave New Patient Intake, for example when their first visit is Checked In.",
           "The chips above the table hide a whole category while you work through another.",
         ],
         why: "Rows aren't typed in by anyone — they appear from the state of the chart, and they disappear the moment the chart says the job is done. Nothing to tick off.",
