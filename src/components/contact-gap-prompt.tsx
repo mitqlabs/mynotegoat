@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useContactCategories } from "@/hooks/use-contact-categories";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
+import { isSelfRepresentedAttorney } from "@/lib/attorney-picker";
 import { resolveCategoryHint } from "@/lib/contact-categories";
 import { type ContactCategory } from "@/lib/mock-data";
 import { formatUsPhoneInput } from "@/lib/phone-format";
@@ -91,7 +92,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
   };
 
   return (
-    <div className="modal-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-[rgba(15,46,70,0.5)] px-4 py-8">
+    <div className="modal-overlay fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-[rgba(15,46,70,0.5)] px-4 py-8" data-testid="contact-gap-prompt">
       <ScrollLock />
       <section className="w-full max-w-lg rounded-2xl border border-[var(--line-soft)] bg-white p-5 shadow-[0_18px_46px_rgba(14,41,62,0.25)]">
         <div className="flex items-start justify-between gap-3">
@@ -223,4 +224,26 @@ export function findContactByName(
     contacts.find((c) => c.name.trim().toLowerCase() === normalized) ??
     null
   );
+}
+
+/**
+ * After + Case (or Create Patient with a typed attorney), offer the shared
+ * Add to Contacts popup when that firm is not already in Contacts. SELF and
+ * a blank name are not contacts. Phone is optional here so the popup can
+ * still collect it.
+ */
+export function attorneyContactGap(
+  contacts: { id: string; name: string; category: string }[],
+  attorney: string,
+  phone?: string,
+): ContactGap | null {
+  const name = attorney.trim().replace(/\s+/g, " ");
+  if (!name || isSelfRepresentedAttorney(name)) return null;
+  if (findContactByName(contacts, name, "Attorney")) return null;
+  return {
+    name,
+    categoryHint: "Attorney",
+    phone: phone?.trim() || undefined,
+    message: `"${name}" isn't in your Contacts yet — add them now?`,
+  };
 }

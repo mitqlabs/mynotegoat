@@ -2606,6 +2606,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       setAttorneyPromptAnchor(null);
       setAttorneyFormAnchor(null);
     }
+    if (contactGap?.categoryHint === "Attorney") {
+      setContactGap(null);
+    }
   };
 
   const handleAttorneyBlur = (raw?: string) => {
@@ -2637,7 +2640,14 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       address: "",
     });
     setAttorneyPromptAnchor(getPopupAnchorFromElement(attorneyInputRef.current));
-    setShowAddAttorneyPrompt(true);
+    // Same shared Add to Contacts popup the Schedule and + Case use, so a
+    // firm typed after New Patient → + Case can still be saved with phone,
+    // email, and address instead of leaving the case with a name only.
+    setContactGap({
+      name: trimmed,
+      categoryHint: "Attorney",
+      message: `"${trimmed}" isn't in your Contacts yet — add them now?`,
+    });
   };
 
   const openAttorneyForm = (event?: MouseEvent<HTMLElement>) => {
@@ -9637,7 +9647,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         </div>
       )}
 
-      <ContactGapPrompt gap={contactGap} onClose={() => setContactGap(null)} />
+      <ContactGapPrompt
+        gap={contactGap}
+        onClose={() => {
+          if (contactGap?.categoryHint === "Attorney") dismissAttorneyPrompt();
+          setContactGap(null);
+        }}
+        onSaved={(contactId) => {
+          const saved = contacts.find((contact) => contact.id === contactId);
+          if (saved?.name) setAttorney(saved.name);
+        }}
+      />
     </div>
   );
 }

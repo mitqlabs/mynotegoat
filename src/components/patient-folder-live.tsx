@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
+import { ContactGapPrompt, attorneyContactGap, type ContactGap } from "@/components/contact-gap-prompt";
 import { reviewCasePopup, scheduleCaseLabel, type CasePopupConflict } from "@/lib/new-patient-intake";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
@@ -296,6 +297,8 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   const [addingCase, setAddingCase] = useState(false);
   const [caseMessage, setCaseMessage] = useState("");
   const [caseConflict, setCaseConflict] = useState<CasePopupConflict | null>(null);
+  const [contactGap, setContactGap] = useState<ContactGap | null>(null);
+  const [pendingCaseHref, setPendingCaseHref] = useState("");
   const tick = useFolderTick();
   const folder = useMemo(() => {
     void tick;
@@ -491,6 +494,17 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
           }
         }}
     />
+    <ContactGapPrompt
+      gap={contactGap}
+      onClose={() => {
+        setContactGap(null);
+        if (pendingCaseHref) {
+          const href = pendingCaseHref;
+          setPendingCaseHref("");
+          window.location.assign(href);
+        }
+      }}
+    />
     {addingCase && (
       <NewPatientCasePopup
         attorneys={attorneys}
@@ -571,7 +585,14 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
             }
           }
           setAddingCase(false);
-          window.location.assign(`/patients/${created.id}`);
+          const nextHref = `/patients/${created.id}`;
+          const gap = cash ? null : attorneyContactGap(contacts, draft.attorney, draft.attorneyPhone);
+          if (gap) {
+            setPendingCaseHref(nextHref);
+            setContactGap(gap);
+            return;
+          }
+          window.location.assign(nextHref);
         }}
         askKind
         purpose="intake"
