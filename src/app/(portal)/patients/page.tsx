@@ -788,7 +788,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   const [casePopup, setCasePopup] = useState<null | { source: "new" } | { source: "intake"; patientId: string } | { source: "add" }>(null);
   const [contactGap, setContactGap] = useState<ContactGap | null>(null);
   const contactGapCaseIdRef = useRef("");
-  const savedAttorneyNameRef = useRef("");
   const pendingLandingHrefRef = useRef("");
   const [addCasePatientId, setAddCasePatientId] = useState("");
   const [caseMessage, setCaseMessage] = useState("");
@@ -1046,7 +1045,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const gap = newPatientDraft.isCashPatient ? null : attorneyContactGap(contacts, attorneyName, attorneyPhone);
     if (gap) {
       contactGapCaseIdRef.current = createdPatient.id;
-      savedAttorneyNameRef.current = "";
       pendingLandingHrefRef.current = landingHref;
       setContactGap(gap);
       return;
@@ -1451,7 +1449,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const gap = attorneyContactGap(contacts, cleanAttorneyLabel(name), formatUsPhoneInput(phone));
     if (!gap) return;
     contactGapCaseIdRef.current = caseId;
-    savedAttorneyNameRef.current = "";
     setContactGap(gap);
   };
 
@@ -3830,7 +3827,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         gap={contactGap}
         onSaved={(contact) => {
           const savedName = contact.name.trim();
-          savedAttorneyNameRef.current = savedName;
           if (contactGapCaseIdRef.current && savedName) {
             updatePatientRecordById(contactGapCaseIdRef.current, { attorney: savedName });
           }
@@ -3838,7 +3834,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
         onClose={() => {
           setContactGap(null);
           contactGapCaseIdRef.current = "";
-          savedAttorneyNameRef.current = "";
           const href = pendingLandingHrefRef.current;
           pendingLandingHrefRef.current = "";
           if (href) router.push(href);

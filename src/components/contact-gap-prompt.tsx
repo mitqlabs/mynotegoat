@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useContactCategories } from "@/hooks/use-contact-categories";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { isSelfRepresentedAttorney } from "@/lib/attorney-picker";
@@ -42,6 +42,8 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   // Sync local form state when a new `gap` arrives (popup opens or target
   // patient/entry changes). React's lint rule flags this as a cascading
@@ -55,6 +57,8 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
     setEmail(gap.email ?? "");
     setAddress(gap.address ?? "");
     setError("");
+    savingRef.current = false;
+    setSaving(false);
     const resolved = resolveCategoryHint(gap.categoryHint);
     setCategory(resolved.category);
     setSubCategory(gap.subCategoryHint ?? resolved.subCategory ?? "");
@@ -67,6 +71,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
   const availableSubs = subCategories[category] ?? [];
 
   const handleSave = async () => {
+    if (savingRef.current) return;
     if (!name.trim()) {
       setError("Name is required.");
       return;
@@ -75,6 +80,8 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
       setError("Phone is required.");
       return;
     }
+    savingRef.current = true;
+    setSaving(true);
     const result = addContact({
       name,
       category,
@@ -84,14 +91,15 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
       address,
     });
     if (!result.added) {
+      savingRef.current = false;
+      setSaving(false);
       setError(result.reason ?? "Could not save contact.");
       return;
     }
     try {
       await onSaved?.(result.contact);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not save contact to the cloud.");
-      return;
+    } catch {
+      // The existing save queue and save badge report a failed cloud write.
     }
     onClose();
   };
@@ -197,6 +205,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
         <div className="mt-4 flex justify-end gap-2">
           <button
             className="btn btn-secondary"
+            disabled={saving}
             onClick={onClose}
             type="button"
           >
@@ -204,6 +213,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
           </button>
           <button
             className="btn btn-primary"
+            disabled={saving}
             onClick={handleSave}
             type="button"
           >
