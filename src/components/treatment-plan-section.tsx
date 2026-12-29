@@ -24,6 +24,7 @@ import {
   pluralizeRegionName,
 } from "@/lib/plan-region-lines";
 import { appConfirm } from "@/components/app-dialog";
+import { groupDecompressionSegments } from "@/lib/decompression-segments";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -842,21 +843,37 @@ export function TreatmentPlanSection({ patientId, appointments }: Props) {
                                     {decompDef.treatmentsLabel} (pick one)
                                   </div>
                                 )}
-                                <div className="mt-1 flex flex-wrap gap-1.5">
-                                  {decompDef.treatments.map((t) => {
-                                    const on = dcRegion.treatments.includes(t);
+                                {(() => {
+                                  const rows = groupDecompressionSegments(decompDef.treatments);
+                                  const renderSegment = (t: string) => (
+                                    <button
+                                      key={t}
+                                      className={chip(dcRegion.treatments.includes(t))}
+                                      onClick={() => toggleSegment(t)}
+                                      type="button"
+                                    >
+                                        {t}
+                                    </button>
+                                  );
+                                  if (rows.cervical.length === 0 && rows.lumbar.length === 0) {
                                     return (
-                                      <button
-                                        key={t}
-                                        className={chip(on)}
-                                        onClick={() => toggleSegment(t)}
-                                        type="button"
-                                      >
-                                          {t}
-                                      </button>
+                                      <div className="mt-1 flex flex-wrap gap-1.5">
+                                        {decompDef.treatments.map(renderSegment)}
+                                      </div>
                                     );
-                                  })}
-                                </div>
+                                  }
+                                  return (
+                                    <div className="mt-1 flex flex-col gap-1.5">
+                                      {[rows.cervical, rows.lumbar, rows.other]
+                                        .filter((row) => row.length > 0)
+                                        .map((row, index) => (
+                                          <div key={index} className="flex flex-wrap gap-1.5">
+                                            {row.map(renderSegment)}
+                                          </div>
+                                        ))}
+                                    </div>
+                                  );
+                                })()}
                               </>
                             )}
                             {decompDef.otherQuestions.map((question) => {

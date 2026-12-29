@@ -30,6 +30,7 @@ import {
 import { z } from "zod";
 import { normalizeBillingMacroLibrary } from "@/lib/billing-macros";
 import { contentFingerprint } from "@/lib/encounter-copy-forward";
+import { orderDecompressionSegments } from "@/lib/decompression-segments";
 import { createEncounterId, encounterSections, type EncounterMacroRunRecord } from "@/lib/encounter-notes";
 import { normalizeMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "@/lib/macro-templates";
 import { dateKey, normalizePriceSchedules, toUsDateString } from "@/lib/price-schedules";
@@ -398,7 +399,7 @@ function buildValidatedDecompression(
     if (!matchedSeg) {
       return {
         ok: false,
-        error: `Unrecognized Spinal Decompression segment "${input.segment}". Valid options: ${decompRegionCat.modalities.join(", ")}.`,
+        error: `Unrecognized Spinal Decompression segment "${input.segment}". Valid options: ${(decompRegionCat.is_decompression ? orderDecompressionSegments(decompRegionCat.modalities) : decompRegionCat.modalities).join(", ")}.`,
       };
     }
     treatments.push(matchedSeg);

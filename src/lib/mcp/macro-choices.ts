@@ -22,6 +22,7 @@ import { formatMacroAnswerValue, type MacroLibraryConfig, type MacroQuestion, ty
 import { indexHtmlText } from "@/lib/objective-rom-html";
 import { collapseResolvedSubjective, RESOLVED_VALUE } from "@/lib/subjective-resolved";
 import { noteTitsRule } from "@/lib/tits-rule-hits";
+import { isDecompressionSegmentQuestion, orderDecompressionSegments } from "@/lib/decompression-segments";
 
 export type MacroChoiceSection = "subjective" | "objective" | "assessment" | "plan";
 
@@ -208,7 +209,7 @@ export function buildMacroChoicesForExam(
   exams: ReadonlyArray<{ soap: ExamSoapLite; macroRuns?: readonly MacroRunLite[] | null }>,
   library: MacroLibraryConfig,
   source: "office" | "built_in",
-  opts?: { includeSubjectiveFallback?: boolean },
+  opts?: { includeSubjectiveFallback?: boolean; originalDecompressionOrder?: boolean },
 ): MacroChoicesCatalog {
   const templates = (library.templates ?? []).filter((t) => t.active !== false);
   const byId = new Map(templates.map((t) => [t.id, t]));
@@ -331,6 +332,17 @@ export function buildMacroChoicesForExam(
     return true;
   });
 
+  if (!opts?.originalDecompressionOrder) {
+    for (const region of deduped) {
+      const macro = byId.get(region.macro_id);
+      if (!macro) continue;
+      for (const field of region.fields) {
+        if (isDecompressionSegmentQuestion(macro.buttonName ?? "", field.label)) {
+          field.options = orderDecompressionSegments(field.options);
+        }
+      }
+    }
+  }
   return { source, regions: deduped };
 }
 
@@ -434,7 +446,7 @@ export function applyMacroPromptUpdates(
     plan: soap.plan ?? "",
   };
   const runs: MacroRunLite[] | null = macroRuns ? macroRuns.map((r) => ({ ...r, answers: (r as { answers?: unknown }).answers })) as MacroRunLite[] : null;
-  const catalog = buildMacroChoicesForExam([{ soap: next, macroRuns }], library, "office");
+  const catalog = buildMacroChoicesForExam([{ soap: next, macroRuns }], library, "office", { originalDecompressionOrder: true });
   const templates = new Map((library.templates ?? []).map((t) => [t.id, t]));
   const changes: MacroPromptChange[] = [];
   const notApplied: MacroPromptNotApplied[] = [];
