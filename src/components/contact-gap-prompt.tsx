@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { useContactCategories } from "@/hooks/use-contact-categories";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
+import { isSelfRepresentedAttorney } from "@/lib/attorney-picker";
 import { resolveCategoryHint } from "@/lib/contact-categories";
-import { type ContactCategory } from "@/lib/mock-data";
+import { type ContactCategory, type ContactRecord } from "@/lib/mock-data";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { ScrollLock } from "@/components/scroll-lock";
@@ -28,7 +29,7 @@ export type ContactGap = {
 interface ContactGapPromptProps {
   gap: ContactGap | null;
   onClose: () => void;
-  onSaved?: (contactId: string) => void;
+  onSaved?: (contact: ContactRecord) => void;
 }
 
 export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProps) {
@@ -86,7 +87,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
       setError(result.reason ?? "Could not save contact.");
       return;
     }
-    onSaved?.(result.contact.id);
+    onSaved?.(result.contact);
     onClose();
   };
 
@@ -223,4 +224,33 @@ export function findContactByName(
     contacts.find((c) => c.name.trim().toLowerCase() === normalized) ??
     null
   );
+}
+
+function attorneyLookupKey(value: string) {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * After Create Patient or + Case / Add Case, offer the shared Add to Contacts
+ * popup when that attorney is not already an Attorney contact. Blank, SELF,
+ * and placeholder names are not contacts. Phone is optional here so the popup
+ * can still collect it.
+ */
+export function attorneyContactGap(
+  contacts: { id: string; name: string; category: string }[],
+  attorney: string,
+  phone?: string,
+): ContactGap | null {
+  const name = attorney.trim().replace(/\s+/g, " ");
+  if (!name || name === "—" || name === "-" || isSelfRepresentedAttorney(name)) return null;
+  const exists = contacts.some(
+    (contact) => attorneyLookupKey(contact.category) === "attorney" && attorneyLookupKey(contact.name) === attorneyLookupKey(name),
+  );
+  if (exists) return null;
+  return {
+    name,
+    categoryHint: "Attorney",
+    phone: phone?.trim() || undefined,
+    message: `"${name}" isn't in your Contacts yet — add them now?`,
+  };
 }

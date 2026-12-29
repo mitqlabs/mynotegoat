@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
-import { PatientAddToContactsPrompt } from "@/components/patient-add-to-contacts-prompt";
-import { caseAddContactHref, clearPendingPatientContact, patientContactOfferPending, rememberPendingPatientContact } from "@/lib/pending-patient-contact";
+import { ContactGapPrompt, attorneyContactGap, type ContactGap } from "@/components/contact-gap-prompt";
 import { reviewCasePopup, scheduleCaseLabel, type CasePopupConflict } from "@/lib/new-patient-intake";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
@@ -52,6 +51,7 @@ import {
 } from "@/lib/patient-folder-store";
 import { saveFolderPerson, savePatientPhoto } from "@/lib/patient-folder-runtime";
 import { downloadVCard } from "@/lib/vcard";
+import { ScrollLock } from "@/components/scroll-lock";
 import { splitFullName as splitName } from "@/lib/patient-folders";
 import {
   PatientFolderListView,
@@ -282,21 +282,25 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   const { scheduleAppointments, addAppointments } = useScheduleAppointments();
   const { scheduleSettings } = useScheduleSettings();
   const { appointmentTypes } = useScheduleAppointmentTypes();
-  // ?addContact=1 (Create Patient lands here). Keep the offer pending until
-  // Add Case is saved, so the prompt is not lost when that save opens the case
-  // page. Same prompt as the case page.
+  // ?addContact=1 (Create Patient lands here). Offer "Add to Contacts?" once,
+  // then drop the flag so a refresh won't re-ask. Same prompt as the case page.
+  const [showAddContactPrompt, setShowAddContactPrompt] = useState(
+    () => typeof window !== "undefined" && new URL(window.location.href).searchParams.get("addContact") === "1",
+  );
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     if (url.searchParams.get("addContact") !== "1") return;
-    rememberPendingPatientContact(folderId);
     url.searchParams.delete("addContact");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  }, [folderId]);
-  const [contactOfferDismissed, setContactOfferDismissed] = useState(false);
+  }, []);
   const [addingCase, setAddingCase] = useState(false);
   const [caseMessage, setCaseMessage] = useState("");
   const [caseConflict, setCaseConflict] = useState<CasePopupConflict | null>(null);
+  const [contactGap, setContactGap] = useState<ContactGap | null>(null);
+  const contactGapCaseIdRef = useRef("");
+  const savedAttorneyNameRef = useRef("");
+  const pendingCaseHrefRef = useRef("");
   const tick = useFolderTick();
   const folder = useMemo(() => {
     void tick;
@@ -335,48 +339,51 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
         caseId: task.patientId && caseIds.has(task.patientId) ? task.patientId : undefined,
       }));
   }, [folder, tasks]);
-  const numberedCase = folder
-    ? folder.cases
-        .map((row) => {
-          const patient = patients.find((item) => item.id === row.id);
-          return patient ? caseNumberOf(patient) : "";
-        })
-        .find((value) => value.trim()) ?? ""
-    : "";
-  // If the case number already exists when the profile opens, offer the
-  // prompt here. Otherwise wait until Add Case saves and the case page opens.
-  const profileOfferReady = Boolean(
-    folder &&
-      numberedCase &&
-      patientContactOfferPending([folderId, ...folder.cases.map((row) => row.id)]),
-  );
   if (!folder) {
     return <p className="p-6 text-sm">That patient folder is not in this office.</p>;
   }
-  const contactPrompt = profileOfferReady && !contactOfferDismissed ? (
-    <PatientAddToContactsPrompt
-      caseNumber={numberedCase}
-      onNotNow={() => {
-        clearPendingPatientContact();
-        setContactOfferDismissed(true);
-      }}
-      onYes={() => {
-        clearPendingPatientContact();
-        setContactOfferDismissed(true);
-        const parts = splitName(folder.name);
-        downloadVCard({
-          firstName: parts.firstName,
-          lastName: parts.lastName,
-          phone: folder.phone,
-          email: folder.email,
-          dob: folder.dob,
-          address: folder.address,
-          note: numberedCase ? `Case #: ${numberedCase}` : undefined,
-        });
-      }}
-      patientName={[splitName(folder.name).firstName, splitName(folder.name).lastName].filter(Boolean).join(" ")}
-      testId="profile-add-contact-prompt"
-    />
+  const contactPrompt = showAddContactPrompt ? (
+    <div className="fixed inset-0 z-50 bg-black/45 p-4" data-testid="profile-add-contact-prompt">
+      <ScrollLock />
+      <div className="relative h-full w-full">
+        <div
+          className="panel-card p-4"
+          style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: "min(560px, calc(100% - 32px))" } as CSSProperties}
+        >
+          <h3 className="text-xl font-semibold">Add to Contacts?</h3>
+          <p className="mt-2 text-sm text-[var(--text-muted)]">
+            Save {[splitName(folder.name).firstName, splitName(folder.name).lastName].filter(Boolean).join(" ") || "this patient"} to your phone or Mac contacts.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              className="rounded-lg border border-[var(--line-soft)] bg-white px-2.5 py-1 text-xs font-semibold transition-all active:scale-[0.97] active:shadow-inner"
+              onClick={() => setShowAddContactPrompt(false)}
+              type="button"
+            >
+              Not now
+            </button>
+            <button
+              className="rounded-lg bg-[var(--brand-primary)] px-2.5 py-1 text-xs font-semibold text-white transition-all active:scale-[0.97] active:brightness-90"
+              onClick={() => {
+                setShowAddContactPrompt(false);
+                const parts = splitName(folder.name);
+                downloadVCard({
+                  firstName: parts.firstName,
+                  lastName: parts.lastName,
+                  phone: folder.phone,
+                  email: folder.email,
+                  dob: folder.dob,
+                  address: folder.address,
+                });
+              }}
+              type="button"
+            >
+              Yes
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   ) : null;
   const names = splitFullName(folder.name);
   const attorneyName = folder.cases.find((row) => row.attorney && row.attorney !== "—" && row.attorney.toLowerCase() !== "self")?.attorney ?? "";
@@ -489,6 +496,29 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
           }
         }}
     />
+    <ContactGapPrompt
+      gap={contactGap}
+      onSaved={(contact) => {
+        const savedName = contact.name.trim();
+        savedAttorneyNameRef.current = savedName;
+        if (contactGapCaseIdRef.current && savedName) {
+          updatePatientRecordById(contactGapCaseIdRef.current, { attorney: savedName });
+        }
+      }}
+      onClose={() => {
+        const caseId = contactGapCaseIdRef.current;
+        const savedName = savedAttorneyNameRef.current;
+        if (caseId && savedName) {
+          updatePatientRecordById(caseId, { attorney: savedName });
+        }
+        setContactGap(null);
+        contactGapCaseIdRef.current = "";
+        savedAttorneyNameRef.current = "";
+        const href = pendingCaseHrefRef.current;
+        pendingCaseHrefRef.current = "";
+        if (href) window.location.assign(href);
+      }}
+    />
     {addingCase && (
       <NewPatientCasePopup
         attorneys={attorneys}
@@ -569,8 +599,16 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
             }
           }
           setAddingCase(false);
-          const offerContact = patientContactOfferPending([folderId, created.id, ...folder.cases.map((row) => row.id)]);
-          window.location.assign(offerContact ? caseAddContactHref(created.id) : `/patients/${created.id}`);
+          const nextHref = `/patients/${created.id}`;
+          const gap = cash ? null : attorneyContactGap(contacts, draft.attorney, draft.attorneyPhone);
+          if (gap) {
+            contactGapCaseIdRef.current = created.id;
+            savedAttorneyNameRef.current = "";
+            pendingCaseHrefRef.current = nextHref;
+            setContactGap(gap);
+            return;
+          }
+          window.location.assign(nextHref);
         }}
         askKind
         purpose="intake"
