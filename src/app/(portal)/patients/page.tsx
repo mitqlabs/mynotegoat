@@ -1794,8 +1794,9 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     // dependency. The appointment list changing is what re-runs this.
   }, [scheduleAppointments]);
 
+  // Same split as the Patient List: patients still in New Patient Intake stay only there.
   const followUpItems = useMemo(() => {
-    return buildFollowUpItems(filteredPatients, {
+    return buildFollowUpItems(listedPatients, {
       // Same rules G.O.A.T.'s case-pipeline answers use (lib/case-flow-options).
       ...caseFlowOptions(followUpSettings, closedCaseStatuses, followUpOverridesByPatientId),
       patientIdsWithVisit,
@@ -1806,7 +1807,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   }, [
     followUpSettings,
     closedCaseStatuses,
-    filteredPatients,
+    listedPatients,
     patientIdsWithVisit,
     initialExamIndex,
     followUpSettings.includeLienLop,
