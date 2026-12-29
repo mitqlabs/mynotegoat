@@ -144,6 +144,52 @@ function failed(e: unknown): SaveResult {
   return { ok: false, error: e instanceof Error ? e.message : "save failed" };
 }
 
+type JsonColumns = Pick<EncounterFullRow, "soap" | "macro_runs" | "diagnoses" | "charges">;
+
+/**
+ * Read the JSONB columns of one encounter exactly as stored, so a partial
+ * update can write them back unchanged and the realtime UPDATE event includes
+ * them. The caller's compare-and-swap on updated_at still guards the write:
+ * if the row changed after this read, the update matches no row.
+ */
+async function readJsonColumns(
+  db: SupabaseClient,
+  workspaceId: string,
+  encounterId: string,
+): Promise<{ ok: true; columns: JsonColumns } | { ok: false; error: string }> {
+  try {
+    const { data, error } = await db
+      .from("encounter_notes")
+      .select("soap,macro_runs,diagnoses,charges")
+      .eq("workspace_id", workspaceId)
+      .eq("id", encounterId)
+      .limit(1)
+      .maybeSingle();
+    if (error) return { ok: false, error: error.message };
+    if (!data) return { ok: false, error: "encounter not found" };
+    const raw = data as Record<string, unknown>;
+    const columns = ["soap", "macro_runs", "diagnoses", "charges"] as const;
+    for (const column of columns) {
+      if (!(column in raw) || raw[column] === undefined) {
+        return { ok: false, error: "could not read stored " + column };
+      }
+    }
+    // Write back exactly what is stored, including null or unexpected legacy
+    // values. Signing or editing must never normalize another column away.
+    return {
+      ok: true,
+      columns: {
+        soap: raw.soap as JsonColumns["soap"],
+        macro_runs: raw.macro_runs as JsonColumns["macro_runs"],
+        diagnoses: raw.diagnoses as JsonColumns["diagnoses"],
+        charges: raw.charges as JsonColumns["charges"],
+      },
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "read failed" };
+  }
+}
+
 export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter {
   return {
     async encountersForPatient(workspaceId, patientId) {
@@ -193,6 +239,13 @@ export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter 
         if (patch.soap !== undefined) body.soap = patch.soap;
         if (patch.macro_runs !== undefined) body.macro_runs = patch.macro_runs;
         if (patch.charges !== undefined) body.charges = patch.charges;
+        // Keep every JSON column in the realtime event (see closeEncounter).
+        const unchanged = await readJsonColumns(db, workspaceId, encounterId);
+        if (!unchanged.ok) return unchanged;
+        if (body.soap === undefined) body.soap = unchanged.columns.soap;
+        if (body.macro_runs === undefined) body.macro_runs = unchanged.columns.macro_runs;
+        body.diagnoses = unchanged.columns.diagnoses;
+        if (body.charges === undefined) body.charges = unchanged.columns.charges;
         const { data, error } = await db
           .from("encounter_notes")
           .update(body)
@@ -213,9 +266,17 @@ export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter 
     async closeEncounter(workspaceId, encounterId, expectedUpdatedAt, signedAtIso) {
       if (!expectedUpdatedAt) return { ok: false, error: "no updated_at to compare" };
       try {
+        // Also write back the stored soap / macro_runs / diagnoses / charges
+        // unchanged. Postgres leaves an unchanged large (TOASTed) column out of
+        // the realtime UPDATE event, and older open browser tabs read a missing
+        // soap as an EMPTY note and later saved that empty copy over the real
+        // note. Naming the columns in the UPDATE makes the event carry them.
+        const unchanged = await readJsonColumns(db, workspaceId, encounterId);
+        if (!unchanged.ok) return unchanged;
         const { data, error } = await db
           .from("encounter_notes")
           .update({
+            ...unchanged.columns,
             signed: true,
             signed_at: signedAtIso,
             updated_at_record: signedAtIso,
@@ -237,9 +298,16 @@ export function supabaseEncounterWriter(db: SupabaseClient): McpEncounterWriter 
     async updateEncounterAllowSigned(workspaceId, encounterId, expectedUpdatedAt, patch) {
       if (!expectedUpdatedAt) return { ok: false, error: "no updated_at to compare" };
       try {
+        const unchangedAllowSigned = await readJsonColumns(db, workspaceId, encounterId);
+        if (!unchangedAllowSigned.ok) return unchangedAllowSigned;
         const { data, error } = await db
           .from("encounter_notes")
           .update({
+            // macro_runs / diagnoses / charges written back unchanged so the
+            // realtime event carries them (see closeEncounter).
+            macro_runs: unchangedAllowSigned.columns.macro_runs,
+            diagnoses: unchangedAllowSigned.columns.diagnoses,
+            charges: unchangedAllowSigned.columns.charges,
             soap: patch.soap,
             signed: patch.signed,
             signed_at: patch.signed_at,

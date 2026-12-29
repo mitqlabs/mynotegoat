@@ -13,6 +13,8 @@ import {
   withLockStealRetry,
 } from "@/lib/cloud-auth";
 import type { EncounterNoteRecord } from "@/lib/encounter-notes";
+import { isUnverifiedEmptyNote, markDirectCloudNote } from "@/lib/encounter-note-load-state";
+import { mergeIncomingNote } from "@/lib/encounter-merge";
 
 /**
  * Lightweight office-wide summary columns for `encounter_notes`.
@@ -136,10 +138,184 @@ export function summaryRowToNote(row: EncounterNoteSummaryRow): EncounterNoteRec
  * empty event, a row without an `id`). The caller skips on null.
  */
 export function realtimePayloadToNote(payload: unknown): EncounterNoteRecord | null {
+  return realtimePayloadToNoteUpdate(payload)?.note ?? null;
+}
+
+/** JSONB columns that can be large enough to be stored out of line (TOASTed). */
+const REALTIME_JSON_COLUMNS = ["soap", "macro_runs", "diagnoses", "charges"] as const;
+type RealtimeJsonColumn = (typeof REALTIME_JSON_COLUMNS)[number];
+
+export interface RealtimeNoteUpdate {
+  /** The row as a note. Columns the payload left out are filled with defaults here. */
+  note: EncounterNoteRecord;
+  /** JSONB columns missing (or null) in the payload: unchanged TOASTed values. */
+  missing: RealtimeJsonColumn[];
+  /** True when `soap` or `macro_runs` is missing, so `note` does NOT carry the stored text. */
+  partial: boolean;
+  /** Raw payload, used to tell which small columns were actually sent. */
+  raw: Record<string, unknown>;
+}
+
+/**
+ * Read a realtime INSERT/UPDATE payload.
+ *
+ * Postgres does not resend a large (TOASTed) column in an UPDATE when that
+ * column was not part of the UPDATE. A sign / reopen / metadata-only update
+ * therefore arrives WITHOUT `soap` and `macro_runs`. Those must never be read
+ * as "empty note": see `mergeRealtimeNoteUpdate`.
+ */
+export function realtimePayloadToNoteUpdate(payload: unknown): RealtimeNoteUpdate | null {
   if (!payload || typeof payload !== "object") return null;
-  const row = payload as Partial<EncounterNoteRow>;
+  const row = payload as Record<string, unknown>;
   if (typeof row.id !== "string" || row.id.length === 0) return null;
-  return rowToNote(row as EncounterNoteRow);
+  const missing = REALTIME_JSON_COLUMNS.filter((c) => !(c in row) || row[c] === null || row[c] === undefined);
+  const note = rowToNote(row as unknown as EncounterNoteRow);
+  return {
+    note,
+    missing,
+    partial: missing.includes("soap") || missing.includes("macro_runs"),
+    raw: row,
+  };
+}
+
+const REALTIME_SCALAR_FIELDS: Array<[column: string, field: keyof EncounterNoteRecord]> = [
+  ["patient_id", "patientId"],
+  ["patient_name", "patientName"],
+  ["provider", "provider"],
+  ["appointment_type", "appointmentType"],
+  ["encounter_date", "encounterDate"],
+  ["start_time", "startTime"],
+  ["signed", "signed"],
+  ["signed_at", "signedAt"],
+  ["created_at_record", "createdAt"],
+  ["updated_at_record", "updatedAt"],
+];
+
+/**
+ * Apply a realtime row to the copy this tab already holds.
+ *
+ *  - Full payload (soap AND macro_runs present): same as before, the row is a
+ *    hydrated note.
+ *  - Partial payload, note known locally: keep the local SOAP, macro runs and
+ *    hydration state; take only the columns the payload actually carried
+ *    (signed, dates, names, and diagnoses/charges when present).
+ *  - Partial payload, note NOT known locally: keep it as a summary-only note
+ *    (`soapHydrated: false`) so it can never be saved back as an empty note;
+ *    opening the patient loads the real text.
+ *
+ * Returns the note to merge, or null when nothing should change.
+ */
+export function mergeRealtimeNoteUpdate(
+  existing: EncounterNoteRecord | undefined,
+  update: RealtimeNoteUpdate,
+): EncounterNoteRecord | null {
+  const missing = new Set(update.missing);
+  if (missing.size === 0) return update.note;
+  if (!existing) {
+    return {
+      ...update.note,
+      soap: { subjective: "", objective: "", assessment: "", plan: "" },
+      macroRuns: [],
+      soapHydrated: false,
+    };
+  }
+  // An empty hydrated copy left by the old bug is not a valid base for a
+  // partial merge. Turn it back into a summary so the stored text is reloaded.
+  const merged: EncounterNoteRecord = !isUnverifiedEmptyNote(existing)
+    ? { ...existing }
+    : {
+        ...existing,
+        soap: { subjective: "", objective: "", assessment: "", plan: "" },
+        macroRuns: [],
+        soapHydrated: false,
+      };
+  const target = merged as unknown as Record<string, unknown>;
+  const incoming = update.note as unknown as Record<string, unknown>;
+  for (const [column, field] of REALTIME_SCALAR_FIELDS) {
+    if (column in update.raw && update.raw[column] !== null && update.raw[column] !== undefined) {
+      target[field] = incoming[field];
+    }
+  }
+  if (!missing.has("diagnoses")) merged.diagnoses = update.note.diagnoses;
+  if (!missing.has("charges")) merged.charges = update.note.charges;
+  if (!update.partial) {
+    // Both SOAP and macro runs arrived; only diagnoses / charges were omitted.
+    merged.soap = update.note.soap;
+    merged.macroRuns = update.note.macroRuns;
+    merged.soapHydrated = true;
+  } else if (merged.soapHydrated !== false) {
+    if (!missing.has("soap")) merged.soap = update.note.soap;
+    if (!missing.has("macro_runs")) merged.macroRuns = update.note.macroRuns;
+  }
+  // soapHydrated, soap and macro runs otherwise stay exactly as the local copy had them.
+  return merged;
+}
+
+/**
+ * Apply one realtime event while preserving local edits that are newer.
+ * Patient merges can change metadata without changing updated_at_record, so
+ * signed state and metadata are also applied at an equal timestamp.
+ */
+export function applyRealtimeNoteUpdate(
+  existing: EncounterNoteRecord,
+  update: RealtimeNoteUpdate,
+): EncounterNoteRecord {
+  const incoming = mergeRealtimeNoteUpdate(existing, update);
+  if (!incoming) return existing;
+  const currentTime = Date.parse(existing.updatedAt) || 0;
+  const incomingTime = Date.parse(incoming.updatedAt) || 0;
+
+  // Never let a BLANK hydrated incoming row replace a hydrated local copy
+  // that has content. Keep that content, but don't drop newer metadata.
+  if (
+    existing.soapHydrated !== false &&
+    incoming.soapHydrated !== false &&
+    realtimeNoteHasContent(existing) &&
+    !realtimeNoteHasContent(incoming)
+  ) {
+    if (incomingTime < currentTime) return existing;
+    return copyRealtimeMetadata(existing, incoming, update);
+  }
+
+  if (isUnverifiedEmptyNote(existing)) {
+    // Replace a leftover empty copy with the actual stored content, or with a
+    // summary that will load that content, rather than keeping the empty copy.
+    if (!update.partial && realtimeNoteHasContent(incoming)) return incoming;
+    if (update.partial) return incomingTime < currentTime
+      ? { ...existing, soap: { subjective: "", objective: "", assessment: "", plan: "" }, macroRuns: [], soapHydrated: false }
+      : incoming;
+  }
+
+  const winner = mergeIncomingNote(existing, incoming);
+  if (winner !== existing) return winner;
+  if (incomingTime !== currentTime) return winner;
+  return copyRealtimeMetadata(existing, incoming, update);
+}
+
+function realtimeNoteHasContent(n: EncounterNoteRecord): boolean {
+  return Boolean(
+    n.soap.subjective.trim() || n.soap.objective.trim() || n.soap.assessment.trim() || n.soap.plan.trim() ||
+    n.macroRuns.length || n.diagnoses.length || n.charges.length
+  );
+}
+
+function copyRealtimeMetadata(
+  existing: EncounterNoteRecord,
+  incoming: EncounterNoteRecord,
+  update: RealtimeNoteUpdate,
+): EncounterNoteRecord {
+  const next: EncounterNoteRecord = { ...existing };
+  const target = next as unknown as Record<string, unknown>;
+  const source = incoming as unknown as Record<string, unknown>;
+  let changed = false;
+  for (const [column, field] of REALTIME_SCALAR_FIELDS) {
+    if (!(column in update.raw) || update.raw[column] === null || update.raw[column] === undefined) continue;
+    if (target[field] !== source[field]) {
+      target[field] = source[field];
+      changed = true;
+    }
+  }
+  return changed ? next : existing;
 }
 
 function getActiveWorkspaceOrNull(): string | null {
@@ -185,7 +361,7 @@ export async function fetchEncounterNotesByIds(ids: string[]): Promise<Encounter
     }
     out.push(...((data ?? []) as EncounterNoteRow[]));
   }
-  return out.map(rowToNote);
+  return out.map((row) => markDirectCloudNote(rowToNote(row)));
 }
 
 /**
@@ -221,7 +397,7 @@ export async function fetchEncounterNotesForPatient(
     if (rows.length < pageSize) break;
     from += pageSize;
   }
-  return all.map(rowToNote);
+  return all.map((row) => markDirectCloudNote(rowToNote(row)));
 }
 
 /**
@@ -415,6 +591,64 @@ export async function fetchAllEncounterNoteSummariesFromTable(): Promise<Encount
   return all.map(summaryRowToNote);
 }
 
+type StoredJsonColumns = {
+  updated_at: string | null;
+  soap: unknown;
+  macro_runs: unknown;
+  diagnoses: unknown;
+  charges: unknown;
+};
+
+/**
+ * Column-only updates (sign/reopen, metadata, patient merge) leave the large
+ * soap / macro_runs columns out of the realtime UPDATE event, and browser tabs
+ * still running older code read that as an EMPTY note and could save it back.
+ * So read those columns and write them back unchanged in the same UPDATE:
+ * Postgres then includes them in the event. Compare-and-swap on the server
+ * `updated_at` makes sure a concurrent edit is never overwritten; on a
+ * conflict the read + write is retried.
+ */
+async function updateColumnsKeepingJsonInRealtime(
+  supabase: NonNullable<ReturnType<typeof getSupabaseBrowserClient>>,
+  workspaceId: string,
+  noteId: string,
+  patch: Record<string, unknown>,
+  label: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data, error } = await supabase
+      .from("encounter_notes")
+      .select("updated_at,soap,macro_runs,diagnoses,charges")
+      .eq("workspace_id", workspaceId)
+      .eq("id", noteId)
+      .limit(1)
+      .maybeSingle();
+    if (error) throw new Error(`[encounter-notes-cloud] ${label}(${noteId}) read failed: ${error.message}`);
+    if (!data) return; // row doesn't exist (deleted) — nothing to update, same as before
+    const row = data as StoredJsonColumns;
+    if ([row.soap, row.macro_runs, row.diagnoses, row.charges].some((value) => value === undefined)) {
+      throw new Error("[encounter-notes-cloud] " + label + "(" + noteId + ") did not return all stored note columns; not saved");
+    }
+    let q = supabase
+      .from("encounter_notes")
+      .update({
+        ...patch,
+        soap: row.soap,
+        macro_runs: row.macro_runs,
+        diagnoses: row.diagnoses,
+        charges: row.charges,
+      })
+      .eq("workspace_id", workspaceId)
+      .eq("id", noteId);
+    if (row.updated_at) q = q.eq("updated_at", row.updated_at);
+    const res = await q.select("id");
+    if (res.error) throw new Error(`[encounter-notes-cloud] ${label}(${noteId}) failed: ${res.error.message}`);
+    if (Array.isArray(res.data) && res.data.length === 1) return;
+    // Changed between read and write: re-read and try again.
+  }
+  throw new Error(`[encounter-notes-cloud] ${label}(${noteId}) kept changing while saving; not saved`);
+}
+
 /**
  * Targeted column-only update for `signed` / `signed_at` / `updated_at_record`.
  * Safe to call on summary-only (`soapHydrated === false`) notes because it NEVER
@@ -433,18 +667,13 @@ export async function updateEncounterSignedInTable(
       if (!supabase) {
         throw new Error(`[encounter-notes-cloud] updateSigned(${noteId}): supabase client not configured`);
       }
-      const { error } = await supabase
-        .from("encounter_notes")
-        .update({
-          signed,
-          signed_at: signedAt,
-          updated_at_record: updatedAt,
-        })
-        .eq("workspace_id", workspaceId)
-        .eq("id", noteId);
-      if (error) {
-        throw new Error(`[encounter-notes-cloud] updateSigned(${noteId}) failed: ${error.message}`);
-      }
+      await updateColumnsKeepingJsonInRealtime(
+        supabase,
+        workspaceId,
+        noteId,
+        { signed, signed_at: signedAt, updated_at_record: updatedAt },
+        "updateSigned",
+      );
     });
   } catch (err) {
     const wrapped =
@@ -479,14 +708,7 @@ export async function updateEncounterMetadataInTable(
       if (!supabase) {
         throw new Error(`[encounter-notes-cloud] updateMetadata(${noteId}): supabase client not configured`);
       }
-      const { error } = await supabase
-        .from("encounter_notes")
-        .update(patch)
-        .eq("workspace_id", workspaceId)
-        .eq("id", noteId);
-      if (error) {
-        throw new Error(`[encounter-notes-cloud] updateMetadata(${noteId}) failed: ${error.message}`);
-      }
+      await updateColumnsKeepingJsonInRealtime(supabase, workspaceId, noteId, patch, "updateMetadata");
     });
   } catch (err) {
     const wrapped =
@@ -514,13 +736,33 @@ export async function reassignEncounterPatientIdInTable(
       if (!supabase) {
         throw new Error("[encounter-notes-cloud] reassign: supabase client not configured");
       }
-      const { error } = await supabase
-        .from("encounter_notes")
-        .update({ patient_id: winnerPatientId })
-        .eq("workspace_id", workspaceId)
-        .eq("patient_id", loserPatientId);
-      if (error) {
-        throw new Error(`[encounter-notes-cloud] reassign failed: ${error.message}`);
+      // One row at a time, writing the JSON columns back unchanged so realtime
+      // events carry the note text (see updateColumnsKeepingJsonInRealtime).
+      // Paged: a single response is capped at 1000 rows.
+      const ids: Array<{ id: string }> = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from("encounter_notes")
+          .select("id")
+          .eq("workspace_id", workspaceId)
+          .eq("patient_id", loserPatientId)
+          .order("id", { ascending: true })
+          .range(from, from + 999);
+        if (error) {
+          throw new Error(`[encounter-notes-cloud] reassign failed: ${error.message}`);
+        }
+        const page = (data ?? []) as Array<{ id: string }>;
+        ids.push(...page);
+        if (page.length < 1000) break;
+      }
+      for (const row of ids) {
+        await updateColumnsKeepingJsonInRealtime(
+          supabase,
+          workspaceId,
+          row.id,
+          { patient_id: winnerPatientId },
+          "reassign",
+        );
       }
     });
   } catch (err) {
@@ -565,7 +807,7 @@ export async function fetchAllEncounterNotesFromTable(): Promise<EncounterNoteRe
     if (rows.length < pageSize) break;
     from += pageSize;
   }
-  return all.map(rowToNote);
+  return all.map((row) => markDirectCloudNote(rowToNote(row)));
 }
 
 export async function bulkUpsertEncounterNotesToTable(

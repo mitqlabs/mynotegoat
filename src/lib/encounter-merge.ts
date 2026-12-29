@@ -8,6 +8,7 @@
  * only removed when something explicitly deleted it — recorded here.
  */
 import type { EncounterNoteRecord } from "@/lib/encounter-notes";
+import { isUnverifiedEmptyNote, noteTextIsEmpty } from "@/lib/encounter-note-load-state";
 
 /** Ids deleted on this page since load (explicit user deletes, realtime
  *  DELETE events). Shared by every hook instance on the page. */
@@ -128,4 +129,44 @@ export function mergePatientCloudNotes(
   if (replace.size === 0 && added.size === 0) return inMemory;
   const merged = inMemory.map((n) => replace.get(n.id) ?? n);
   return [...merged, ...added.values()].sort((l, r) => ts(r.updatedAt) - ts(l.updatedAt));
+}
+
+/**
+ * Merge full rows that were just read from the cloud for a patient.
+ * Unlike a display snapshot, this read is authoritative: a summary-only copy
+ * receives the stored text even if its metadata carries a newer local time,
+ * and an empty copy this tab never loaded is replaced by the stored note.
+ */
+export function mergeFreshPatientCloudNotes(
+  inMemory: EncounterNoteRecord[],
+  cloudForPatient: EncounterNoteRecord[],
+  patientId: string,
+  isDeleted: (id: string) => boolean = isEncounterDeleted,
+  loadedBefore?: ReadonlySet<string>,
+): EncounterNoteRecord[] {
+  const base = mergePatientCloudNotes(inMemory, cloudForPatient, patientId, isDeleted);
+  const cloudById = new Map(
+    cloudForPatient
+      .filter((c) => c.patientId === patientId && !isDeleted(c.id) && isHydrated(c))
+      .map((c) => [c.id, c]),
+  );
+  let changed = false;
+  const next = base.map((n) => {
+    const c = cloudById.get(n.id);
+    if (!c || n.patientId !== patientId) return n;
+    if (!isHydrated(n)) {
+      changed = true;
+      // The summary is newer: keep its metadata, take the stored text.
+      return { ...n, soap: c.soap, macroRuns: c.macroRuns, soapHydrated: true };
+    }
+    const wasUnverified = loadedBefore
+      ? !loadedBefore.has(n.id) && noteTextIsEmpty(n)
+      : isUnverifiedEmptyNote(n);
+    if (wasUnverified && !noteTextIsEmpty(c)) {
+      changed = true;
+      return c;
+    }
+    return n;
+  });
+  return changed ? next : base;
 }
