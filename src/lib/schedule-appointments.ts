@@ -1,5 +1,7 @@
 import { appointments as legacyAppointments } from "@/lib/mock-data";
 import { notifyChange } from "@/lib/local-sync";
+import type { DailyOfficeHours } from "@/lib/schedule-settings";
+import { inferMeridiem, type Meridiem } from "@/lib/time-12h";
 
 const SYNC_KEY_FOR_NOTIFY = "casemate.schedule-appointments.v1";
 
@@ -503,6 +505,33 @@ export function formatTimeLabel(value: string) {
   return `${String(hour12).padStart(2, "0")}:${minutes} ${meridiem}`;
 }
 
+export type ParseTimeFlexibleOptions = {
+  /** Office hours for the appointment's location, used when AM/PM is omitted. */
+  officeHours?: DailyOfficeHours[];
+  /** Appointment date (YYYY-MM-DD) so that weekday's hours are used. */
+  dateIso?: string;
+};
+
+/**
+ * Clinic default when office hours are missing or both/neither half of
+ * the day fits: 7–11 → AM, everything else on the 12-hour clock → PM
+ * (so 12 is noon and 1–6 are afternoon).
+ */
+export function clinicDefaultMeridiem(hour12: number): Meridiem {
+  return hour12 >= 7 && hour12 <= 11 ? "AM" : "PM";
+}
+
+function applyMeridiem(hours: number, meridiem: "am" | "pm"): number | null {
+  if (meridiem === "am") {
+    if (hours === 12) return 0;
+    if (hours > 12) return null; // "13am" is nonsense
+    return hours;
+  }
+  if (hours === 12) return 12; // noon — 12:xx PM stays at 12
+  if (hours < 12) return hours + 12;
+  return null; // "13pm" is nonsense
+}
+
 /**
  * Permissive time-string parser for quick-edit inputs. Accepts the
  * shapes a user actually types when reading "4:45 PM" off a calendar:
@@ -514,17 +543,15 @@ export function formatTimeLabel(value: string) {
  *   "12p"     → "12:00"   "12am"     → "00:00"
  *   "16:45"   → "16:45"   "1645"     → "16:45"
  *
- * With no AM/PM suffix the input is treated as 24-hour ("4:45" →
- * "04:45"); office software conventions vary on how to disambiguate
- * a bare "4:45", and choosing a side silently is the kind of "smart"
- * that bites someone every couple of months. The fix: require the
- * "p" / "pm" suffix to mean PM. The shorthand "4p" still works, so
- * total keystrokes are nearly the same as the old 16:45 routine.
+ * An explicit AM/PM suffix always wins. Hours above 12 stay 24-hour
+ * ("16:45", "1645"). A bare 1–12 ("0430", "4:30") is read as 12-hour:
+ * office hours for that day pick AM or PM when only one half fits,
+ * otherwise the clinic default above. Storage stays canonical 24h.
  *
  * Returns null for unparseable input — callers should leave the
  * existing value in place rather than guess.
  */
-export function parseTimeFlexible(input: string): string | null {
+export function parseTimeFlexible(input: string, options?: ParseTimeFlexibleOptions): string | null {
   const raw = input.trim().toLowerCase();
   if (!raw) return null;
 
@@ -568,17 +595,18 @@ export function parseTimeFlexible(input: string): string | null {
   if (minutes < 0 || minutes >= 60) return null;
   if (hours < 0 || hours > 23) return null;
 
-  if (meridiem === "am") {
-    if (hours === 12) hours = 0;
-    else if (hours > 12) return null; // "13am" is nonsense
-  } else if (meridiem === "pm") {
-    if (hours === 12) {
-      // noon — 12:xx PM stays at 12
-    } else if (hours < 12) {
-      hours += 12;
-    } else {
-      return null; // "13pm" is nonsense
-    }
+  if (meridiem === "am" || meridiem === "pm") {
+    const next = applyMeridiem(hours, meridiem);
+    if (next === null) return null;
+    hours = next;
+  } else if (hours >= 1 && hours <= 12) {
+    // Bare 1–12: 12-hour clock. Hours 0 and 13–23 stay 24-hour.
+    const display = `${hours}:${String(minutes).padStart(2, "0")}`;
+    const inferred =
+      inferMeridiem(display, options?.officeHours, options?.dateIso) ?? clinicDefaultMeridiem(hours);
+    const next = applyMeridiem(hours, inferred === "AM" ? "am" : "pm");
+    if (next === null) return null;
+    hours = next;
   }
 
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;

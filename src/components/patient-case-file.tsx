@@ -81,6 +81,7 @@ import { buildSoapPrintFragment } from "@/lib/print-soap";
 import { logNotePrinted } from "@/lib/activity-log";
 import { useModuleVisibility } from "@/hooks/use-module-visibility";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
+import { officeHoursForAppointmentLocation } from "@/lib/office-settings";
 import { usePatientDiagnoses } from "@/hooks/use-patient-diagnoses";
 import { Icd10Search } from "@/components/icd10-search";
 import { sameCode } from "@/lib/icd10";
@@ -117,6 +118,7 @@ import { patientRefMatchesCase } from "@/lib/patient-id-alias";
 import { useKeyDates } from "@/hooks/use-key-dates";
 import { findClosedKeyDateForDate } from "@/lib/key-dates";
 import { useScheduleAppointmentTypes } from "@/hooks/use-schedule-appointment-types";
+import { useScheduleSettings } from "@/hooks/use-schedule-settings";
 import { filterAppointmentTypesForPatient } from "@/lib/schedule-appointment-types";
 import { useTasks } from "@/hooks/use-tasks";
 import { PatientTodoList } from "@/components/patient-todo-list";
@@ -920,6 +922,7 @@ function printHtmlWithIframeFallback(printableHtml: string) {
 export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const router = useRouter();
   const { officeSettings } = useOfficeSettings();
+  const { scheduleSettings } = useScheduleSettings();
   const { caseStatuses, statusLabel, lienLabel, lienOptions, complianceEnabled } = useCaseStatuses();
   const { options: complianceOptions, shownOptions: complianceShownOptions } = useComplianceOptions();
   const {
@@ -3936,7 +3939,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const beginQuickTimeEdit = (appointment: ScheduleAppointmentRecord) => {
     setQuickTimeEditId(appointment.id);
-    setQuickTimeDraft(appointment.startTime);
+    // Show 12-hour AM/PM, matching the table. formatTimeLabel keeps the
+    // stored 24h value intact until the user actually changes the draft.
+    setQuickTimeDraft(
+      appointment.startTime.trim() ? formatTimeLabel(appointment.startTime) : "",
+    );
   };
 
   const cancelQuickTimeEdit = () => {
@@ -4204,10 +4211,18 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     advance = false,
   ) => {
     // Run the user's draft through the flexible parser so input like
-    // "4:45pm", "445p", or "16:45" all land as the same canonical
-    // 24h "HH:MM" we store. Invalid drafts just dismiss the editor
-    // without overwriting the existing time.
-    const parsed = parseTimeFlexible(quickTimeDraft);
+    // "4:45 PM", "0430", "445p", or "16:45" all land as the same canonical
+    // 24h "HH:MM" we store. Bare 1–12 uses office hours / clinic AM/PM.
+    // Invalid drafts just dismiss the editor without overwriting the time.
+    const parsed = parseTimeFlexible(quickTimeDraft, {
+      officeHours: officeHoursForAppointmentLocation({
+        appointmentLocation: appointment.location,
+        patientLocationId,
+        locations: officeSettings.locations ?? [],
+        globalHours: scheduleSettings.officeHours,
+      }),
+      dateIso: appointment.date,
+    });
     if (!parsed || parsed === appointment.startTime) {
       if (advance) advanceToNextTimeEdit(appointment.id);
       else cancelQuickTimeEdit();
