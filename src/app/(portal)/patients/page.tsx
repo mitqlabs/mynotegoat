@@ -3836,11 +3836,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
           }
         }}
         onClose={() => {
-          const caseId = contactGapCaseIdRef.current;
-          const savedName = savedAttorneyNameRef.current;
-          if (caseId && savedName) {
-            updatePatientRecordById(caseId, { attorney: savedName });
-          }
           setContactGap(null);
           contactGapCaseIdRef.current = "";
           savedAttorneyNameRef.current = "";

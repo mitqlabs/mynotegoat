@@ -25,7 +25,9 @@ import { formatEntryDate, CASE_NOTE_ENTRIES_KEY, addEntry, entriesForPatient, lo
 import { logActivity } from "@/lib/activity-log";
 import { getCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
 import { caseNumberOf } from "@/lib/follow-up-queue";
-import { PATIENTS_STORAGE_KEY, createPatientRecord, patients, reloadPatientsFromOtherTab, updatePatientRecordById, type PatientRecord } from "@/lib/mock-data";
+import { PATIENTS_STORAGE_KEY, createPatientRecord, patients, reloadPatientsFromOtherTab, updatePatientRecordById, waitForLastPatientsPersist, type PatientRecord } from "@/lib/mock-data";
+import { loadContactDirectory, STORAGE_KEY_CONTACT_DIRECTORY } from "@/lib/contact-directory";
+import { dualWriteKvOrThrow } from "@/lib/kv-cloud";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { usePlanTier } from "@/lib/plan-context";
@@ -400,6 +402,9 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   return (
     <>
       {contactPrompt}
+      {caseMessage && !addingCase && !contactGap ? (
+        <p className="px-4 pt-3 text-sm font-semibold text-[#b43b34]" role="alert">{caseMessage}</p>
+      ) : null}
     <PatientFolderPageView
         folder={folder}
         onAddNote={(draft) => {
@@ -498,25 +503,33 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
     />
     <ContactGapPrompt
       gap={contactGap}
-      onSaved={(contact) => {
+      onSaved={async (contact) => {
         const savedName = contact.name.trim();
         savedAttorneyNameRef.current = savedName;
         if (contactGapCaseIdRef.current && savedName) {
-          updatePatientRecordById(contactGapCaseIdRef.current, { attorney: savedName });
+          const updated = updatePatientRecordById(contactGapCaseIdRef.current, { attorney: savedName });
+          if (!updated) throw new Error("Could not update the case attorney.");
         }
+        await dualWriteKvOrThrow(STORAGE_KEY_CONTACT_DIRECTORY, "contacts", loadContactDirectory());
+        await waitForLastPatientsPersist();
       }}
       onClose={() => {
-        const caseId = contactGapCaseIdRef.current;
         const savedName = savedAttorneyNameRef.current;
-        if (caseId && savedName) {
-          updatePatientRecordById(caseId, { attorney: savedName });
-        }
         setContactGap(null);
         contactGapCaseIdRef.current = "";
         savedAttorneyNameRef.current = "";
         const href = pendingCaseHrefRef.current;
         pendingCaseHrefRef.current = "";
-        if (href) window.location.assign(href);
+        if (!href) return;
+        if (savedName) {
+          window.location.assign(href);
+          return;
+        }
+        void waitForLastPatientsPersist()
+          .then(() => window.location.assign(href))
+          .catch((error) => {
+            setCaseMessage(error instanceof Error ? error.message : "The case could not be saved to the cloud.");
+          });
       }}
     />
     {addingCase && (
@@ -608,7 +621,11 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
             setContactGap(gap);
             return;
           }
-          window.location.assign(nextHref);
+          void waitForLastPatientsPersist()
+            .then(() => window.location.assign(nextHref))
+            .catch((error) => {
+              setCaseMessage(error instanceof Error ? error.message : "The case could not be saved to the cloud.");
+            });
         }}
         askKind
         purpose="intake"

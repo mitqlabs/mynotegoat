@@ -539,6 +539,11 @@ export function waitForLastPersonSave(): Promise<{ cloudOk: boolean }> {
   return lastPersonSave.catch(() => ({ cloudOk: false }));
 }
 
+/** Resolves after the latest patient cloud write. Rejects if that write failed. */
+export function waitForLastPatientsPersist(): Promise<void> {
+  return lastPatientsPersist;
+}
+
 function persistPatients(nextPatients: PatientRecord[]): Promise<void> {
   const previousById = new Map(patients.map((entry) => [entry.id, entry]));
   patients.splice(0, patients.length, ...nextPatients);

@@ -41,8 +41,13 @@ assert.match(page, /offerAttorneyContact\(created\.id, draft\.attorney, draft\.a
 assert.match(page, /updatePatientRecordById\(contactGapCaseIdRef\.current, \{ attorney: savedName \}\)/);
 assert.doesNotMatch(page, /rememberAttorney/);
 assert.match(folder, /attorneyContactGap\(contacts, draft\.attorney, draft\.attorneyPhone\)/);
+assert.match(folder, /dualWriteKvOrThrow\(STORAGE_KEY_CONTACT_DIRECTORY, "contacts", loadContactDirectory\(\)\)/);
+assert.match(folder, /waitForLastPatientsPersist\(\)/);
 assert.match(folder, /window\.location\.assign\(href\)/);
 assert.match(folder, /updatePatientRecordById\(contactGapCaseIdRef\.current, \{ attorney: savedName \}\)/);
+assert.equal((folder.match(/updatePatientRecordById\(contactGapCaseIdRef\.current/g) ?? []).length, 1, "attorney update happens once, in onSaved");
+assert.match(page, /updatePatientRecordById\(contactGapCaseIdRef\.current, \{ attorney: savedName \}\)/);
+assert.equal((page.match(/updatePatientRecordById\(contactGapCaseIdRef\.current/g) ?? []).length, 1, "list page attorney update happens once");
 assert.match(caseFile, /Add New Attorney\?/);
 assert.equal(caseFile.includes("attorneyContactGap"), false);
 assert.match(folder, /searchParams\.get\("addContact"\) === "1"/);

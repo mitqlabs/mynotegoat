@@ -29,7 +29,7 @@ export type ContactGap = {
 interface ContactGapPromptProps {
   gap: ContactGap | null;
   onClose: () => void;
-  onSaved?: (contact: ContactRecord) => void;
+  onSaved?: (contact: ContactRecord) => void | Promise<void>;
 }
 
 export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProps) {
@@ -66,7 +66,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
   const headline = gap.message ?? `"${gap.name}" is not in your Contacts — add them now?`;
   const availableSubs = subCategories[category] ?? [];
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!name.trim()) {
       setError("Name is required.");
       return;
@@ -87,7 +87,12 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
       setError(result.reason ?? "Could not save contact.");
       return;
     }
-    onSaved?.(result.contact);
+    try {
+      await onSaved?.(result.contact);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not save contact to the cloud.");
+      return;
+    }
     onClose();
   };
 
