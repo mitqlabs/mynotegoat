@@ -29,7 +29,8 @@ const page = readFileSync("src/app/(portal)/patients/page.tsx", "utf8");
 assert.match(page, /newPatientLandingHref\(createdPatient\.id, patients, patientFoldersEnabled\(\)\)/, "Create Patient uses the landing helper");
 assert.match(page, /router\.push\(landingHref\)/, "Create Patient still lands on that href");
 const profile = readFileSync("src/components/patient-folder-live.tsx", "utf8");
-assert.match(profile, /url\.searchParams\.get\("addContact"\) !== "1"/, "profile offers Add to Contacts once");
+assert.match(profile, /url\.searchParams\.get\("addContact"\) !== "1"/, "profile reads the Add to Contacts flag");
+assert.match(profile, /rememberPendingPatientContact\(folderId\)/, "profile keeps the offer until the case is saved");
 assert.match(profile, /window\.addEventListener\("storage", onStorage\)/, "profile re-reads cases saved in another tab");
 
 console.log("new-patient-landing: ok");
