@@ -2,9 +2,9 @@
 
 Generated from `src/lib/mcp/tits-rules-registry.ts`. Edit rules there. One permanent ID per rule: amend in place.
 
-86 active rules. Look one up, with usage counts, with the `goat_get_tits_rules` tool.
+88 active rules. Look one up, with usage counts, with the `goat_get_tits_rules` tool.
 
-## Enforced in NoteGoat code (45)
+## Enforced in NoteGoat code (46)
 
 | ID | Rule | What it does | Word doc # | Code |
 |---|---|---|---|---|
@@ -53,8 +53,9 @@ Generated from `src/lib/mcp/tits-rules-registry.ts`. Edit rules there. One perma
 | IMG-02 | Short region headers | "MRI OF THE LUMBAR SPINE" becomes "Lumbar:". Numbering impression lines stays with the bot. | 55 | `src/lib/imaging-findings-text.ts :: normalizeImagingFindingsText` |
 | REF-02 | Imaging inside the referral PDF | Include Imaging adds only findings that exist. | 59 | `src/lib/specialist-include-imaging.ts :: include imaging`<br>`src/lib/referral-document.ts :: referral PDF`<br>`src/lib/mcp/tools/referral-write-tools.ts :: referral tools` |
 | PT-03 | New patient with an Initial Exam date | The first visit is written through the New Patient checks, not a loose appointment. | 80 | `src/lib/mcp/tools/write-tools.ts :: createPatientTool, confirmCreatePatientTool` |
+| GEN-08 | Weekday Morning Debrief | goat_morning_debrief is the weekday morning overview: Case Review for X-Ray, MRI / CT, and Specialist from the office Case Flow rules, Appointment Check, and New Patient Intake in its own section. Show the returned text. | new 12/29 | `src/lib/mcp/tools/morning-debrief-tool.ts :: morningDebriefTool` |
 
-## G.O.A.T.+ workflow (29)
+## G.O.A.T.+ workflow (30)
 
 | ID | Rule | What it does | Word doc # | Code |
 |---|---|---|---|---|
@@ -87,6 +88,7 @@ Generated from `src/lib/mcp/tits-rules-registry.ts`. Edit rules there. One perma
 | GEN-05 | Unclear match: ask | For scheduling emails. | 85 | - |
 | GEN-06 | Ask Mike or @Goat when stuck | Instead of guessing or saying unavailable. | 86 | - |
 | GEN-07 | End-of-day review PDF | Patient and office work only. | 87 | - |
+| TREAT-10 | Treatment Plan Dictation View | Pending. When the owner starts dictating a Treatment Plan, G.O.A.T.+ posts a Treatment Plan Dictation View showing (1) each block's start and end date and weekdays, and (2) a clean list of the office's live Treatments Performed and Exercises Performed from goat_report_session_plan, not a full per-region grid. | new 12/29 | - |
 
 ## Outlook and office process (12)
 

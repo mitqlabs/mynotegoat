@@ -106,6 +106,8 @@ export const TITS_RULES: readonly TitsRule[] = [
   { id: "GEN-05", title: "Unclear match: ask", layer: "goat_plus_workflow", summary: "For scheduling emails.", doc_rules: ["85"], code: [], counted: false },
   { id: "GEN-06", title: "Ask Mike or @Goat when stuck", layer: "goat_plus_workflow", summary: "Instead of guessing or saying unavailable.", doc_rules: ["86"], code: [], counted: false },
   { id: "GEN-07", title: "End-of-day review PDF", layer: "goat_plus_workflow", summary: "Patient and office work only.", doc_rules: ["87"], code: [], counted: false },
+  { id: "GEN-08", title: "Weekday Morning Debrief", layer: "tits_code", summary: "goat_morning_debrief is the weekday morning overview: Case Review for X-Ray, MRI / CT, and Specialist from the office Case Flow rules, Appointment Check, and New Patient Intake in its own section. Show the returned text.", doc_rules: ["new 12/29"], code: ["src/lib/mcp/tools/morning-debrief-tool.ts :: morningDebriefTool"], counted: true },
+  { id: "TREAT-10", title: "Treatment Plan Dictation View", layer: "goat_plus_workflow", summary: "Pending. When the owner starts dictating a Treatment Plan, G.O.A.T.+ posts a Treatment Plan Dictation View showing (1) each block's start and end date and weekdays, and (2) a clean list of the office's live Treatments Performed and Exercises Performed from goat_report_session_plan, not a full per-region grid.", doc_rules: ["new 12/29"], code: [], counted: false },
 ];
 
 /** Word-doc rules deliberately not carried over. */

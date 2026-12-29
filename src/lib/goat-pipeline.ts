@@ -229,9 +229,10 @@ export function caseReviewAnswer(ask: ReviewAsk, d: PipelineData, patient?: { id
   }
   if (ask.mode === "category") {
     const list = d.items.filter((i) => i.category === ask.category).sort(byUrgency);
+    const cases = new Set(list.map((i) => i.patientId)).size;
     return {
       title: `Case review: ${CAT_LABEL[ask.category] ?? ask.category}`,
-      text: list.length ? `${CAT_LABEL[ask.category] ?? ask.category} — ${new Set(list.map((i) => i.patientId)).size} case${list.length === 1 ? "" : "s"}, longest open first:` : `${CAT_LABEL[ask.category] ?? ask.category}: nothing open. 🎉`,
+      text: list.length ? `${CAT_LABEL[ask.category] ?? ask.category} — ${cases} case${cases === 1 ? "" : "s"}${list.length !== cases ? ` (${list.length} rows)` : ""}, longest open first:` : `${CAT_LABEL[ask.category] ?? ask.category}: nothing open. 🎉`,
       rows: list.slice(0, 25).map((i) => row(i.patientId, i.patientName, ` · ${i.stage}${waited(i.daysFromAnchor)}`, i.id)),
       textAfter: list.length > 25 ? `- …and ${list.length - 25} more (Patient List → Case Flow)` : undefined,
       choices: catOrder(d.items).filter((c) => c !== ask.category).slice(0, 2).map((c) => ({ label: reviewChip(c), question: reviewChip(c) })),

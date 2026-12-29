@@ -2,11 +2,13 @@
  * goat_case_flow: the Patient List → Case List → Case Flow screen, office-wide,
  * in ONE read-only call, filtered by category and/or Follow Up value.
  *
- * The rows come from the SAME shared code the screen uses (caseFlowItems →
- * buildFollowUpItems with caseFlowOptions, the office's Case Flow settings,
- * overrides, cleared rows, the schedule and the Initial Exam rule), so the
- * tool returns exactly the rows the screen shows. Only Age is recomputed from
- * the office's local date, because the server clock may be in another zone.
+ * The rows come from the SAME shared code the screen uses (buildFollowUpItems
+ * with caseFlowOptions, the office's Case Flow settings, overrides, cleared
+ * rows, the schedule and the Initial Exam rule). Office-wide Case Review
+ * views share one patient set: New Patient Intake and Case Closed statuses
+ * are left out, and counts are unique patients. The Case Flow screen itself
+ * is unchanged. Only Age is recomputed from the office's local date, because
+ * the server clock may be in another zone.
  *
  * goat_mri_due is a thin alias: goat_case_flow with category MRI / CT.
  */
@@ -17,7 +19,8 @@ import { CANT_VERIFY } from "@/lib/mcp/session";
 import type { McpCaller } from "@/lib/mcp/session";
 import { KEYS } from "@/lib/mcp/records";
 import { locationArg, patientSummary } from "@/lib/mcp/tools/read-tools";
-import { canSeeMoney, caseFlowItems, loadCaseWorld } from "@/lib/mcp/tools/case-context";
+import { uniquePatientCountsByCategory } from "@/lib/case-review-set";
+import { canSeeMoney, loadCaseWorld, officeCaseReviewItems } from "@/lib/mcp/tools/case-context";
 import { billingSummaryFor } from "@/lib/mcp/billing-summary";
 import { isAttended } from "@/lib/mcp/visit-summary";
 import { patientDischargeInfo, buildDischargeIndex } from "@/lib/discharge-date";
@@ -113,9 +116,10 @@ async function runCaseFlow(caller: McpCaller, args: z.infer<typeof caseFlowInput
   if (!world) return { ok: false as const, refusal: CANT_VERIFY };
   const today = isoDateInZone(now, caller.timezone);
 
-  // The Case Flow screen lists PI cases only (cash / Non-PI cases are left out).
+  // Shared Case Review set: PI cases that are not in New Patient Intake and
+  // not a Case Closed status. No calendar-year filter.
   const scoped = world.patients.filter((p) => !p.is_cash_patient && inScope(caller, loc.scope, p.location_id));
-  const items: FollowUpItem[] = caseFlowItems(caller, world, scoped);
+  const items: FollowUpItem[] = officeCaseReviewItems(caller, world, scoped, today);
   const byId = new Map(world.patients.map((p) => [p.id, p]));
   const stale = normalizeDashboardWorkspaceSettings(world.kv.get(KEYS.dashboard)).patientFollowUp.staleDaysThreshold;
 
@@ -148,8 +152,10 @@ async function runCaseFlow(caller: McpCaller, args: z.infer<typeof caseFlowInput
     .filter((r) => args.min_age_days === undefined || (r.age_days !== null && r.age_days >= args.min_age_days))
     .sort((a, b) => (b.age_days ?? -Infinity) - (a.age_days ?? -Infinity) || a.patient.localeCompare(b.patient));
 
-  const counts: Record<string, number> = {};
-  for (const c of CASE_FLOW_CATEGORIES) counts[c] = items.filter((i) => i.category === c).length;
+  const counts = uniquePatientCountsByCategory(items);
+  for (const c of CASE_FLOW_CATEGORIES) if (counts[c] === undefined) counts[c] = 0;
+  const rowCounts: Record<string, number> = {};
+  for (const c of CASE_FLOW_CATEGORIES) rowCounts[c] = items.filter((i) => i.category === c).length;
   const limit = args.limit ?? 500;
   let patientsSummary: unknown;
   if (attorney || referredTo) {
@@ -183,9 +189,11 @@ async function runCaseFlow(caller: McpCaller, args: z.infer<typeof caseFlowInput
       attorney: args.attorney?.trim() || "all",
       referred_to: args.referred_to?.trim() || "all",
       ...(patientsSummary ? { patients: patientsSummary } : {}),
-      count: rows.length,
+      count: new Set(rows.map((r) => r.patient_id)).size,
+      row_count: rows.length,
       returned: Math.min(rows.length, limit),
       counts_by_category: counts,
+      row_counts_by_category: rowCounts,
       schedule_known: world.appts !== null,
       rows: rows.slice(0, limit),
       took_ms: Date.now() - started,
@@ -197,7 +205,7 @@ export const caseFlowTool: ToolDef<typeof caseFlowInput> = {
   name: "goat_case_flow",
   title: "Case Flow",
   description:
-    "The office's Patient List → Case List → Case Flow screen in one read-only call: every open follow-up row, with patient, patient_id, case number, attorney, category (Initial Visit, Lien / LOP, X-Ray, MRI / CT, Specialist), the Follow Up value (Needs Referral, Appt Not Scheduled, Report Not Received, Waiting for Report, Schedule Initial Visit, Initial Exam Pending, lien stage), Anchor Date, Age, case status and note. Each row also says sent_to (the specialist or imaging center the referral went to). Filter with category (one or a list) and follow_up (one or a list), plus min_age_days, attorney (one law firm's cases), and referred_to (one specialist, doctor, or imaging center, e.g. \"who is waiting on Dr. Armen / Insight Imaging?\"). When attorney or referred_to is given, a per-patient summary is added: status, discharge, R&B sent, attended visits (checked in + checked out), and balance owed when billing is visible. Sorted by Age, oldest first. Same rules and rows as the screen.",
+    "The office's Case Flow follow-ups in one read-only call, using the same Case Flow rules as Patient List → Case List → Case Flow (office settings, overrides, cleared tasks). Patients still in New Patient Intake and cases with a Case Closed status are left out, matching G.O.A.T. Case Review. No calendar-year filter. Each row has patient, patient_id, case number, attorney, category (Initial Visit, Lien / LOP, X-Ray, MRI / CT, Specialist), the Follow Up value (Needs Referral, Appt Not Scheduled, Report Not Received, Waiting for Report, Schedule Initial Visit, Initial Exam Pending, lien stage), Anchor Date, Age, case status and note. Each row also says sent_to (the specialist or imaging center the referral went to). Filter with category (one or a list) and follow_up (one or a list), plus min_age_days, attorney (one law firm's cases), and referred_to (one specialist, doctor, or imaging center, e.g. \"who is waiting on Dr. Armen / Insight Imaging?\"). When attorney or referred_to is given, a per-patient summary is added: status, discharge, R&B sent, attended visits (checked in + checked out), and balance owed when billing is visible. Sorted by Age, oldest first. count and counts_by_category are unique patients; row_count is the number of rows.",
   kind: "read",
   area: "patients",
   heavy: true,
