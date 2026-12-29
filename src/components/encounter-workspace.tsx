@@ -5,7 +5,7 @@ import { matchesSearchQuery } from "@/lib/search-match";
 import { matchesPatientListQuery } from "@/lib/patient-name-match";
 import { NumberInput } from "@/components/number-input";
 import { NoteOpenTag, useCheckoutNoteGuard } from "@/components/checkout-note-guard";
-import { toInlineMacroHtml } from "@/lib/macro-inline";
+import { isSecondRegionDecompressionMacroName, toInlineMacroHtml } from "@/lib/macro-inline";
 import { groupSoapMacros, orderComplaintMacros, soapMacroChipClass, soapNonRegionLabel, soapRegionLabel } from "@/lib/soap-macro-groups";
 import { ResizableColumns } from "@/components/resizable-columns";
 import { SplitPane } from "@/components/split-pane";
@@ -1736,9 +1736,14 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     // should read as one paragraph. A one-paragraph Plan macro is inserted
     // inline (its <p>/<div> wrapper dropped) so it continues the sentence
     // the caret is on, one space after it.
-    const inlinePlanSnippet = activeSection === "plan" ? toInlineMacroHtml(cleanedSnippet) : null;
+    const secondRegionDecompression =
+      activeSection === "plan" && isSecondRegionDecompressionMacroName(macro.buttonName);
+    const inlinePlanSnippet =
+      activeSection === "plan"
+        ? toInlineMacroHtml(cleanedSnippet, { unwrapBlockquotes: secondRegionDecompression })
+        : null;
     if (editor && inlinePlanSnippet !== null) {
-      editor.insertInlineHtml(inlinePlanSnippet);
+      editor.insertInlineHtml(inlinePlanSnippet, { intoTrailingNestedBlockquote: secondRegionDecompression });
     } else if (editor) {
       editor.insertHtml(cleanedSnippet);
       // Objective exam macros: keep Mike's exam heading spacing (no blank
@@ -1750,7 +1755,10 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         if (spaced !== currentHtml) editor.replaceHtml(spaced);
       }
     } else {
-      appendSoapSection(selectedEncounter.id, activeSection, cleanedSnippet);
+      appendSoapSection(selectedEncounter.id, activeSection, cleanedSnippet, {
+        inlineWithPrevious: secondRegionDecompression,
+        secondRegionDecompression,
+      });
     }
     addMacroRun(selectedEncounter.id, {
       id: snippetId,
@@ -2014,6 +2022,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
     prepared.forEach(({ snippetId, macro, answers, html }, index) => {
       appendSoapSection(selectedEncounter.id, "plan", html, {
         inlineWithPrevious: index > 0 && isDecompressionMacroName(macro.buttonName) && isDecompressionMacroName(prepared[index - 1].macro.buttonName),
+        secondRegionDecompression: isSecondRegionDecompressionMacroName(macro.buttonName),
       });
       addMacroRun(selectedEncounter.id, {
         id: snippetId,
@@ -2320,6 +2329,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         for (const [index, { snippetId, macro, answers, html }] of snippets.entries()) {
           appendSoapSection(newId, "plan", html, {
             inlineWithPrevious: index > 0 && isDecompressionMacroName(macro.buttonName) && isDecompressionMacroName(snippets[index - 1].macro.buttonName),
+            secondRegionDecompression: isSecondRegionDecompressionMacroName(macro.buttonName),
           });
           addMacroRun(newId, {
             id: snippetId,
@@ -2766,6 +2776,7 @@ export function EncounterWorkspace({ initialPatientId, initialEncounterId, initi
         for (const [index, { snippetId, macro, answers, html }] of snippets.entries()) {
           appendSoapSection(note.id, "plan", html, {
             inlineWithPrevious: index > 0 && isDecompressionMacroName(macro.buttonName) && isDecompressionMacroName(snippets[index - 1].macro.buttonName),
+            secondRegionDecompression: isSecondRegionDecompressionMacroName(macro.buttonName),
           });
           addMacroRun(note.id, {
             id: snippetId,

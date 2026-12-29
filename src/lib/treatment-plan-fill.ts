@@ -25,7 +25,7 @@ import { withoutAdjustmentPicks } from "@/lib/tits-adjustment-hold";
 import { pairTreatmentsWithCmt } from "@/lib/tits-auto-treatments";
 import { decideFillVisit, type FillVisitStatus } from "@/lib/fill-plan-rules";
 import { buildProgressAssessment, shouldUseProgressAssessment } from "@/lib/progress-assessment";
-import { appendInlineToLastBlock } from "@/lib/macro-inline";
+import { appendInlineToLastBlock, isSecondRegionDecompressionMacroName } from "@/lib/macro-inline";
 import { collapseMirroredHtml } from "@/lib/macro-run-list";
 import {
   groupMacrosByFolder,
@@ -369,7 +369,11 @@ export function appendPlanSnippetsToSoap(
         isDecompressionMacroName(macro.buttonName) &&
         isDecompressionMacroName(snippets[index - 1].macro.buttonName);
       const chained =
-        planHtml && inlineWithPrevious ? appendInlineToLastBlock(planHtml, trimmedSnippet) : null;
+        planHtml && inlineWithPrevious
+          ? appendInlineToLastBlock(planHtml, trimmedSnippet, {
+              unwrapBlockquotes: isSecondRegionDecompressionMacroName(macro.buttonName),
+            })
+          : null;
       const composed = chained ?? (planHtml ? `${planHtml}${trimmedSnippet}` : trimmedSnippet);
       planHtml = collapseMirroredHtml(normalizeEditorBlocks(composed));
     }
