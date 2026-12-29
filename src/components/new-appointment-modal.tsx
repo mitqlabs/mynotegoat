@@ -16,7 +16,12 @@ import { useLocationView } from "@/hooks/use-location-view";
 import { NO_OFFICE_FILTER } from "@/lib/location-filter";
 import { RecurDayPicker } from "@/components/recur-day-picker";
 import { RecurrenceHolidayTable, type RecurrenceHolidayRow } from "@/components/recurrence-holiday-table";
-import { addKeyDatesToCloud, cloudKeyDatesQueryKey } from "@/hooks/use-cloud-key-dates";
+import { cloudKeyDatesQueryKey } from "@/hooks/use-cloud-key-dates";
+import { loadDismissedHolidayDates } from "@/lib/holiday-keydate-dismissals";
+import {
+  addPendingHolidaysToCloud,
+  loadPendingHolidays,
+} from "@/lib/pending-holiday-key-dates";
 import { useQueryClient } from "@tanstack/react-query";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import {
@@ -580,29 +585,20 @@ export function NewAppointmentModal({
   const { officeSettings } = useOfficeSettings();
   const queryClient = useQueryClient();
   const { multiLocation, selectedLocationId } = useLocationView();
-  // Federal-holiday dates (ISO) set to "Keep" in this modal: booked
-  // normally and saved to Key Dates as OPEN days. Every other holiday row
-  // defaults to "Closed": booked as a Canceled placeholder (+ make-up
-  // visit) and saved to Key Dates as a CLOSED day.
-  const [keepScheduleDates, setKeepScheduleDates] = useState<string[]>([]);
   const holidayCancelRule = useCallback<HolidayCancelRule>(
     (dateIso) => {
       const name = getUsFederalHolidayName(dateIso);
       if (!name) return null;
       const closedRows = findKeyDatesForDate(keyDates, dateIso).filter((row) => row.officeStatus === "Closed" && !keyDateHasHours(row));
       if (closedRows.length) {
-        // A closure created for this holiday (e.g. auto-added on an earlier
-        // save) behaves like a Closed holiday: Canceled + make-up visit.
+        // An approved Closed holiday still books as Canceled + make-up visit.
         // Any other closure keeps the existing skip behaviour.
         return closedRows.some((row) => isHolidaySourcedKeyDate(row, name)) ? name : null;
       }
-      // An OPEN key date (e.g. "Juneteenth (open)" from an earlier Keep)
-      // makes the holiday a normal day.
-      if (findOpenKeyDateForDate(keyDates, dateIso)) return null;
-      if (keepScheduleDates.includes(dateIso)) return null;
-      return name;
+      // Pending, Open, dismissed, or not yet suggested: a normal visit.
+      return null;
     },
-    [keepScheduleDates, keyDates],
+    [keyDates],
   );
 
   const defaultAppointmentType = useMemo(
@@ -752,7 +748,6 @@ export function NewAppointmentModal({
       setPatientSearchDraft("");
     }
     setDraft(initial);
-    setKeepScheduleDates([]);
     setStartDateDisplay(isoDateToUs(initial.startDate));
     const initial12h = split12hFrom24h(initial.startTime);
     setStartTimeDisplay(initial12h.display);
@@ -965,6 +960,7 @@ export function NewAppointmentModal({
         dateLabel: `${formatHolidayWeekdayDate(holiday.date)}, ${holiday.date.slice(0, 4)}`,
         officeClosed: Boolean(findClosedKeyDateForDate(keyDates, holiday.date)),
         officeOpen: Boolean(findOpenKeyDateForDate(keyDates, holiday.date)),
+        officePending: loadPendingHolidays().some((row) => row.date === holiday.date),
         // Falls on a weekday the office is normally closed (Office Hours):
         // no choice to make — it's closed and goes to Key Dates on save.
         regularDayOff: !openRecurringDays.has(parseIsoDate(holiday.date)?.getUTCDay() ?? -1),
@@ -982,20 +978,19 @@ export function NewAppointmentModal({
     bookingLocationId,
   ]);
 
-  // Holidays (not already in Key Dates) that saving will add to Key Dates:
-  // Closed choices and regular days off as CLOSED, Keep choices as OPEN.
-  // Drives the note under the table and the save path.
+  // Holidays that saving will suggest for approval. Already in Key Dates,
+  // already pending, dismissed, and regular days off are skipped.
   const holidayKeyDatesOnSave = useMemo(() => {
-    const pending = recurrenceHolidayLabels.filter(
-      (holiday) => findKeyDatesForDate(keyDates, holiday.date).length === 0,
+    const dismissed = loadDismissedHolidayDates();
+    const pendingDates = new Set(loadPendingHolidays().map((row) => row.date));
+    return recurrenceHolidayLabels.filter(
+      (holiday) =>
+        !holiday.regularDayOff &&
+        findKeyDatesForDate(keyDates, holiday.date).length === 0 &&
+        !dismissed.has(holiday.date) &&
+        !pendingDates.has(holiday.date),
     );
-    const keep = (holiday: RecurrenceHolidayRow) =>
-      !holiday.regularDayOff && keepScheduleDates.includes(holiday.date);
-    return {
-      closed: pending.filter((holiday) => !keep(holiday)),
-      open: pending.filter(keep),
-    };
-  }, [recurrenceHolidayLabels, keepScheduleDates, keyDates]);
+  }, [recurrenceHolidayLabels, keyDates]);
 
   const handlePatientSearchChange = (value: string) => {
     if (lockedPatientId) {
@@ -1381,33 +1376,33 @@ export function NewAppointmentModal({
     }
 
     if (sanitizedDraft.isRecurring) {
-      // Save the holiday choices as Key Dates, automatically (no prompt),
-      // in one cloud write. Dates already in Key Dates are skipped.
-      //  - "Keep" rows → OPEN, reason "<holiday> (open)": later bookings see
-      //    an Open Key Date and treat the day as normal.
-      //  - "Closed" rows and regular days off → CLOSED, reason "<holiday>":
-      //    every one in the series range, whether or not it hit a visit day
-      //    (the office is closed regardless), plus any holiday a follow-on
-      //    visit was booked as Canceled on.
-      const toAdd = new Map<string, { date: string; reason: string; officeStatus: "Closed" | "Open" }>();
-      holidayKeyDatesOnSave.open.forEach((holiday) =>
-        toAdd.set(holiday.date, { date: holiday.date, reason: `${holiday.name} (open)`, officeStatus: "Open" }),
-      );
-      holidayKeyDatesOnSave.closed.forEach((holiday) =>
-        toAdd.set(holiday.date, { date: holiday.date, reason: holiday.name, officeStatus: "Closed" }),
-      );
-      scheduleEntries.forEach((planned) => {
-        if (!planned.holidayName || toAdd.has(planned.dateIso)) return;
-        if (findKeyDatesForDate(keyDates, planned.dateIso).length > 0) return;
-        toAdd.set(planned.dateIso, { date: planned.dateIso, reason: planned.holidayName, officeStatus: "Closed" });
-      });
-      if (toAdd.size > 0) {
-        const entries = Array.from(toAdd.values()).sort((left, right) => left.date.localeCompare(right.date));
-        addKeyDatesToCloud(entries)
+      // Suggest holidays as Pending Key Dates. They do not close the office
+      // or change appointments until the owner approves them on Key Dates.
+      // Dates already in Key Dates, and dismissed dates, are skipped.
+      const dismissed = loadDismissedHolidayDates();
+      const blocked = new Set<string>([
+        ...dismissed,
+        ...keyDates.flatMap((row) => {
+          const dates: string[] = [];
+          let cursor = row.startDate;
+          for (let i = 0; i < 400 && cursor <= row.endDate; i += 1) {
+            dates.push(cursor);
+            const next = new Date(`${cursor}T12:00:00Z`);
+            next.setUTCDate(next.getUTCDate() + 1);
+            cursor = next.toISOString().slice(0, 10);
+          }
+          return dates;
+        }),
+      ]);
+      const entries = holidayKeyDatesOnSave
+        .filter((holiday) => !blocked.has(holiday.date))
+        .map((holiday) => ({ date: holiday.date, reason: holiday.name }));
+      if (entries.length > 0) {
+        addPendingHolidaysToCloud(entries, blocked)
           .then(() => queryClient.invalidateQueries({ queryKey: cloudKeyDatesQueryKey }))
           .catch((keyDateError: unknown) => {
-            console.error("[new-appointment] adding holiday key dates failed", keyDateError);
-            void appAlert("The appointments were saved, but the holidays could not be added to Key Dates. Please add them on the Key Dates page.");
+            console.error("[new-appointment] suggesting holiday key dates failed", keyDateError);
+            void appAlert("The appointments were saved, but the holidays could not be suggested on Key Dates. Please add them on the Key Dates page.");
           });
       }
     }
@@ -1973,31 +1968,11 @@ export function NewAppointmentModal({
               </div>
             </div>
 
-            <RecurrenceHolidayTable
-              holidays={recurrenceHolidayLabels}
-              keepScheduleDates={keepScheduleDates}
-              onChooseKeep={(dateIso, keep) =>
-                setKeepScheduleDates((current) =>
-                  keep
-                    ? [...current.filter((entry) => entry !== dateIso), dateIso]
-                    : current.filter((entry) => entry !== dateIso),
-                )
-              }
-            />
-            {holidayKeyDatesOnSave.closed.length + holidayKeyDatesOnSave.open.length > 0 && (
+            <RecurrenceHolidayTable holidays={recurrenceHolidayLabels} />
+            {holidayKeyDatesOnSave.length > 0 && (
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                Saving adds{" "}
-                {[
-                  holidayKeyDatesOnSave.closed.length > 0
-                    ? `${holidayKeyDatesOnSave.closed.length} Closed`
-                    : "",
-                  holidayKeyDatesOnSave.open.length > 0 ? `${holidayKeyDatesOnSave.open.length} Open` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" and ")}{" "}
-                holiday
-                {holidayKeyDatesOnSave.closed.length + holidayKeyDatesOnSave.open.length === 1 ? "" : "s"} to Key
-                Dates.
+                Saving suggests {holidayKeyDatesOnSave.length} holiday
+                {holidayKeyDatesOnSave.length === 1 ? "" : "s"} on Key Dates for approval.
               </p>
             )}
             {recurrenceProjection && recurrenceProjection.closedCount > 0 && (

@@ -11,6 +11,8 @@ export type RecurrenceHolidayRow = {
   officeClosed: boolean;
   /** Already an OPEN key date: a normal day, no choice. */
   officeOpen: boolean;
+  /** Suggested on Key Dates and waiting for approval: visits stay booked. */
+  officePending?: boolean;
   /** Weekday the office is normally closed (Office Hours): no choice. */
   regularDayOff: boolean;
   /** Non-canceled appointments already on this date (all patients). */
@@ -19,27 +21,19 @@ export type RecurrenceHolidayRow = {
 
 type RecurrenceHolidayTableProps = {
   holidays: RecurrenceHolidayRow[];
-  keepScheduleDates: string[];
-  /** Keep (true) = book normally; Closed (false, default) = cancel + close. */
-  onChooseKeep: (dateIso: string, keep: boolean) => void;
 };
 
 /**
  * Federal holidays inside a recurring series' range, shown full-width
  * under the Ends By / End Date / Projected row of the New Appointment
- * modal: name | date | Keep / Closed toggle (or a status label).
- * Fixed grid columns on sm+ so rows line up; stacks on narrow screens.
+ * modal: name | date | status. New holidays wait for Key Dates approval.
  */
-export function RecurrenceHolidayTable({
-  holidays,
-  keepScheduleDates,
-  onChooseKeep,
-}: RecurrenceHolidayTableProps) {
+export function RecurrenceHolidayTable({ holidays }: RecurrenceHolidayTableProps) {
   if (!holidays.length) return null;
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-[rgba(201,66,58,0.3)] bg-white">
       <p className="border-b border-[rgba(201,66,58,0.2)] bg-[rgba(201,66,58,0.06)] px-3 py-1.5 text-xs font-semibold text-[#b43b34]">
-        Holidays in this range:
+        Holidays In This Range:
       </p>
       <ul className="text-xs">
         {holidays.map((holiday) => (
@@ -51,8 +45,6 @@ export function RecurrenceHolidayTable({
               {holiday.name}
             </span>
             <span className="whitespace-nowrap tabular-nums text-[#b43b34]">{holiday.dateLabel}</span>
-            {/* Already-booked count, open workdays only: many = the office
-                was open that day; a few = special overrides. */}
             <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">
               {holiday.regularDayOff
                 ? ""
@@ -68,59 +60,12 @@ export function RecurrenceHolidayTable({
               ) : holiday.regularDayOff ? (
                 <span className="text-[var(--text-muted)]">Office closed (regular day off)</span>
               ) : (
-                <KeepClosedToggle
-                  keep={keepScheduleDates.includes(holiday.date)}
-                  label={holiday.name}
-                  onChange={(keep) => onChooseKeep(holiday.date, keep)}
-                />
+                <span className="text-[var(--text-muted)]">Pending Approval</span>
               )}
             </span>
           </li>
         ))}
       </ul>
     </div>
-  );
-}
-
-/** Compact two-option segmented control: Keep | Closed. */
-function KeepClosedToggle({
-  keep,
-  label,
-  onChange,
-}: {
-  keep: boolean;
-  label: string;
-  onChange: (keep: boolean) => void;
-}) {
-  const base = "px-2.5 py-0 text-[11px] font-semibold leading-[18px] transition-colors";
-  return (
-    <span
-      aria-label={`${label}: keep on schedule or close the office`}
-      className="inline-flex overflow-hidden rounded-full border border-[var(--line-soft)] bg-white"
-      role="radiogroup"
-    >
-      <button
-        aria-checked={keep}
-        className={`${base} ${
-          keep ? "bg-[var(--brand-primary)] text-white" : "text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-        }`}
-        onClick={() => onChange(true)}
-        role="radio"
-        type="button"
-      >
-        Keep
-      </button>
-      <button
-        aria-checked={!keep}
-        className={`${base} border-l border-[var(--line-soft)] ${
-          !keep ? "bg-[#b43b34] text-white" : "text-[var(--text-muted)] hover:bg-[var(--bg-soft)]"
-        }`}
-        onClick={() => onChange(false)}
-        role="radio"
-        type="button"
-      >
-        Closed
-      </button>
-    </span>
   );
 }
