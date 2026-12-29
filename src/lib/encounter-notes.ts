@@ -417,7 +417,12 @@ export function loadEncounterNoteRecords() {
   }
 
   // A cache write waiting for idle time: that's the newest local copy.
-  if (pendingLocal) return pendingLocal.slice();
+  if (pendingLocal) {
+    for (const rec of pendingLocal) {
+      if (isNoteSoapHydrated(rec) && !noteTextIsEmpty(rec)) markEncounterNoteLoaded(rec.id);
+    }
+    return pendingLocal.slice();
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
@@ -433,6 +438,10 @@ export function loadEncounterNoteRecords() {
     const records = parsed
       .map(normalizeRecord)
       .filter((entry): entry is EncounterNoteRecord => Boolean(entry));
+    // A hydrated cache copy with text was loaded in full at some point.
+    for (const rec of records) {
+      if (isNoteSoapHydrated(rec) && !noteTextIsEmpty(rec)) markEncounterNoteLoaded(rec.id);
+    }
     parsedMemo = { raw, records };
     return records.slice();
   } catch {
@@ -746,6 +755,10 @@ export function saveEncounterNoteRecords(records: EncounterNoteRecord[]): boolea
     if (previousNotesById.size > 0 && (!prior || prior.updatedAt !== rec.updatedAt)) watchNoteForCloudConfirm(rec.id);
   }
   previousNotesById = new Map(safeRecords.map((n) => [n.id, n]));
+  // A hydrated note saved from this tab with text was really held here.
+  for (const rec of hydratedSafeRecords) {
+    if (!noteTextIsEmpty(rec)) markEncounterNoteLoaded(rec.id);
+  }
   // true = local cache written too. The cloud write was attempted either way.
   return localCacheOk;
 }
@@ -776,7 +789,23 @@ export async function forceSaveAllEncountersToCloud(
       return { ok: true, count: records.length, error: "Cloud sync is disabled" };
     }
     // Only force-save hydrated notes — never overwrite cloud SOAP with unhydrated summaries.
-    const hydratedRecords = records.filter(isNoteSoapHydrated);
+    let hydratedRecords = records.filter(isNoteSoapHydrated);
+    if (hydratedRecords.length === 0) {
+      return { ok: true, count: 0 };
+    }
+    // Same defense as autosave: drop EMPTY copies of notes this tab never loaded
+    // when the stored note has content.
+    const kept: EncounterNoteRecord[] = [];
+    for (const rec of hydratedRecords) {
+      let blocked = false;
+      try {
+        blocked = await blockUnloadedEmptyOverwrite(rec);
+      } catch {
+        blocked = noteTextIsEmpty(rec) && !isEncounterNoteLoaded(rec.id);
+      }
+      if (!blocked) kept.push(rec);
+    }
+    hydratedRecords = kept;
     if (hydratedRecords.length === 0) {
       return { ok: true, count: 0 };
     }
@@ -879,8 +908,49 @@ export function encounterNoteFingerprint(note: EncounterNoteRecord): string {
   });
 }
 
+/**
+ * Save-time defense against the "realtime partial payload" wipe: if this tab
+ * is about to write an EMPTY note (no SOAP text, no macro runs) that it never
+ * actually loaded, ask the cloud first. If the stored note has text or macro
+ * runs, skip the write. If the cloud can't be asked, throw so the queue
+ * retries later instead of risking the overwrite.
+ *
+ * A note this tab loaded, created, or edited is written as-is, so a user who
+ * clears a note they have open still saves that change.
+ * Returns true when the write must be skipped.
+ */
+async function blockUnloadedEmptyOverwrite(note: EncounterNoteRecord): Promise<boolean> {
+  if (!noteTextIsEmpty(note)) {
+    markEncounterNoteLoaded(note.id);
+    return false;
+  }
+  if (isEncounterNoteLoaded(note.id)) return false;
+  const fetchByIds =
+    cloudWriteDepsOverride?.fetchByIds ?? (await import("@/lib/encounter-notes-cloud")).fetchEncounterNotesByIds;
+  const rows = await fetchByIds([note.id]);
+  if (rows === null) {
+    throw new Error(`[encounter-notes] could not check the stored copy of ${note.id} before saving an empty note`);
+  }
+  const stored = rows.find((r) => r.id === note.id);
+  if (!stored) {
+    // New note that only exists in this tab.
+    markEncounterNoteLoaded(note.id);
+    return false;
+  }
+  if (!noteTextIsEmpty(stored)) {
+    console.warn(
+      `[encounter-notes] BLOCKED saving an empty copy of encounter ${note.id} (${note.encounterDate}) — ` +
+        "this tab never loaded its text and the stored note has content. Stored note kept.",
+    );
+    return true;
+  }
+  markEncounterNoteLoaded(note.id);
+  return false;
+}
+
 const noteCloudQueue: NoteWriteQueue<EncounterNoteRecord> = createNoteWriteQueue<EncounterNoteRecord>({
   write: async (note) => {
+    if (await blockUnloadedEmptyOverwrite(note)) return;
     const deps = await loadCloudWriteDeps();
     await deps.upsertEncounterNoteToTable(note);
   },
@@ -981,6 +1051,42 @@ function encounterContentScore(r: EncounterNoteRecord): number {
   score += r.diagnoses.length;
   score += r.macroRuns.length;
   return score;
+}
+
+/**
+ * Notes whose full SOAP + macro runs this tab has actually held: loaded from a
+ * full cloud row, restored from a hydrated local cache copy, created or edited
+ * in this tab, or written by this tab. A note that only ever arrived as a
+ * summary (or as a realtime update without its text) is NOT in here.
+ *
+ * Used by the save guard: an EMPTY copy of a note this tab never loaded must
+ * not overwrite whatever the cloud stores for it.
+ */
+const fullyLoadedNoteIds = new Set<string>();
+
+export function markEncounterNoteLoaded(id: string): void {
+  if (id) fullyLoadedNoteIds.add(id);
+}
+
+export function isEncounterNoteLoaded(id: string): boolean {
+  return fullyLoadedNoteIds.has(id);
+}
+
+/** Test helper. */
+export function __resetLoadedNoteIdsForTest(): void {
+  fullyLoadedNoteIds.clear();
+}
+
+function noteTextIsEmpty(n: Pick<EncounterNoteRecord, "soap" | "macroRuns">): boolean {
+  const soap = n.soap ?? { subjective: "", objective: "", assessment: "", plan: "" };
+  const blank = (v: unknown) => typeof v !== "string" || v.replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim().length === 0;
+  return (
+    blank(soap.subjective) &&
+    blank(soap.objective) &&
+    blank(soap.assessment) &&
+    blank(soap.plan) &&
+    (!Array.isArray(n.macroRuns) || n.macroRuns.length === 0)
+  );
 }
 
 /** True if the encounter has any SOAP text, charges, diagnoses, or macro runs. */
@@ -1112,6 +1218,9 @@ export function replaceEncounterNotesFromCloud(cloudRecords: EncounterNoteRecord
     console.warn("[encounter-notes] localStorage quota exceeded during cloud merge");
   }
   previousNotesById = new Map(deduped.map((n) => [n.id, n]));
+  for (const rec of deduped) {
+    if (isNoteSoapHydrated(rec)) markEncounterNoteLoaded(rec.id);
+  }
   // The cloud rows are what the cloud holds — that's the write queue's
   // baseline. A local copy that won the merge (newer than the cloud, e.g. a
   // Close whose write never landed) is re-sent so the cloud catches up.
@@ -1225,6 +1334,8 @@ export function mergeHydratedEncounterNotesIntoCache(
       previousNotesById.set(row.id, row);
       toConfirm.push(row);
     }
+    // Came straight from a full cloud row for this patient.
+    markEncounterNoteLoaded(row.id);
   }
   if (toConfirm.length > 0) {
     noteCloudQueue.setConfirmed(toConfirm);

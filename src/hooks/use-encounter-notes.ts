@@ -20,6 +20,7 @@ import {
   createEncounterMacroRunId,
   dehydrateNoteToSummary,
   forceSaveAllEncountersToCloud,
+  markEncounterNoteLoaded,
   encounterHasContent,
   encounterSections,
   getNowUsDate,
@@ -304,12 +305,18 @@ export function useEncounterNotes() {
             // included. Normalize it through the same shaping that
             // a SELECT goes through so the field types match.
             void import("@/lib/encounter-notes-cloud").then(
-              ({ realtimePayloadToNote }) => {
+              ({ realtimePayloadToNoteUpdate, mergeRealtimeNoteUpdate }) => {
                 if (cancelled) return;
-                const incoming = realtimePayloadToNote(payload.new);
-                if (!incoming) return;
+                const update = realtimePayloadToNoteUpdate(payload.new);
+                if (!update) return;
                 setEncounters((local) => {
-                  const idx = local.findIndex((n) => n.id === incoming.id);
+                  const idx = local.findIndex((n) => n.id === update.note.id);
+                  // A payload without soap / macro_runs (unchanged large columns
+                  // are left out of UPDATE events) never means "empty note":
+                  // keep the local text and hydration state.
+                  const merged = mergeRealtimeNoteUpdate(idx < 0 ? undefined : local[idx], update);
+                  if (!merged) return local;
+                  const incoming = merged;
                   if (idx < 0) {
                     // Net-new encounter (created on another device).
                     return [...local, incoming];
@@ -483,6 +490,8 @@ export function useEncounterNotes() {
             );
             return entry;
           }
+          // The user is editing a note whose text this tab holds.
+          markEncounterNoteLoaded(entry.id);
           const next = updater(entry);
           return {
             ...next,
@@ -539,6 +548,8 @@ export function useEncounterNotes() {
 
       const timestamp = nowIso();
       const newId = createEncounterId();
+      // Created in this tab: its (empty) text is the real text.
+      markEncounterNoteLoaded(newId);
       const newRecord: EncounterNoteRecord = {
         id: newId,
         patientId,
