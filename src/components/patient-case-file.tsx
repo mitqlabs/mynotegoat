@@ -1,5 +1,6 @@
 "use client";
 
+import { EncounterQuickTimeInput } from "@/components/encounter-quick-time-input";
 import { displayFileName } from "@/lib/file-display-name";
 import { calcAsk, calcOffer, type AskMode } from "@/lib/ask-calculator";
 import { mainEmailOf } from "@/lib/contact-email";
@@ -6709,17 +6710,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                                   /* Field only — Enter saves and jumps to the
                                      next row's time, clicking away saves,
                                      Escape backs out. */
-                                  <input
-                                    autoFocus
-                                    className="relative z-10 w-[5rem] rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
-                                    // No numeric inputMode + no digit
-                                    // filter on the value: the user types
-                                    // "4:45pm" / "445p" / "16:45" and the
-                                    // parser handles it on commit. The
-                                    // old digit-only filter forced the
-                                    // user to translate 4:45 PM into
-                                    // 16:45 in their head every time.
-                                    maxLength={8}
+                                  <EncounterQuickTimeInput
                                     // Enter advances to the next row, which blurs
                                     // THIS input after quickTimeEditId has already
                                     // moved on. Without the id check that blur
@@ -6739,8 +6730,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                                         cancelQuickTimeEdit();
                                       }
                                     }}
-                                    placeholder="4:45pm"
-                                    title="Type a time, then press Enter (Escape cancels)"
                                     value={quickTimeDraft}
                                   />
                                 ) : (
