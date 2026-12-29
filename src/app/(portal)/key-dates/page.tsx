@@ -4,7 +4,7 @@ import { TimeInput12h } from "@/components/time-input-12h";
 
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import { logActivity } from "@/lib/activity-log";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useKeyDateDismissals } from "@/hooks/use-key-date-dismissals";
 import { useCloudKeyDates } from "@/hooks/use-cloud-key-dates";
@@ -14,10 +14,14 @@ import { useCashPayments } from "@/hooks/use-cash-payments";
 import { patients } from "@/lib/mock-data";
 import { livePatientName } from "@/lib/live-patient-name";
 import {
+  activeKeyDates,
   findKeyDatesForDate,
   formatKeyDateHours,
+  isPendingKeyDate,
   isTimeWithinHours,
   keyDateHasHours,
+  keyDateOverlapsYear,
+  keyDateYears,
   normalizeKeyDateTime,
   formatKeyDateAppointmentCount,
   formatKeyDateRangeShort,
@@ -31,6 +35,10 @@ import {
   type KeyDateOfficeStatus,
   type KeyDateRecord,
 } from "@/lib/key-dates";
+import {
+  dismissHolidayDate,
+  loadDismissedHolidayDatesFromCloud,
+} from "@/lib/holiday-keydate-dismissals";
 import { formatAppointmentStatusLabel, formatTimeLabel, type ScheduleAppointmentRecord } from "@/lib/schedule-appointments";
 import { UsDateInput } from "@/components/us-date-input";
 import { appConfirm } from "@/components/app-dialog";
@@ -126,7 +134,9 @@ function compareConflictRows(left: ConflictRow, right: ConflictRow) {
 }
 
 export default function KeyDatesPage() {
-  const { keyDates, addKeyDate, updateKeyDate, removeKeyDate, isLoading } = useCloudKeyDates();
+  const { keyDates, addKeyDate, updateKeyDate, removeKeyDate, approvePendingHoliday, isLoading } = useCloudKeyDates();
+  const currentYear = new Date().getFullYear();
+  const [yearFilter, setYearFilter] = useState(String(currentYear));
   const { scheduleAppointments, removeAppointment, updateAppointment } = useScheduleAppointments();
   const { encountersByNewest, deleteEncounter } = useEncounterNotes();
   const { updatePatientPayments } = useCashPayments();
@@ -147,6 +157,20 @@ export default function KeyDatesPage() {
   // `if (confirm(...))` short-circuits and the Delete button looks
   // dead. Two-click inline confirm is browser-proof.
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [pendingActionId, setPendingActionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadDismissedHolidayDatesFromCloud();
+  }, []);
+
+  const pendingHolidays = useMemo(() => keyDates.filter(isPendingKeyDate), [keyDates]);
+  const configuredKeyDates = useMemo(() => activeKeyDates(keyDates), [keyDates]);
+  const yearOptions = useMemo(() => keyDateYears(configuredKeyDates, currentYear), [configuredKeyDates, currentYear]);
+  const visibleConfiguredKeyDates = useMemo(() => {
+    if (yearFilter === "ALL") return configuredKeyDates;
+    const year = Number(yearFilter);
+    return configuredKeyDates.filter((row) => keyDateOverlapsYear(row, year));
+  }, [configuredKeyDates, yearFilter]);
 
   const allWarningRows = useMemo(() => {
     const rows: ConflictRow[] = [];
@@ -167,7 +191,7 @@ export default function KeyDatesPage() {
       // OPEN key dates are normal days — never a conflict to resolve.
       // Key dates WITH special hours only flag visits outside those hours
       // (inside them it's a normal visit, whatever the status).
-      const matches = findKeyDatesForDate(keyDates, appointment.date).filter((entry) =>
+      const matches = findKeyDatesForDate(activeKeyDates(keyDates), appointment.date).filter((entry) =>
         keyDateHasHours(entry) ? outsideHours(entry, appointment.startTime) : entry.officeStatus !== "Open",
       );
       if (!matches.length) {
@@ -209,7 +233,7 @@ export default function KeyDatesPage() {
   // How many still-booked visits each upcoming Closed date has. Past dates,
   // Open / Covered days and empty Closed days are not in this map at all.
   const bookingsByKeyDateId = useMemo(
-    () => upcomingClosedBookings(keyDates, scheduleAppointments, todayIso, dismissals),
+    () => upcomingClosedBookings(activeKeyDates(keyDates), scheduleAppointments, todayIso, dismissals),
     [keyDates, scheduleAppointments, todayIso, dismissals],
   );
 
@@ -291,11 +315,11 @@ export default function KeyDatesPage() {
   // Upcoming Closed dates that still have patients booked, soonest first.
   const closedWithBookings = useMemo(
     () =>
-      keyDates
+      configuredKeyDates
         .filter((row) => bookingsByKeyDateId.has(row.id))
         .map((row) => ({ row, booked: bookingsByKeyDateId.get(row.id)?.count ?? 0 }))
         .sort((a, b) => a.row.startDate.localeCompare(b.row.startDate)),
-    [keyDates, bookingsByKeyDateId],
+    [configuredKeyDates, bookingsByKeyDateId],
   );
   const totalStillBooked = closedWithBookings.reduce((sum, entry) => sum + entry.booked, 0);
 
@@ -704,6 +728,117 @@ export default function KeyDatesPage() {
         </div>
       </form>
 
+      {pendingHolidays.length > 0 && (
+        <section className="panel-card overflow-hidden">
+          <div className="border-b border-[var(--line-soft)] px-4 py-3">
+            <h4 className="text-lg font-semibold">Pending Holidays</h4>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="min-w-[700px] w-full text-sm">
+              <thead className="bg-[var(--bg-soft)] text-left">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Date</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold">Reason</th>
+                  <th className="px-4 py-3 font-semibold">Suggested</th>
+                  <th className="px-4 py-3 font-semibold">Appointments</th>
+                  <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingHolidays.map((row) => {
+                  const count = appointmentCountByKeyDateId.get(row.id);
+                  const busy = pendingActionId === row.id;
+                  return (
+                    <tr key={row.id} className="border-t border-[var(--line-soft)]">
+                      <td className="px-4 py-3">{formatKeyDateRangeShort(row)}</td>
+                      <td className="px-4 py-3">
+                        <span className="rounded-full bg-[color-mix(in_srgb,var(--brand-primary)_12%,transparent)] px-2 py-0.5 text-xs font-semibold text-[var(--brand-ink)]">
+                          Pending
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">{row.reason || "-"}</td>
+                      <td className="px-4 py-3">{row.suggestedOfficeStatus === "Open" ? "Open" : "Closed"}</td>
+                      <td className="px-4 py-3">
+                        {count ? (
+                          <span className="text-[var(--text-main)]">{formatKeyDateAppointmentCount(count)}</span>
+                        ) : (
+                          <span className="text-[var(--text-muted)]">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex flex-wrap justify-end gap-2">
+                          <button
+                            className="btn btn-primary btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              void (async () => {
+                                setPendingActionId(row.id);
+                                try {
+                                  const result = await approvePendingHoliday(row.id, "Closed");
+                                  if (!result.updated) setFormError(result.reason ?? "Could not approve holiday.");
+                                } catch (err) {
+                                  setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
+                                } finally {
+                                  setPendingActionId(null);
+                                }
+                              })();
+                            }}
+                            type="button"
+                          >
+                            Approve Closed
+                          </button>
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            disabled={busy}
+                            onClick={() => {
+                              void (async () => {
+                                setPendingActionId(row.id);
+                                try {
+                                  const result = await approvePendingHoliday(row.id, "Open");
+                                  if (!result.updated) setFormError(result.reason ?? "Could not mark holiday Open.");
+                                } catch (err) {
+                                  setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
+                                } finally {
+                                  setPendingActionId(null);
+                                }
+                              })();
+                            }}
+                            type="button"
+                          >
+                            Mark Open
+                          </button>
+                          <button
+                            className="rounded-lg border border-[rgba(201,66,58,0.4)] bg-[rgba(201,66,58,0.08)] px-3 py-1 font-semibold text-[#b43b34]"
+                            disabled={busy}
+                            onClick={() => {
+                              void (async () => {
+                                setPendingActionId(row.id);
+                                try {
+                                  dismissHolidayDate(row.startDate);
+                                  await removeKeyDate(row.id);
+                                } catch (err) {
+                                  setFormError(`Cloud save failed: ${err instanceof Error ? err.message : String(err)}`);
+                                } finally {
+                                  setPendingActionId(null);
+                                }
+                              })();
+                            }}
+                            type="button"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       {closedWithBookings.length > 0 && (
         <section className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           <p className="font-semibold">Closed days that still have patients booked</p>
@@ -719,8 +854,23 @@ export default function KeyDatesPage() {
       )}
 
       <section className="panel-card overflow-hidden">
-        <div className="border-b border-[var(--line-soft)] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line-soft)] px-4 py-3">
           <h4 className="text-lg font-semibold">Configured Key Dates</h4>
+          <label className="flex items-center gap-2 text-sm font-semibold text-[var(--text-muted)]">
+            Year
+            <select
+              className="rounded-lg border border-[var(--line-soft)] bg-white px-2 py-1.5 text-sm font-normal text-[var(--text-primary)]"
+              onChange={(event) => setYearFilter(event.target.value)}
+              value={yearFilter}
+            >
+              {yearOptions.map((yearOption) => (
+                <option key={yearOption} value={String(yearOption)}>
+                  {yearOption}
+                </option>
+              ))}
+              <option value="ALL">All Years</option>
+            </select>
+          </label>
         </div>
         <div className="overflow-x-auto">
           <table className="min-w-[700px] w-full text-sm">
@@ -734,7 +884,7 @@ export default function KeyDatesPage() {
               </tr>
             </thead>
             <tbody>
-              {keyDates.map((row) => (
+              {visibleConfiguredKeyDates.map((row) => (
                 <tr key={row.id} className="border-t border-[var(--line-soft)]">
                   <td className="px-4 py-3">{formatKeyDateRangeShort(row)}</td>
                   <td className="px-4 py-3">
@@ -863,10 +1013,14 @@ export default function KeyDatesPage() {
                   </td>
                 </tr>
               ))}
-              {keyDates.length === 0 && (
+              {visibleConfiguredKeyDates.length === 0 && (
                 <tr>
                   <td className="px-4 py-4 text-[var(--text-muted)]" colSpan={5}>
-                    {isLoading ? "Loading key dates from cloud..." : "No key dates yet."}
+                    {isLoading
+                      ? "Loading key dates from cloud..."
+                      : configuredKeyDates.length === 0
+                        ? "No key dates yet."
+                        : "No key dates in this year."}
                   </td>
                 </tr>
               )}
@@ -940,7 +1094,7 @@ export default function KeyDatesPage() {
               {showingAll &&
                 focusedAppointments.map((appointment) => {
                   const canceled = appointment.status === "Canceled";
-                  const closedDay = findKeyDatesForDate(keyDates, appointment.date).some((entry) => entry.officeStatus === "Closed");
+                  const closedDay = findKeyDatesForDate(activeKeyDates(keyDates), appointment.date).some((entry) => entry.officeStatus === "Closed");
                   return (
                     <tr
                       key={`all-${appointment.id}`}

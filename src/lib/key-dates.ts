@@ -3,8 +3,10 @@
  * Covered — another provider covers; bookable, with a soft notice.
  * Open    — explicitly open (e.g. a federal holiday the office works);
  *           a normal day. Never treated as closed anywhere.
+ * Pending — a suggested holiday waiting for the owner. Ignored by the
+ *           schedule, booking, reminders, G.O.A.T., and MCP until approved.
  */
-export type KeyDateOfficeStatus = "Closed" | "Covered" | "Open";
+export type KeyDateOfficeStatus = "Closed" | "Covered" | "Open" | "Pending";
 
 export const keyDateOfficeStatusOptions: KeyDateOfficeStatus[] = ["Closed", "Covered", "Open"];
 
@@ -14,6 +16,8 @@ export interface KeyDateRecord {
   endDate: string;
   officeStatus: KeyDateOfficeStatus;
   reason: string;
+  /** For a Pending holiday: Closed or Open once the owner decides. */
+  suggestedOfficeStatus?: "Closed" | "Open";
   /**
    * Special hours ("HH:MM", 24h). When either is set the office is open
    * ONLY inside [openStart, openEnd) that day: a "Closed" key date becomes a
@@ -53,7 +57,7 @@ export interface KeyDateHours {
  * earliest end).
  */
 export function keyDateHoursForDate(rows: KeyDateRecord[], dateIso: string): KeyDateHours | null {
-  const withHours = findKeyDatesForDate(rows, dateIso).filter(keyDateHasHours);
+  const withHours = findActiveKeyDatesForDate(rows, dateIso).filter(keyDateHasHours);
   if (!withHours.length) return null;
   let start = "";
   let end = "";
@@ -116,7 +120,26 @@ function normalizeOfficeStatus(value: unknown): KeyDateOfficeStatus {
   if (value === "Open") {
     return "Open";
   }
+  if (value === "Pending") {
+    return "Pending";
+  }
   return "Closed";
+}
+
+function normalizeSuggestedStatus(value: unknown): "Closed" | "Open" | undefined {
+  if (value === "Open") return "Open";
+  if (value === "Closed") return "Closed";
+  return undefined;
+}
+
+/** A suggested holiday that has not been approved, opened, or dismissed. */
+export function isPendingKeyDate(row: Pick<KeyDateRecord, "officeStatus">): boolean {
+  return row.officeStatus === "Pending";
+}
+
+/** Key dates that actually affect the office. Pending holidays are left out. */
+export function activeKeyDates(rows: KeyDateRecord[]): KeyDateRecord[] {
+  return rows.filter((row) => !isPendingKeyDate(row));
 }
 
 function normalizeRecord(value: unknown): KeyDateRecord | null {
@@ -136,6 +159,8 @@ function normalizeRecord(value: unknown): KeyDateRecord | null {
 
   const openStart = normalizeKeyDateTime(row.openStart);
   const openEnd = normalizeKeyDateTime(row.openEnd);
+  const suggestedOfficeStatus =
+    officeStatus === "Pending" ? (normalizeSuggestedStatus(row.suggestedOfficeStatus) ?? "Closed") : undefined;
   return {
     id,
     startDate,
@@ -144,6 +169,7 @@ function normalizeRecord(value: unknown): KeyDateRecord | null {
     reason,
     ...(openStart ? { openStart } : {}),
     ...(openEnd ? { openEnd } : {}),
+    ...(suggestedOfficeStatus ? { suggestedOfficeStatus } : {}),
   };
 }
 
@@ -210,14 +236,43 @@ export function findKeyDatesForDate(rows: KeyDateRecord[], dateIso: string) {
   return rows.filter((row) => isDateInRange(dateIso, row.startDate, row.endDate));
 }
 
-/** An OPEN key date covering this date, or null. */
-export function findOpenKeyDateForDate(rows: KeyDateRecord[], dateIso: string) {
-  return findKeyDatesForDate(rows, dateIso).find((row) => row.officeStatus === "Open") ?? null;
+/** Approved key dates covering this date. Pending holidays are ignored. */
+export function findActiveKeyDatesForDate(rows: KeyDateRecord[], dateIso: string) {
+  return findKeyDatesForDate(activeKeyDates(rows), dateIso);
 }
 
-/** A FULL-day closure on this date (a Closed key date with hours is partial). */
+/** An OPEN key date covering this date, or null. Pending holidays are ignored. */
+export function findOpenKeyDateForDate(rows: KeyDateRecord[], dateIso: string) {
+  return findActiveKeyDatesForDate(rows, dateIso).find((row) => row.officeStatus === "Open") ?? null;
+}
+
+/** A FULL-day closure on this date (a Closed key date with hours is partial). Pending holidays are ignored. */
 export function findClosedKeyDateForDate(rows: KeyDateRecord[], dateIso: string) {
-  return findKeyDatesForDate(rows, dateIso).find((row) => row.officeStatus === "Closed" && !keyDateHasHours(row)) ?? null;
+  return findActiveKeyDatesForDate(rows, dateIso).find((row) => row.officeStatus === "Closed" && !keyDateHasHours(row)) ?? null;
+}
+
+/**
+ * True when this key date overlaps the calendar year. A range that spans
+ * two years (for example 12/23/26 - 01/03/27) belongs to both years.
+ */
+export function keyDateOverlapsYear(row: Pick<KeyDateRecord, "startDate" | "endDate">, year: number): boolean {
+  if (!Number.isInteger(year)) return false;
+  const startYear = Number(row.startDate.slice(0, 4));
+  const endYear = Number((row.endDate || row.startDate).slice(0, 4));
+  if (!Number.isInteger(startYear) || !Number.isInteger(endYear)) return false;
+  return startYear <= year && endYear >= year;
+}
+
+/** Years touched by these key dates, newest first, always including `currentYear`. */
+export function keyDateYears(rows: Array<Pick<KeyDateRecord, "startDate" | "endDate">>, currentYear: number): number[] {
+  const years = new Set<number>([currentYear]);
+  for (const row of rows) {
+    const startYear = Number(row.startDate.slice(0, 4));
+    const endYear = Number((row.endDate || row.startDate).slice(0, 4));
+    if (Number.isInteger(startYear)) years.add(startYear);
+    if (Number.isInteger(endYear)) years.add(endYear);
+  }
+  return Array.from(years).sort((a, b) => b - a);
 }
 
 export function formatUsDateFromIso(dateIso: string) {
@@ -242,7 +297,7 @@ export function formatKeyDateRange(row: Pick<KeyDateRecord, "startDate" | "endDa
  * dropped like other closures.
  */
 export function isHolidaySourcedKeyDate(row: KeyDateRecord, holidayName: string) {
-  if (row.officeStatus !== "Closed" || row.startDate !== row.endDate) return false;
+  if (isPendingKeyDate(row) || row.officeStatus !== "Closed" || row.startDate !== row.endDate) return false;
   const base = (value: string) => value.replace(/\s*\(observed\)\s*$/i, "").trim().toLowerCase();
   const reason = base(row.reason);
   if (!reason) return false;
@@ -423,4 +478,35 @@ export function keyDateAppointmentCounts(
 export function formatKeyDateAppointmentCount(count: KeyDateAppointmentCount): string {
   const base = `${count.total} appointment${count.total === 1 ? "" : "s"}`;
   return count.canceled > 0 ? `${base} · ${count.canceled} canceled` : base;
+}
+
+const AUTO_HOLIDAY_REASONS = [
+  "new year's day",
+  "mlk day",
+  "presidents day",
+  "memorial day",
+  "juneteenth",
+  "independence day",
+  "labor day",
+  "columbus / indigenous peoples' day",
+  "veterans day",
+  "thanksgiving",
+  "christmas day",
+];
+
+/**
+ * Existing rows are never rewritten. This only labels a saved row that
+ * looks like the old automatic holiday add: one day, Closed or Open, and
+ * a reason that is a US federal holiday name (optionally with "(open)"
+ * or "(observed)").
+ */
+export function looksLikeAutoAddedHoliday(row: Pick<KeyDateRecord, "startDate" | "endDate" | "officeStatus" | "reason">): boolean {
+  if (row.startDate !== row.endDate) return false;
+  if (row.officeStatus !== "Closed" && row.officeStatus !== "Open") return false;
+  const reason = row.reason
+    .replace(/\s*\(open\)\s*$/i, "")
+    .replace(/\s*\(observed\)\s*$/i, "")
+    .trim()
+    .toLowerCase();
+  return AUTO_HOLIDAY_REASONS.includes(reason);
 }

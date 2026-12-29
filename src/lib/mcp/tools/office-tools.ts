@@ -10,7 +10,7 @@ import { ADMIN_ONLY_REPLY, appointmentCheck, quickBiz, type BriefData } from "@/
 import { caseReviewAnswer } from "@/lib/goat-pipeline";
 import { buildCloseout } from "@/lib/goat-closeout";
 import { goatGreeting } from "@/lib/goat-greeting";
-import { findClosedKeyDateForDate, formatKeyDateHours, normalizeKeyDates } from "@/lib/key-dates";
+import { activeKeyDates, findClosedKeyDateForDate, formatKeyDateHours, normalizeKeyDates } from "@/lib/key-dates";
 import { normalizeScheduleSettings } from "@/lib/schedule-settings";
 import { apptStatus } from "@/lib/goat-appointments";
 import { CANT_VERIFY } from "@/lib/mcp/session";
@@ -170,7 +170,7 @@ export const dailyBriefingTool: ToolDef<typeof scopeInput> = {
     const byId = new Map(world.patients.map((p) => [p.id, p]));
     const appts = world.appts ? scopedAppts(caller, loc.scope, world.appts, world.patients) : null;
     const visits = appts ? briefAppts(appts, byId) : [];
-    const keyDates = normalizeKeyDates(kv.get(KEYS.keyDates));
+    const keyDates = activeKeyDates(normalizeKeyDates(kv.get(KEYS.keyDates)));
     const settings = normalizeScheduleSettings(kv.get(KEYS.schedule));
     const data: Record<string, unknown> = { ...base };
 
@@ -289,7 +289,7 @@ export const listKeyDatesTool: ToolDef<typeof keyDatesInput> = {
     if (!kv) return { ok: false, refusal: CANT_VERIFY };
     const today = isoDateInZone(now, caller.timezone);
     const which = args.which ?? "upcoming";
-    const rows = normalizeKeyDates(kv.get(KEYS.keyDates))
+    const rows = activeKeyDates(normalizeKeyDates(kv.get(KEYS.keyDates)))
       .filter((r) => which === "all" || (which === "upcoming" ? (r.endDate || r.startDate) >= today : (r.endDate || r.startDate) < today))
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
     return {

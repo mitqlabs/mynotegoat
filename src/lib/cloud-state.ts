@@ -15,6 +15,7 @@ export const UNION_MERGE_KEYS = new Set([
   // Settings → Compliance Categories: merged by id (newest wins), removes are tombstones.
   "casemate.compliance-options.v1",
   "casemate.key-date-dismissals.v1",
+  "casemate.holiday-keydate-dismissals.v1",
   "casemate.cleared-tasks.v1",
   "casemate.goat-untouched.v1",
   "casemate.goat-mail.v1",
@@ -1166,6 +1167,8 @@ async function bootstrapTableBackedEntities() {
           // Which federal holidays the New Appointment modal has already
           // offered to add to Key Dates (see holiday-keydate-prompts.ts).
           "casemate.holiday-keydate-prompts.v1",
+          // Holiday dates the owner dismissed on Key Dates. Union-merged.
+          "casemate.holiday-keydate-dismissals.v1",
           "casemate.dashboard-priority-rules.v1",
           "casemate.files.v1",
           "casemate.case-notes.v1",

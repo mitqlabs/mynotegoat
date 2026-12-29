@@ -80,6 +80,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   "casemate.marketing-settings.v1": "workspace",
   "casemate.marketing-reps.v1": "workspace", // Marketing "Our Rep" dropdown list (id/name), union-merged
   "casemate.holiday-keydate-prompts.v1": "workspace",
+  // Federal holiday dates dismissed from Key Dates so they are not suggested again.
+  "casemate.holiday-keydate-dismissals.v1": "workspace",
   "casemate.goat-settings.v1": "workspace",
   "casemate.goat-answer-prefs.v1": "workspace",
   // G.O.A.T. learned phrases + "not what I meant" misses (shared by the office).

@@ -11,6 +11,8 @@ export type RecurrenceHolidayRow = {
   officeClosed: boolean;
   /** Already an OPEN key date: a normal day, no choice. */
   officeOpen: boolean;
+  /** Suggested on Key Dates and waiting for approval: visits stay booked. */
+  officePending?: boolean;
   /** Weekday the office is normally closed (Office Hours): no choice. */
   regularDayOff: boolean;
   /** Non-canceled appointments already on this date (all patients). */
@@ -20,7 +22,7 @@ export type RecurrenceHolidayRow = {
 type RecurrenceHolidayTableProps = {
   holidays: RecurrenceHolidayRow[];
   keepScheduleDates: string[];
-  /** Keep (true) = book normally; Closed (false, default) = cancel + close. */
+  /** Keep (true) suggests Open; Closed (false, default) suggests Closed. Visits stay booked until Key Dates approval. */
   onChooseKeep: (dateIso: string, keep: boolean) => void;
 };
 
@@ -39,7 +41,7 @@ export function RecurrenceHolidayTable({
   return (
     <div className="mt-3 overflow-hidden rounded-lg border border-[rgba(201,66,58,0.3)] bg-white">
       <p className="border-b border-[rgba(201,66,58,0.2)] bg-[rgba(201,66,58,0.06)] px-3 py-1.5 text-xs font-semibold text-[#b43b34]">
-        Holidays in this range:
+        Holidays In This Range:
       </p>
       <ul className="text-xs">
         {holidays.map((holiday) => (
@@ -65,6 +67,8 @@ export function RecurrenceHolidayTable({
                 <span className="text-[var(--text-muted)]">Office closed (Key Date)</span>
               ) : holiday.officeOpen ? (
                 <span className="font-semibold text-[#257a49]">Open (Key Date)</span>
+              ) : holiday.officePending ? (
+                <span className="text-[var(--text-muted)]">Pending Approval</span>
               ) : holiday.regularDayOff ? (
                 <span className="text-[var(--text-muted)]">Office closed (regular day off)</span>
               ) : (
@@ -95,7 +99,7 @@ function KeepClosedToggle({
   const base = "px-2.5 py-0 text-[11px] font-semibold leading-[18px] transition-colors";
   return (
     <span
-      aria-label={`${label}: keep on schedule or close the office`}
+      aria-label={`${label}: suggest Keep or Closed`}
       className="inline-flex overflow-hidden rounded-full border border-[var(--line-soft)] bg-white"
       role="radiogroup"
     >

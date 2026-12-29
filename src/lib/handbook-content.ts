@@ -973,6 +973,7 @@ export const handbookChaptersClinical: HandbookChapter[] = [
         heading: "Days the office is closed",
         steps: [
           "Key Dates → fill the date, pick Closed, Covered, or Open (a day the office works even though it would normally be off, e.g. a holiday), give a reason, Add Key Date.",
+          "A repeating booking that meets a federal holiday suggests that holiday as Pending. Pending does not close the office, cancel visits, or stop reminders. On Key Dates, Approve Closed, Mark Open, or Dismiss each pending holiday. A dismissed holiday is not suggested again. Use Year to view Configured Key Dates one year at a time; a range that crosses New Year shows in both years.",
           "Closed = the office is shut: a visit you put on that day is still saved and marked Canceled, and a popup tells you. NO text reminders go out for that day (one date or a range). Covered = someone covers, visits stay bookable and reminders STILL go out. Open = a normal working day. The Reason is only a label (\"Texas\", \"Vacation\"), it never changes what the status does.",
           "A Closed day stops APPOINTMENT reminders only. Message patients texts (for example \"we are closed Thursday\") are never blocked by a Key Date, so you can still tell patients you are closed.",
           "Add Open from / until times for a partial day: visits outside those hours are flagged and get no reminders.",

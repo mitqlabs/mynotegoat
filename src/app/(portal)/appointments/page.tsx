@@ -31,6 +31,7 @@ import { onLocalChange } from "@/lib/local-sync";
 import { useLocationView } from "@/hooks/use-location-view";
 import { locationLabel } from "@/lib/office-settings";
 import {
+  activeKeyDates,
   findClosedKeyDateForDate,
   findKeyDatesForDate,
   formatKeyDateHours,
@@ -663,7 +664,7 @@ export default function AppointmentsPage() {
     [scheduleSettings, selectedDate],
   );
   const selectedDateKeyDates = useMemo(
-    () => findKeyDatesForDate(keyDates, selectedDate),
+    () => findKeyDatesForDate(activeKeyDates(keyDates), selectedDate),
     [keyDates, selectedDate],
   );
   // Key Date special hours (partial closures): visits outside are flagged.
@@ -1162,7 +1163,7 @@ export default function AppointmentsPage() {
       void appAlert(closedDateNotice(closedHits), { title: "Scheduled on a closed day" });
     }
     const coveredDates = scheduleDates.filter((dateIso) =>
-      findKeyDatesForDate(keyDates, dateIso).some((row) => row.officeStatus === "Covered"),
+      findKeyDatesForDate(activeKeyDates(keyDates), dateIso).some((row) => row.officeStatus === "Covered"),
     );
     if (coveredDates.length) {
       setScheduleAlert(
@@ -1277,7 +1278,7 @@ export default function AppointmentsPage() {
       editTypeDraft.trim() || selectedAppointment.appointmentType,
     );
 
-    const coveredOnEdit = findKeyDatesForDate(keyDates, editDateDraft).some(
+    const coveredOnEdit = findKeyDatesForDate(activeKeyDates(keyDates), editDateDraft).some(
       (entry) => entry.officeStatus === "Covered",
     );
     if (coveredOnEdit) {

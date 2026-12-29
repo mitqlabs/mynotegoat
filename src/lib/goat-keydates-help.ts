@@ -32,6 +32,7 @@ export function keyDatesHelp(question: string): KeyDatesHelp | null {
     "• Closed: the office is shut. Scheduling is blocked and NO text reminders go out for that day (single date or a range). The reason is only a label, so \"Texas\" or \"Vacation\" is fine.",
     "• Covered: someone covers for the doctor. Visits stay bookable and text reminders STILL go out. If you want patients NOT reminded, use Closed.",
     "• Open: a normal working day, such as a holiday you work.",
+    "• Pending: a suggested holiday waiting for approval. It does not close the office, cancel visits, or stop reminders until you Approve Closed, Mark Open, or Dismiss it on Key Dates.",
     "A Closed day stops appointment reminders only. Message patients texts are never blocked by a Key Date.",
     "Add \"Open from / until\" hours to make a partial day: visits outside those hours get no reminders.",
     "Set it BEFORE the reminder run. Texts already sent can't be recalled; changing a day to Closed afterwards only stops anything not yet sent. Reminders for a day go out the day before.",
