@@ -15,7 +15,7 @@ export interface RichTextTemplateEditorHandle {
   replaceHtml: (html: string) => void;
   /** Insert inline HTML at the caret, on the same line, with one space
    *  before it when the caret sits right after text. */
-  insertInlineHtml: (html: string) => void;
+  insertInlineHtml: (html: string, options?: { intoTrailingNestedBlockquote?: boolean }) => void;
   /** The highlighted part of the editor, or null when nothing is highlighted. */
   getSelectedContent: () => EditorSelection | null;
   /** Replace a range from getSelectedContent with HTML. */
@@ -450,7 +450,7 @@ export const RichTextTemplateEditor = forwardRef<
     emitChange();
   };
 
-  const insertInlineHtml = (html: string) => {
+  const insertInlineHtml = (html: string, options?: { intoTrailingNestedBlockquote?: boolean }) => {
     const editor = editorRef.current;
     if (!editor || typeof window === "undefined") {
       return;
@@ -507,13 +507,61 @@ export const RichTextTemplateEditor = forwardRef<
         caretAtEndOf(prev);
       }
     }
+    // "2nd Region Decompression": the Begin Decompression sentence sits in an
+    // inner <blockquote>. A caret left at the end of the outer <blockquote>
+    // (or after it) is past that inner block, so text dropped there starts a
+    // new line. Move it to the end of the innermost trailing <blockquote>.
+    if (options?.intoTrailingNestedBlockquote) {
+      const lastMeaningfulChild = (el: Node): Node | null => {
+        let child = el.lastChild;
+        while (child && child.nodeType === Node.TEXT_NODE && !(child.textContent ?? "").trim()) child = child.previousSibling;
+        return child;
+      };
+      let target: Node | null = block;
+      if (block === editor) {
+        const caretRange = selection.getRangeAt(0);
+        const atEnd = caretRange.startContainer === editor && caretRange.startOffset >= editor.childNodes.length;
+        target = atEnd ? lastMeaningfulChild(editor) : null;
+      }
+      if (target instanceof HTMLElement && target.tagName === "BLOCKQUOTE") {
+        let inner = lastMeaningfulChild(target);
+        while (inner instanceof HTMLElement && inner.tagName === "BLOCKQUOTE") {
+          target = inner;
+          inner = lastMeaningfulChild(inner);
+        }
+        if (target !== block) {
+          block = target;
+          caretAtEndOf(target);
+        }
+      }
+    }
     const caret = selection.getRangeAt(0);
     const probe = document.createRange();
     probe.selectNodeContents(block);
     probe.setEnd(caret.startContainer, caret.startOffset);
     const before = probe.toString();
     const needsSpace = before.length > 0 && !/\s$/.test(before);
-    document.execCommand("insertHTML", false, `${needsSpace ? "&nbsp;" : ""}${html}`);
+    if (options?.intoTrailingNestedBlockquote) {
+      // Chrome's insertHTML puts content AFTER an inner <blockquote> when the
+      // caret sits at the end of it, which starts a new line. Insert the nodes
+      // at the caret directly so they stay inside the sentence's blockquote.
+      const insertRange = selection.getRangeAt(0);
+      insertRange.deleteContents();
+      const holder = document.createElement("template");
+      holder.innerHTML = `${needsSpace ? "&nbsp;" : ""}${html}`;
+      const fragment = holder.content;
+      const lastNode = fragment.lastChild;
+      insertRange.insertNode(fragment);
+      if (lastNode) {
+        const after = document.createRange();
+        after.setStartAfter(lastNode);
+        after.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(after);
+      }
+    } else {
+      document.execCommand("insertHTML", false, `${needsSpace ? "&nbsp;" : ""}${html}`);
+    }
     if (selection && selection.rangeCount > 0) {
       const end = document.createRange();
       end.selectNodeContents(editor);

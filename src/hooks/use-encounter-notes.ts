@@ -1009,7 +1009,7 @@ export function useEncounterNotes() {
   );
 
   const appendSoapSection = useCallback(
-    (encounterId: string, section: EncounterSection, snippet: string, options?: { inlineWithPrevious?: boolean }) => {
+    (encounterId: string, section: EncounterSection, snippet: string, options?: { inlineWithPrevious?: boolean; secondRegionDecompression?: boolean }) => {
       const trimmedSnippet = normalizeEditorBlocks(snippet);
       if (!trimmedSnippet) {
         return;
@@ -1023,7 +1023,7 @@ export function useEncounterNotes() {
         // "enter" paragraph before every stacked macro.
         // `inlineWithPrevious` (chained decompression regions) continues the last
         // paragraph one space after its text instead of starting a new line.
-        const chained = existing && options?.inlineWithPrevious ? appendInlineToLastBlock(existing, trimmedSnippet) : null;
+        const chained = existing && options?.inlineWithPrevious ? appendInlineToLastBlock(existing, trimmedSnippet, { unwrapBlockquotes: options?.secondRegionDecompression }) : null;
         const composed = chained ?? (existing ? `${existing}${trimmedSnippet}` : trimmedSnippet);
         const nextText = collapseMirroredHtml(normalizeEditorBlocks(composed));
         return {
