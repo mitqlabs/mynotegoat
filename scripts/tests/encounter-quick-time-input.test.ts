@@ -96,7 +96,7 @@ function harness() {
 {
   const h = harness();
   assert.equal(h.element.autoFocus, true);
-  assert.equal(h.element.maxLength, 8);
+  assert.equal(h.element.maxLength, 11);
   h.document.activeElement = h.input;
   h.element.onFocus(h.event());
   h.full();
@@ -155,6 +155,7 @@ function harness() {
   assert.match(usage, /cancelQuickTimeEdit\(\)/);
   assert.match(usage, /if \(quickTimeEditId === appointment.id\)/);
   assert.equal(list.split("<EncounterQuickTimeInput").length - 1, 1);
+  assert.match(list, /formatTimeLabel\(appointment\.startTime\)/);
 }
 
 console.log("encounter-quick-time-input: all checks passed");

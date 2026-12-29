@@ -68,6 +68,34 @@ export function locationLabel(loc: Pick<OfficeLocation, "name" | "nickname">): s
   return (loc.nickname || "").trim() || (loc.name || "").trim() || "Location";
 }
 
+/**
+ * Office hours for one appointment: match the visit's location text, then
+ * the patient's location, then the sole office. A location without its own
+ * hours inherits the global schedule hours.
+ */
+export function officeHoursForAppointmentLocation(args: {
+  appointmentLocation?: string;
+  patientLocationId?: string;
+  locations: Array<Pick<OfficeLocation, "id" | "name" | "nickname" | "officeHours">>;
+  globalHours: DailyOfficeHours[];
+}): DailyOfficeHours[] {
+  const locations = args.locations ?? [];
+  const hint = (args.appointmentLocation ?? "").trim().toLowerCase();
+  const matchesHint = (loc: (typeof locations)[number]) => {
+    if (!hint) return false;
+    const labels = [loc.id, loc.name, loc.nickname, locationLabel(loc)]
+      .map((value) => (value || "").trim().toLowerCase())
+      .filter(Boolean);
+    return labels.includes(hint);
+  };
+  const patientId = (args.patientLocationId ?? "").trim();
+  const loc =
+    locations.find(matchesHint) ??
+    (patientId ? locations.find((entry) => entry.id === patientId) : undefined) ??
+    (locations.length === 1 ? locations[0] : undefined);
+  return loc?.officeHours?.length ? loc.officeHours : args.globalHours;
+}
+
 /** One-line address composed from the structured parts (for display). */
 export function composeLocationAddress(
   loc: Pick<OfficeLocation, "addr1" | "addr2" | "city" | "state" | "zip" | "address">,

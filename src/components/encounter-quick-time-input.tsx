@@ -14,7 +14,7 @@ export function EncounterQuickTimeInput({ onBlur, onChange, onKeyDown, value }: 
   return (
     <input
       autoFocus
-      className="relative z-10 w-[5rem] rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs"
+      className="relative z-10 w-full min-w-[6.25rem] rounded-md border border-[var(--line-soft)] bg-white px-1.5 py-0.5 text-xs tabular-nums"
       // No numeric inputMode + no digit
       // filter on the value: the user types
       // "4:45pm" / "445p" / "16:45" and the
@@ -22,7 +22,7 @@ export function EncounterQuickTimeInput({ onBlur, onChange, onKeyDown, value }: 
       // old digit-only filter forced the
       // user to translate 4:45 PM into
       // 16:45 in their head every time.
-      maxLength={8}
+      maxLength={11}
       onBlur={(event) => {
         preserveSelectionUntilMouseUp.current = false;
         onBlur?.(event);
@@ -47,7 +47,7 @@ export function EncounterQuickTimeInput({ onBlur, onChange, onKeyDown, value }: 
           event.currentTarget.select();
         }
       }}
-      placeholder="4:45pm"
+      placeholder="4:45 PM"
       title="Type a time, then press Enter (Escape cancels)"
       value={value}
     />
