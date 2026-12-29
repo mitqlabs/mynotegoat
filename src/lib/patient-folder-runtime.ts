@@ -9,7 +9,7 @@
  */
 import { registerFolderPersonOverlay, rememberOriginalPerson } from "@/lib/patient-folder-guard";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
-import { dobKey, groupPatientCases, nameKey, type FolderPerson } from "@/lib/patient-folders";
+import { groupPatientCases, type FolderPerson } from "@/lib/patient-folders";
 import { PATIENTS_STORAGE_KEY, patients, type PatientRecord } from "@/lib/mock-data";
 import {
   applyFolderPerson,
@@ -84,31 +84,17 @@ function personFromPatient(patient: PatientRecord): FolderPersonWrite {
   };
 }
 
-/**
- * Case rows can come back from the patients table with blank person columns.
- * Paint any folder record stored under pf-<case id>, then attach a blank-DOB
- * case to the one saved person with the same name so grouping still finds
- * the shared folder.
- */
-function paintStoredPeopleOntoBlankRows(live: PatientRecord[], cloud: ReturnType<typeof loadFolderCloud>) {
-  const byId = new Map(live.map((patient) => [patient.id, patient]));
-  for (const patient of live) {
-    const own = cloud.people[`pf-${patient.id}`];
-    if (own) paint(patient, own);
+/** Remember originals, then show the folder's person fields on every member case. */
+export function installFolderPersonOverlay(): void {
+  if (!patientFoldersEnabled()) return;
+  for (const patient of patients) {
+    if (patient.deleted) continue;
+    rememberOriginalPerson(patient.id, snapshotOf(patient));
   }
-  const savedPeople = Object.values(cloud.people);
-  for (const patient of live) {
-    if (dobKey(patient.dob)) continue;
-    const key = nameKey(patient.fullName);
-    if (!key) continue;
-    const matches = savedPeople.filter((person) => nameKey(person.fullName) === key);
-    if (matches.length !== 1) continue;
-    paint(patient, matches[0]);
-  }
-  return byId;
-}
-
-function paintGroupedFolders(live: PatientRecord[], cloud: ReturnType<typeof loadFolderCloud>) {
+  const cloud = loadFolderCloud();
+  const live = livePatients();
+  // Same grouping inputs as before this save fix: current case-row fields only.
+  // A blank DOB stays ungrouped. Never attach a case to a folder by name alone.
   const grouping = groupPatientCases(groupingInputs(live));
   const byId = new Map(live.map((patient) => [patient.id, patient]));
   for (const folder of grouping.folders) {
@@ -119,32 +105,38 @@ function paintGroupedFolders(live: PatientRecord[], cloud: ReturnType<typeof loa
       if (patient) paint(patient, person);
     }
   }
-  return grouping;
-}
-
-/** Remember originals, then show the folder's person fields on every member case. */
-export function installFolderPersonOverlay(): void {
-  if (!patientFoldersEnabled()) return;
-  for (const patient of patients) {
-    if (patient.deleted) continue;
-    rememberOriginalPerson(patient.id, snapshotOf(patient));
-  }
-  const cloud = loadFolderCloud();
-  const live = livePatients();
-  paintStoredPeopleOntoBlankRows(live, cloud);
-  paintGroupedFolders(live, cloud);
+  rememberFolderLookup(grouping.folders);
   notifyChange(PATIENTS_STORAGE_KEY);
 }
+
+let folderIdByCaseCache: Map<string, string> | null = null;
+let folderLookupPatientIds = "";
+
+function patientIdStamp(live: PatientRecord[]): string {
+  return live.map((patient) => patient.id).join("\n");
+}
+
+function rememberFolderLookup(folders: { id: string; caseIds: string[] }[]): void {
+  const map = new Map<string, string>();
+  for (const folder of folders) {
+    for (const caseId of folder.caseIds) map.set(caseId, folder.id);
+  }
+  folderIdByCaseCache = map;
+  folderLookupPatientIds = patientIdStamp(livePatients());
+}
+
+/** Test helper: how many times folder grouping ran for case lookups. */
+export let folderLookupGroupCount = 0;
 
 function folderIdForCase(caseId: string, paintFirst: boolean): string | null {
   if (paintFirst) installFolderPersonOverlay();
   const live = livePatients();
-  const grouping = groupPatientCases(groupingInputs(live));
-  const folder = grouping.folders.find((item) => item.caseIds.includes(caseId));
-  if (folder) return folder.id;
-  const cloud = loadFolderCloud();
-  if (cloud.people[`pf-${caseId}`]) return `pf-${caseId}`;
-  return live.some((patient) => patient.id === caseId) ? `pf-${caseId}` : null;
+  const stamp = patientIdStamp(live);
+  if (!folderIdByCaseCache || folderLookupPatientIds !== stamp) {
+    folderLookupGroupCount += 1;
+    rememberFolderLookup(groupPatientCases(groupingInputs(live)).folders);
+  }
+  return folderIdByCaseCache?.get(caseId) ?? null;
 }
 
 /** Saved folder person for this case. Does not repaint memory, so render can call it. */

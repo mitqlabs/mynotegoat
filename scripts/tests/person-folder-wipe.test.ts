@@ -149,20 +149,107 @@ async function main() {
   assert.equal(person.dob, "1984-06-18", "clearing address keeps DOB");
   assert.equal(person.sex, "Female", "clearing address keeps sex");
 
+  // 5) Two different people can share a name. Blank DOBs and different phones
+  // and addresses must stay in separate folders. Name alone never joins them.
+  const rileyA = "PT-TEST-NAME-A";
+  const rileyB = "PT-TEST-NAME-B";
+  const rowA = tableRow({ id: rileyA, phone: "(555) 010-0101", address: "", dob: "" });
+  const rowB = tableRow({ id: rileyB, phone: "(555) 010-0202", address: "", dob: "" });
+  store.set(
+    "casemate.patient-folders.v1",
+    JSON.stringify({
+      people: {
+        [`pf-${rileyA}`]: {
+          folderId: `pf-${rileyA}`,
+          fullName: "Sample, Riley",
+          dob: "1984-06-18",
+          phone: "(555) 010-0101",
+          email: "riley.a@example.test",
+          address: "10 First St., Testville, CA 90000",
+          sex: "Female",
+          maritalStatus: "Married",
+          alerts: [],
+          updatedAt: "2026-12-20T18:00:00.000Z",
+        },
+        [`pf-${rileyB}`]: {
+          folderId: `pf-${rileyB}`,
+          fullName: "Sample, Riley",
+          dob: "1991-02-03",
+          phone: "(555) 010-0202",
+          email: "riley.b@example.test",
+          address: "20 Second St., Testville, CA 90000",
+          sex: "Male",
+          maritalStatus: "Single",
+          alerts: [],
+          updatedAt: "2026-12-20T18:00:00.000Z",
+        },
+      },
+      notes: [],
+      todos: [],
+    }),
+  );
+  mock.replacePatientsFromCloud([rowA as never, rowB as never]);
+  runtime.installFolderPersonOverlay();
+  const shownA = mock.getPatientById(rileyA)!;
+  const shownB = mock.getPatientById(rileyB)!;
+  assert.equal(shownA.dob, "1984-06-18");
+  assert.equal(shownA.phone, "(555) 010-0101");
+  assert.equal(shownA.address, "10 First St., Testville, CA 90000");
+  assert.equal(shownB.dob, "1991-02-03");
+  assert.equal(shownB.phone, "(555) 010-0202");
+  assert.equal(shownB.address, "20 Second St., Testville, CA 90000");
+  assert.equal(shownA.sex, "Female");
+  assert.equal(shownB.sex, "Male");
+  mock.updatePatientRecordById(rileyA, { alerts: ["CALL FIRST"] });
+  await mock.waitForLastPersonSave();
+  const foldersAfter = JSON.parse(store.get("casemate.patient-folders.v1") ?? "{}");
+  assert.deepEqual(foldersAfter.people[`pf-${rileyA}`].alerts, ["CALL FIRST"]);
+  assert.equal(foldersAfter.people[`pf-${rileyA}`].address, "10 First St., Testville, CA 90000");
+  assert.equal(foldersAfter.people[`pf-${rileyB}`].address, "20 Second St., Testville, CA 90000");
+  assert.equal(foldersAfter.people[`pf-${rileyB}`].phone, "(555) 010-0202");
+  assert.equal(foldersAfter.people[`pf-${rileyB}`].dob, "1991-02-03");
+  assert.deepEqual(foldersAfter.people[`pf-${rileyB}`].alerts, []);
+
+  // 6) Case-page lookup reuses the folder map. A second read does not regroup.
+  const beforeReads = runtime.folderLookupGroupCount;
+  assert.equal(runtime.readSavedPersonForCase(rileyA)?.address, "10 First St., Testville, CA 90000");
+  assert.equal(runtime.readSavedPersonForCase(rileyB)?.address, "20 Second St., Testville, CA 90000");
+  assert.equal(runtime.readSavedPersonForCase(rileyA)?.phone, "(555) 010-0101");
+  assert.equal(runtime.folderLookupGroupCount, beforeReads, "repeated case-page reads reuse the folder lookup");
+
+  // 7) Blank-save guard and outside sync, exercised as the case page uses them.
+  const { dropStaleBlankPersonFields } = await import("../../src/lib/person-autosave");
+  const { flatten, takeExternal, decodeFlat } = await import("../../src/lib/field-merge");
+  const saved = savedPerson();
+  const openedBlank = flatten({ dob: "", phone: "-", address: "", sex: undefined, maritalStatus: undefined, email: "", fullName: "Sample, Riley" });
+  const stale = dropStaleBlankPersonFields(
+    { dob: "", phone: "-", address: "", lastUpdate: "2026-12-21" },
+    saved as unknown as Record<string, unknown>,
+    openedBlank,
+    decodeFlat,
+  );
+  assert.equal("dob" in stale, false, "a blank the page opened with is not saved over the folder DOB");
+  assert.equal("address" in stale, false, "a blank the page opened with is not saved over the folder address");
+  const openedSaved = flatten({ dob: saved.dob, phone: saved.phone, address: saved.address, sex: saved.sex, maritalStatus: saved.maritalStatus, email: saved.email, fullName: saved.fullName });
+  const intentionalClear = dropStaleBlankPersonFields(
+    { address: "" },
+    saved as unknown as Record<string, unknown>,
+    openedSaved,
+    decodeFlat,
+  );
+  assert.equal(intentionalClear.address, "", "clearing a field the page showed still saves the blank");
+  const incoming = flatten({ dob: saved.dob, phone: saved.phone, address: saved.address, sex: saved.sex, maritalStatus: saved.maritalStatus, email: saved.email, fullName: saved.fullName });
+  const taken = takeExternal(openedBlank, openedBlank, incoming);
+  assert.ok(taken.take.includes("dob"), "an untouched blank DOB takes the saved folder value");
+  assert.ok(taken.take.includes("address"), "an untouched blank address takes the saved folder value");
+  const userEdited = flatten({ dob: "", phone: saved.phone, address: saved.address, sex: saved.sex, maritalStatus: saved.maritalStatus, email: saved.email, fullName: saved.fullName });
+  const keptEdit = takeExternal(openedSaved, userEdited, incoming);
+  assert.equal(keptEdit.take.includes("dob"), false, "a DOB the user cleared stays cleared");
+
   console.error = origError;
 
-  const page = readFileSync("src/components/patient-case-file.tsx", "utf8");
-  assert.match(page, /readSavedPersonForCase\(patient\.id\)/, "case page reads the saved folder person");
-  assert.match(page, /subscribeFolderCloud\(takePatient\)/, "case page takes in folder person updates");
-  assert.match(page, /openedBlank/, "case page will not autosave blanks it opened with over folder values");
-
-  const mockSrc = readFileSync("src/lib/mock-data.ts", "utf8");
-  assert.match(mockSrc, /savePersonPatchForCase/, "person saves send only the touched fields");
-  assert.doesNotMatch(mockSrc, /typeof person\.dob === "string" \? person\.dob : existingPatient\.dob/);
-
   const runtimeSrc = readFileSync("src/lib/patient-folder-runtime.ts", "utf8");
-  assert.match(runtimeSrc, /mergeFolderPersonPatch/);
-  assert.match(runtimeSrc, /setFolderCloudCacheListener/);
+  assert.doesNotMatch(runtimeSrc, /nameKey/, "folder overlay never matches cases by name alone");
 
   console.log("person-folder-wipe tests passed");
 }

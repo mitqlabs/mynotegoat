@@ -94,7 +94,7 @@ import { suggestMriDiagnoses } from "@/lib/dx-suggest-joints";
 import { suggestXrayDiagnoses, xrayInputFromGoat } from "@/lib/dx-suggest-xray";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { editedPatch, flatten, takeExternal, decodeFlat, type Flat } from "@/lib/field-merge";
-import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, personAutosaveReady, pickPersonPatch } from "@/lib/person-autosave";
+import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, dropStaleBlankPersonFields, personAutosaveReady, pickPersonPatch } from "@/lib/person-autosave";
 import { onLocalChange } from "@/lib/local-sync";
 import { getPatientById, PATIENTS_STORAGE_KEY, waitForLastPersonSave } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
@@ -4710,18 +4710,9 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       // over the folder. A real clear starts from the value the page showed.
       const saved = readSavedPersonForCase(patient.id);
       if (saved) {
-        const blank = (value: unknown) => {
-          const text = value === undefined || value === null ? "" : String(value).trim();
-          return text === "" || text === "-";
-        };
-        for (const key of PERSON_AUTOSAVE_KEYS) {
-          if (!(key in (patch as Record<string, unknown>))) continue;
-          const nextValue = (patch as Record<string, unknown>)[key];
-          const savedValue = saved[key as keyof typeof saved];
-          const openedBlank = !(key in base) || blank(decodeFlat(base[key]));
-          if (blank(nextValue) && !blank(savedValue) && openedBlank) {
-            delete (patch as Record<string, unknown>)[key];
-          }
+        const guarded = dropStaleBlankPersonFields(patch as Record<string, unknown>, saved as Record<string, unknown>, base, decodeFlat);
+        for (const key of Object.keys(patch as Record<string, unknown>)) {
+          if (!(key in guarded)) delete (patch as Record<string, unknown>)[key];
         }
       }
     }
