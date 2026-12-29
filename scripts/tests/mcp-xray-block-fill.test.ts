@@ -677,28 +677,62 @@ test("goat_report_session_plan surfaces xray_summary hint (non-breaking)", async
   assert.ok(d.mri_summary, "mri_summary must remain");
 });
 
-test("TREAT-09 advance report phase: Shockwave and EMS on one day are refused before anything is saved", async () => {
+test("TREAT-09 advance report phase: restricted modalities on the same region are refused before anything is saved", async () => {
   const env = makeEnv();
   const re1Id = await makeReexam(env);
-  const macros = structuredClone(MACROS) as Array<{ id: string; questions: Array<{ options: string[] }> }>;
-  macros.find((m) => m.id === "m-plan-cmt")!.questions[0].options.push("Shockwave", "EMS");
+  type TestMacro = { id: string; buttonName: string; body: string; questions: Array<{ id: string; label: string; options: string[] }> };
+  const macros = structuredClone(MACROS) as unknown as TestMacro[];
+  const base = macros.find((m) => m.id === "m-plan-cmt")!;
+  base.questions[0].options.push("Shockwave", "EMS", "Ultrasound", "LLLT", "Infrared", "IST");
+  for (const name of ["Cervical", "Lumbar", "Shoulder"]) {
+    const copy = structuredClone(base);
+    copy.id = "m-plan-" + name.toLowerCase();
+    copy.buttonName = name;
+    copy.body = "<p><strong>" + name + ":</strong> [[treatments]] performed.</p>";
+    if (name === "Shoulder") copy.questions.unshift({ id: "left_right", label: "Left/Right", options: ["Left", "Right"] });
+    macros.push(copy);
+  }
   env.kv.set("casemate.macro-library.v1", { templates: macros, saltDefaults: {} });
   const args = {
     patient_id: "pt-solis",
     current_reexam: { encounter_id: re1Id, close_and_checkout: true },
     treatment_block: { start_date: "08/06/2026", end_date: "09/04/2026" },
   };
+  type Region = { macroId: string; treatments: string[]; answers?: Record<string, string[]> };
+  const plans = env.kv.get("casemate.treatment-plans.v1") as Record<string, Array<{ days: Record<number, Region[]> }>>;
+  const original = structuredClone(plans["pt-solis"][0].days[3]);
+  const allowedDays: Region[][] = [
+    [
+      { macroId: "m-plan-shoulder", treatments: ["Shockwave"], answers: { left_right: ["Right"] } },
+      { macroId: "m-plan-cervical", treatments: ["EMS"] },
+      { macroId: "m-plan-lumbar", treatments: ["Ultrasound"] },
+    ],
+    [
+      { macroId: "m-plan-cervical", treatments: ["LLLT", "EMS"] },
+      { macroId: "m-plan-lumbar", treatments: ["Infrared"] },
+    ],
+    [{ macroId: "m-plan-cervical", treatments: ["Shockwave", "IST"] }],
+  ];
+  for (const day of allowedDays) {
+    plans["pt-solis"][0].days[3] = day;
+    unwrapData(await runTool(advanceReportPhaseTool, env.caller, args));
+  }
+  plans["pt-solis"][0].days[3] = original;
   const good = unwrapData(await runTool(advanceReportPhaseTool, env.caller, args));
-  const plans = env.kv.get("casemate.treatment-plans.v1") as Record<string, Array<{ days: Record<number, Array<{ macroId: string; treatments: string[] }>> }>>;
-  plans["pt-solis"][0].days[3] = [{ macroId: "m-plan-cmt", treatments: ["CMT 3-4", "Shockwave", "EMS"] }];
   const before = JSON.stringify([env.encounters, env.appointments]);
-  const prev = await runTool(advanceReportPhaseTool, env.caller, args);
-  assert.equal(prev.ok, false);
-  if (!prev.ok) assert.match(prev.refusal, /TREAT-09/);
-  const conf = await runTool(confirmAdvanceReportPhaseTool, env.caller, { confirm_token: String(good.confirm_token) });
-  assert.equal(conf.ok, false);
-  if (!conf.ok) assert.match(conf.refusal, /TREAT-09/);
-  assert.equal(JSON.stringify([env.encounters, env.appointments]), before, "the Re-Exam was not saved either");
+  for (const [a, b] of [["Shockwave", "EMS"], ["Ultrasound", "EMS"], ["Ultrasound", "Shockwave"], ["LLLT", "Infrared"]]) {
+    plans["pt-solis"][0].days[3] = [{ macroId: "m-plan-cervical", treatments: ["CMT 3-4", a, b] }];
+    const prev = await runTool(advanceReportPhaseTool, env.caller, args);
+    const conf = await runTool(confirmAdvanceReportPhaseTool, env.caller, { confirm_token: String(good.confirm_token) });
+    for (const result of [prev, conf]) {
+      assert.equal(result.ok, false, a + " + " + b);
+      if (!result.ok) {
+        assert.match(result.refusal, /TREAT-09/);
+        assert.ok(result.refusal.includes(a + " on Cervical") && result.refusal.includes(b + " on Cervical"), result.refusal);
+      }
+    }
+    assert.equal(JSON.stringify([env.encounters, env.appointments]), before, "the Re-Exam was not saved either");
+  }
 });
 
 async function main() {

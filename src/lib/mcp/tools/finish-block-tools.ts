@@ -157,7 +157,7 @@ export interface FinishBlockPlanResult {
   visits: PlannedBlockVisit[];
   blocked_missing_charges: BlockedMissingChargeVisit[];
   skipped: SkippedBlockVisit[];
-  /** TREAT-09: visits whose Treatment Plan day has both Shockwave and EMS. Callers refuse the block. */
+  /** TREAT-09: visits whose Treatment Plan day has conflicting modalities from the same group on the same region. Callers refuse the block. */
   shockwave_ems_conflicts: ShockwaveEmsVisitConflict[];
   untouched_counts: {
     canceled: number;

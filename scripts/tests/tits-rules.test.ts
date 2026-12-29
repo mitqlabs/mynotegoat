@@ -14,7 +14,7 @@ import { normalizeImagingFindingsText } from "../../src/lib/imaging-findings-tex
 import { getDefaultMacroLibrary, type MacroLibraryConfig, type MacroRenderContext } from "../../src/lib/macro-templates";
 import { ADJ_COUNT_REGIONS, applyAutoTreatmentRules, AUTO_ADJ, isGenericAdjustment, type TreatmentChoices } from "../../src/lib/tits-auto-treatments";
 import { buildPlanSnippetsFromCoverage } from "../../src/lib/treatment-plan-fill";
-import { findShockwaveEmsConflict, isEmsName, isShockwaveName, shockwaveEmsBlockRefusal, shockwaveEmsPlanRefusal } from "../../src/lib/tits-shockwave-ems";
+import { findShockwaveEmsConflict, isEmsName, isInfraredName, isLlltName, isShockwaveName, isUltrasoundName, shockwaveEmsBlockRefusal, shockwaveEmsPlanRefusal } from "../../src/lib/tits-shockwave-ems";
 import type { TreatmentPlan, WeekdayRegion } from "../../src/lib/treatment-plans";
 import { buildAccess } from "../../src/lib/mcp/access";
 import { sortDiagnosisCodes } from "../../src/lib/mcp/diagnosis-order";
@@ -497,28 +497,116 @@ test("goat_get_tits_rules: read-only lookup with search, code and unused_only", 
   assert.equal((await run({ unused_only: true }, {} as TitsRuleUsageStore)).ok, false);
 });
 
-// ---- TREAT-09: Shockwave and EMS never together ----
+// ---- TREAT-09: restricted modality groups on the same region ----
 const conflictOf = (regions: WeekdayRegion[]) => findShockwaveEmsConflict(regions, (id) => OFFICE.templates.find((t) => t.id === id));
 
-test("TREAT-09: Shockwave and EMS on the same region or the same day conflict; other modalities do not", () => {
-  assert.deepEqual(conflictOf(dayOf({ Cervical: ["Shockwave", "EMS"] })), { shockwave_regions: ["Cervical"], ems_regions: ["Cervical"] });
-  assert.deepEqual(conflictOf(dayOf({ Cervical: ["Shockwave"], Lumbar: ["EMS"] })), { shockwave_regions: ["Cervical"], ems_regions: ["Lumbar"] });
+test("TREAT-09: modalities from the same group conflict only on the same region", () => {
+  assert.deepEqual(conflictOf(dayOf({ Cervical: ["Shockwave", "EMS"] })), { modalities: [{ modality: "Shockwave", regions: ["Cervical"] }, { modality: "EMS", regions: ["Cervical"] }] });
+  assert.equal(conflictOf(dayOf({ Cervical: ["Shockwave"], Lumbar: ["EMS"] })), null);
   assert.ok(conflictOf([{ macroId: planMacro("Knee").id, treatments: ["EMS"], sideTreatments: { left: [], right: ["Shockwave"] } }]));
   assert.equal(conflictOf(dayOf({ Cervical: ["Shockwave"], Lumbar: ["IST", "LLLT", "Neuromuscular Re-Education"] })), null);
+  assert.equal(conflictOf(dayOf({ Cervical: ["Shockwave", "IST"] })), null);
   assert.equal(conflictOf(dayOf({ Cervical: ["EMS"], Lumbar: ["EMS"] })), null);
+  assert.equal(conflictOf(dayOf({ Cervical: ["EMS", "E-Stim", "Electrical Stimulation"] })), null);
   const q = planMacro("Cervical").questions.find((x) => x.linksCharges)!;
   const named = (fn: (s: string) => boolean) => (q.options ?? []).filter((o) => fn(o) || fn(q.optionCharges?.[o]?.name ?? ""));
   assert.deepEqual(named(isEmsName), ["EMS"]);
   assert.deepEqual(named(isShockwaveName), ["Shockwave"]);
+  assert.deepEqual(named(isUltrasoundName), ["Ultrasound"]);
+  assert.deepEqual(named(isLlltName), ["LLLT"]);
+  assert.deepEqual(named(isInfraredName), ["Infrared"]);
   for (const name of ["EMS", "E-Stim", "Electrical Muscle Stimulation"]) assert.ok(isEmsName(name), name);
   for (const name of ["IST", "Inter-Segmental Traction", "Ultrasound", "Neuromuscular Re-Education"]) assert.ok(!isEmsName(name), name);
+
+  const pairs = [["Ultrasound", "EMS"], ["Ultrasound", "Shockwave"], ["EMS", "Shockwave"], ["LLLT", "Infrared"]];
+  for (const [a, b] of pairs) {
+    const conflict = conflictOf(dayOf({ Cervical: [a, b] }));
+    assert.ok(conflict, a + " + " + b);
+    for (const message of [
+      shockwaveEmsPlanRefusal("Monday", conflict!),
+      shockwaveEmsBlockRefusal([{ date_us: "12/07/2026", conflict: conflict! }]),
+    ]) {
+      assert.ok(message.includes(a) && message.includes(b) && message.includes("Cervical"), message);
+      assert.match(message, /Monday|12\/07\/2026/);
+      assert.match(message, /TREAT-09.*Nothing was saved/);
+    }
+    assert.equal(conflictOf(dayOf({ Cervical: [a], Lumbar: [b] })), null, a + " + " + b);
+  }
+  assert.ok(conflictOf(dayOf({ Cervical: ["Shockwave", "EMS", "Ultrasound"] })));
+  assert.equal(conflictOf(dayOf({ Cervical: ["Shockwave"], Thoracic: ["EMS"], Lumbar: ["Ultrasound"] })), null);
+  for (const a of ["LLLT", "Infrared"]) {
+    for (const b of ["Shockwave", "EMS", "Ultrasound", "IST"]) {
+      assert.equal(conflictOf(dayOf({ Cervical: [a, b] })), null, a + " + " + b);
+    }
+  }
+  for (const laser of ["LLLT", "Low Level Laser Therapy", "Low-Level Laser", "Cold Laser", "Laser"]) {
+    for (const infrared of ["Infrared", "Infrared Therapy", "Infra-Red", "IR Therapy"]) {
+      assert.ok(conflictOf(dayOf({ Cervical: [laser, infrared] })), laser + " + " + infrared);
+    }
+  }
+  for (const charges of [
+    ["Low Level Laser Therapy", "Infrared Therapy"],
+    ["Therapeutic Ultrasound", "Electrical Stimulation"],
+  ]) {
+    const linked = findShockwaveEmsConflict(
+      [{ macroId: "demo", treatments: ["Custom A", "Custom B"] }],
+      () => ({
+        buttonName: "Cervical",
+        questions: [{
+          ...q,
+          optionCharges: {
+            "Custom A": { name: charges[0], procedureCode: "97000", unitPrice: 0 },
+            "Custom B": { name: charges[1], procedureCode: "97000", unitPrice: 0 },
+          },
+        }],
+      }),
+    );
+    assert.ok(linked);
+  }
+});
+
+test("TREAT-09: left and right are separate regions; bilateral and unsided regions include both", () => {
+  const shoulder = planMacro("Shoulder").id;
+  const sided = (side: string | null, treatment: string): WeekdayRegion => ({
+    macroId: shoulder,
+    treatments: [treatment],
+    ...(side ? { answers: { left_right: [side] } } : {}),
+  });
+  assert.equal(conflictOf([...dayOf({ Cervical: ["EMS"], Lumbar: ["EMS"] }), sided("Right", "Shockwave")]), null);
+  for (const [a, b] of [["Shockwave", "EMS"], ["Ultrasound", "EMS"], ["Ultrasound", "Shockwave"], ["LLLT", "Infrared"]]) {
+    assert.equal(conflictOf([sided("Right", a), sided("Left", b)]), null);
+    assert.ok(conflictOf([sided("Right", a), sided("Right", b)]));
+    assert.ok(conflictOf([sided("Right", a), sided("Bilateral", b)]));
+    assert.ok(conflictOf([sided("Right", a), sided(null, b)]));
+    assert.equal(conflictOf([{ macroId: shoulder, treatments: [], sideTreatments: { left: [a], right: [b] }, answers: { left_right: ["Right"] } }]), null);
+    assert.ok(conflictOf([{ macroId: shoulder, treatments: [b], sideTreatments: { left: [], right: [a] } }]));
+  }
+  assert.deepEqual(conflictOf([
+    sided("Right", "Shockwave"), sided("Right", "EMS"),
+    ...dayOf({ Lumbar: ["Ultrasound"] }),
+  ]), { modalities: [
+    { modality: "Shockwave", regions: ["Right Shoulder"] },
+    { modality: "EMS", regions: ["Right Shoulder"] },
+  ] });
+
+  const names = new Map([
+    ["right", { ...planMacro("Shoulder"), buttonName: "Right Shoulder" }],
+    ["left", { ...planMacro("Shoulder"), buttonName: "Left Shoulder" }],
+    ["both", { ...planMacro("Shoulder"), buttonName: "Bilateral Shoulders" }],
+  ]);
+  const custom = (a: string, b: string) => findShockwaveEmsConflict(
+    [{ macroId: a, treatments: ["Shockwave"] }, { macroId: b, treatments: ["EMS"] }],
+    (id) => names.get(id),
+  );
+  assert.equal(custom("right", "left"), null);
+  assert.ok(custom("right", "both"));
 });
 
 test("TREAT-09: the guard is counted even though the call is refused", async () => {
   const conflict = conflictOf(dayOf({ Cervical: ["Shockwave", "EMS"] }))!;
   const { fired, result } = await collectTitsRules(async () => shockwaveEmsPlanRefusal("Monday", conflict));
   assert.deepEqual(fired, ["TREAT-09"]);
-  assert.match(result, /Monday has both Shockwave on Cervical and EMS on Cervical/);
+  assert.match(result, /Monday has Shockwave on Cervical and EMS on Cervical/);
   assert.match(shockwaveEmsBlockRefusal([{ date_us: "12/07/2026", conflict }]), /12\/07\/2026.*Nothing was saved/);
   const { state, store } = memoryStore();
   const guardTool = {
