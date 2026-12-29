@@ -21,6 +21,20 @@ export type FrozenPerson = {
 
 const frozenByCaseId = new Map<string, FrozenPerson>();
 
+let folderOverlayInstaller: (() => void) | null = null;
+
+/** Runtime registers the overlay so patient-list reloads can repaint folder values. */
+export function registerFolderPersonOverlay(install: () => void): void {
+  folderOverlayInstaller = install;
+}
+
+/** Repaint folder person fields onto the in-memory case rows. False when runtime is not loaded yet. */
+export function applyRegisteredFolderOverlay(): boolean {
+  if (!patientFoldersEnabled() || !folderOverlayInstaller) return false;
+  folderOverlayInstaller();
+  return true;
+}
+
 export function rememberOriginalPerson(caseId: string, person: FrozenPerson): void {
   if (!patientFoldersEnabled()) return;
   if (!caseId || frozenByCaseId.has(caseId)) return;

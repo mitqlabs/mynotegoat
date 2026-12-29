@@ -99,8 +99,9 @@ import { onLocalChange } from "@/lib/local-sync";
 import { getPatientById, PATIENTS_STORAGE_KEY, waitForLastPersonSave } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { folderForCase, groupPatientCases, splitFullName } from "@/lib/patient-folders";
-import { loadFolderCloud } from "@/lib/patient-folder-store";
-import { savePatientPhoto } from "@/lib/patient-folder-runtime";
+import { loadFolderCloud, subscribeFolderCloud } from "@/lib/patient-folder-store";
+import { readSavedPersonForCase, savePatientPhoto } from "@/lib/patient-folder-runtime";
+import { normalizeMaritalStatus } from "@/lib/marital-status";
 import {
   addAdditionalDoi,
   doiTokens,
@@ -968,7 +969,18 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const patientBillingRecord = getPatientBillingRecord(patient.id);
   const currentPlanTier = usePlanTier();
   const isCompletePlan = currentPlanTier === "complete";
-  const names = useMemo(() => getNames(patient.fullName), [patient.fullName]);
+  const savedPerson = patientFoldersEnabled() ? readSavedPersonForCase(patient.id) : null;
+  const personSeed = {
+    fullName: savedPerson?.fullName || patient.fullName,
+    dob: savedPerson ? savedPerson.dob : patient.dob,
+    sex: savedPerson ? savedPerson.sex : (patient.sex ?? ""),
+    maritalStatus: savedPerson ? savedPerson.maritalStatus : (patient.maritalStatus ?? ""),
+    phone: savedPerson ? savedPerson.phone : patient.phone,
+    email: savedPerson ? savedPerson.email : (patient.email ?? ""),
+    address: savedPerson ? savedPerson.address : (patient.address ?? ""),
+    alerts: savedPerson ? savedPerson.alerts : (patient.alerts ?? []),
+  };
+  const names = useMemo(() => getNames(personSeed.fullName), [personSeed.fullName]);
 
   const attorneyContacts = useMemo(
     () =>
@@ -1081,7 +1093,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const [firstName, setFirstName] = useState(names.firstName);
   const [lastName, setLastName] = useState(names.lastName);
-  const [patientAlerts, setPatientAlerts] = useState<string[]>(patient.alerts ?? []);
+  const [patientAlerts, setPatientAlerts] = useState<string[]>(personSeed.alerts);
   const [alertDraft, setAlertDraft] = useState("");
   const [attorney, setAttorney] = useState(patient.attorney);
   // Self Represented only: this patient's own Attorney Phone / Email (saved on the patient, never in Contacts).
@@ -1098,9 +1110,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     email: "",
     address: "",
   });
-  const [patientDob, setPatientDob] = useState(toUsDate(patient.dob));
-  const [patientSex, setPatientSex] = useState<"Male" | "Female" | "Other" | "">(patient.sex ?? "");
-  const [maritalStatus, setMaritalStatus] = useState<MaritalStatus | "">(patient.maritalStatus ?? "");
+  const [patientDob, setPatientDob] = useState(toUsDate(personSeed.dob));
+  const [patientSex, setPatientSex] = useState<"Male" | "Female" | "Other" | "">(
+    personSeed.sex === "Male" || personSeed.sex === "Female" || personSeed.sex === "Other" ? personSeed.sex : "",
+  );
+  const [maritalStatus, setMaritalStatus] = useState<MaritalStatus | "">(normalizeMaritalStatus(personSeed.maritalStatus) ?? "");
   const [dateOfLoss, setDateOfLoss] = useState(toUsDate(patient.dateOfLoss));
   // Extra dates of injury on this same record (a second accident during care), ISO. Saved in matrix.additionalDois.
   const [additionalDois, setAdditionalDois] = useState<string[]>(() => parseAdditionalDois(patient.matrix?.additionalDois));
@@ -1110,10 +1124,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const primaryDoiIso = toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss;
   const extraDois = extraDoisFor(primaryDoiIso, serializeAdditionalDois(additionalDois));
   const [initialExam, setInitialExam] = useState(toUsDate(patient.matrix?.initialExam ?? ""));
-  const [patientPhone, setPatientPhone] = useState(formatUsPhoneInput(patient.phone));
+  const [patientPhone, setPatientPhone] = useState(formatUsPhoneInput(personSeed.phone));
   const [textRemindersOff, setTextRemindersOff] = useState(Boolean(patient.textRemindersOff));
-  const [patientEmail, setPatientEmail] = useState(patient.email ?? "");
-  const [patientAddress, setPatientAddress] = useState(patient.address ?? "");
+  const [patientEmail, setPatientEmail] = useState(personSeed.email);
+  const [patientAddress, setPatientAddress] = useState(personSeed.address);
   const [lienStatus, setLienStatus] = useState(() => {
     const currentLien = patient.matrix?.lien?.trim();
     if (currentLien) {
@@ -4589,10 +4603,20 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       const base = mergeBaseRef.current;
       const live = liveRef.current;
       if (!rec || !base || !live) return;
+      const saved = patientFoldersEnabled() ? readSavedPersonForCase(patient.id) : null;
+      const person = saved ?? rec;
       const incoming = flatten({
         caseStatus: rec.caseStatus,
         compliance: compliancePatchValue(rec.compliance ?? "", patient.compliance),
         attorney: rec.attorney,
+        fullName: person.fullName,
+        dob: person.dob,
+        sex: person.sex || undefined,
+        maritalStatus: person.maritalStatus || undefined,
+        phone: formatUsPhoneInput(person.phone) || "-",
+        email: (person.email ?? "").trim(),
+        address: (person.address ?? "").trim(),
+        alerts: person.alerts && person.alerts.length > 0 ? person.alerts : undefined,
         matrix: {
           discharge: rec.matrix?.discharge ?? "",
           rbSent: rec.matrix?.rbSent ?? "",
@@ -4607,6 +4631,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         if (k === "caseStatus") setCaseStatus(v);
         else if (k === "compliance") setCompliance(v ?? "");
         else if (k === "attorney") setAttorney(v);
+        else if (k === "fullName") {
+          const nextNames = getNames(v ?? "");
+          setFirstName(nextNames.firstName);
+          setLastName(nextNames.lastName);
+        } else if (k === "dob") setPatientDob(toUsDate(v ?? ""));
+        else if (k === "sex") setPatientSex(v === "Male" || v === "Female" || v === "Other" ? v : "");
+        else if (k === "maritalStatus") setMaritalStatus(normalizeMaritalStatus(v) ?? "");
+        else if (k === "phone") setPatientPhone(formatUsPhoneInput(v ?? ""));
+        else if (k === "email") setPatientEmail(v ?? "");
+        else if (k === "address") setPatientAddress(v ?? "");
+        else if (k === "alerts") setPatientAlerts(Array.isArray(decodeFlat(incoming[k])) ? (decodeFlat(incoming[k]) as string[]) : []);
         else if (k === "matrix.discharge") setDischargeDate(toUsDate(v ?? ""));
         else if (k === "matrix.rbSent") setRbSentDate(toUsDate(v ?? ""));
         else if (k === "matrix.redReqSigned") setRedReqSignedDate(toUsDate(v ?? ""));
@@ -4637,9 +4672,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       }
     };
     const offP = onLocalChange(PATIENTS_STORAGE_KEY, takePatient);
+    const offF = patientFoldersEnabled() ? subscribeFolderCloud(takePatient) : () => {};
     const offB = onLocalChange("casemate.patient-billing.v1", takeBilling);
     return () => {
       offP();
+      offF();
       offB();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per patient; live values come through liveRef
@@ -4668,7 +4705,28 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const base = mergeBaseRef.current;
     const edited = base ? editedPatch(full as Record<string, unknown>, base, { always: ["lastUpdate"] }) : full;
     const patch = opts.personOnly ? pickPersonPatch(edited as Record<string, unknown> | null) : edited;
+    if (patch && patientFoldersEnabled() && base) {
+      // A form that opened on blank case-row values must not write those blanks
+      // over the folder. A real clear starts from the value the page showed.
+      const saved = readSavedPersonForCase(patient.id);
+      if (saved) {
+        const blank = (value: unknown) => {
+          const text = value === undefined || value === null ? "" : String(value).trim();
+          return text === "" || text === "-";
+        };
+        for (const key of PERSON_AUTOSAVE_KEYS) {
+          if (!(key in (patch as Record<string, unknown>))) continue;
+          const nextValue = (patch as Record<string, unknown>)[key];
+          const savedValue = saved[key as keyof typeof saved];
+          const openedBlank = !(key in base) || blank(decodeFlat(base[key]));
+          if (blank(nextValue) && !blank(savedValue) && openedBlank) {
+            delete (patch as Record<string, unknown>)[key];
+          }
+        }
+      }
+    }
     if (opts.personOnly && !patch) return true;
+    if (opts.personOnly && patch && !PERSON_AUTOSAVE_KEYS.some((key) => key in (patch as Record<string, unknown>))) return true;
     const savesPerson = Boolean(patch && PERSON_AUTOSAVE_KEYS.some((key) => key in (patch as Record<string, unknown>)));
     const savedPatient = patch ? updatePatientRecordById(patient.id, patch as UpdatePatientRecordPatch) : getPatientById(patient.id);
     if (savedPatient) {

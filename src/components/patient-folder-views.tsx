@@ -337,7 +337,7 @@ export function PatientFolderPageView({
   const sex: PatientSexValue =
     folder.sex === "Male" || folder.sex === "Female" || folder.sex === "Other" ? folder.sex : "";
   const marital = normalizeMaritalStatus(folder.maritalStatus) ?? "";
-  const [person, setPerson] = useState<PatientPersonDraft>({
+  const folderPersonDraft = (): PatientPersonDraft => ({
     firstName: parts.firstName,
     lastName: parts.lastName,
     dob: isoToUsDate(folder.dob),
@@ -348,6 +348,7 @@ export function PatientFolderPageView({
     address: folder.address,
     textRemindersOff: folder.textRemindersOff === true,
   });
+  const [person, setPerson] = useState<PatientPersonDraft>(folderPersonDraft);
   const [note, setNote] = useState("");
   const [noteCaseId, setNoteCaseId] = useState("");
   const [addingNote, setAddingNote] = useState(false);
@@ -362,6 +363,15 @@ export function PatientFolderPageView({
   const savedPersonKeyRef = useRef(personDraftKey(person));
   const personRef = useRef(person);
   personRef.current = person;
+  useEffect(() => {
+    const next = folderPersonDraft();
+    if (personDraftKey(personRef.current) !== savedPersonKeyRef.current) return;
+    if (personDraftKey(next) === savedPersonKeyRef.current) return;
+    setPerson(next);
+    savedPersonKeyRef.current = personDraftKey(next);
+    // Take in folder values that arrived after this page opened, unless the user is editing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- folder fields are the outside source
+  }, [folder.dob, folder.phone, folder.sex, folder.maritalStatus, folder.email, folder.address, folder.name, folder.textRemindersOff]);
   const onSavePersonRef = useRef(onSavePerson);
   onSavePersonRef.current = onSavePerson;
   const personTimerRef = useRef<number | null>(null);

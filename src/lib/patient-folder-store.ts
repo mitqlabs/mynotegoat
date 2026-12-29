@@ -166,6 +166,62 @@ function cache(value: PatientFolderCloud) {
 
 export type FolderPersonWrite = Omit<FolderPersonRecord, "folderId" | "updatedAt">;
 
+/** Only the person fields this save is changing. Missing keys keep the stored value. */
+export type FolderPersonPatch = {
+  fullName?: string;
+  dob?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  sex?: string;
+  maritalStatus?: string;
+  alerts?: string[];
+  photoDataUrl?: string;
+  photoPath?: string;
+};
+
+function personWriteFromRecord(person: FolderPersonRecord | FolderPersonWrite): FolderPersonWrite {
+  return {
+    fullName: person.fullName ?? "",
+    dob: person.dob ?? "",
+    phone: person.phone ?? "",
+    email: person.email ?? "",
+    address: person.address ?? "",
+    sex: person.sex ?? "",
+    maritalStatus: person.maritalStatus ?? "",
+    alerts: Array.isArray(person.alerts) ? [...person.alerts] : [],
+    photoDataUrl: person.photoDataUrl,
+    photoPath: person.photoPath,
+  };
+}
+
+/**
+ * Apply one save onto the stored person. A key that is not in the patch is
+ * left alone, so saving an alert or one edited box cannot blank the others.
+ * A key that is present, including "", is an intentional write or clear.
+ */
+export function mergeFolderPersonPatch(
+  base: FolderPersonRecord | FolderPersonWrite,
+  patch: FolderPersonPatch,
+): FolderPersonWrite {
+  const next = personWriteFromRecord(base);
+  if ("fullName" in patch && typeof patch.fullName === "string" && patch.fullName.trim()) {
+    next.fullName = patch.fullName;
+  }
+  if ("dob" in patch) next.dob = typeof patch.dob === "string" ? patch.dob : "";
+  if ("phone" in patch) next.phone = typeof patch.phone === "string" ? patch.phone : "";
+  if ("email" in patch) next.email = typeof patch.email === "string" ? patch.email : "";
+  if ("address" in patch) next.address = typeof patch.address === "string" ? patch.address : "";
+  if ("sex" in patch) next.sex = typeof patch.sex === "string" ? patch.sex : "";
+  if ("maritalStatus" in patch) next.maritalStatus = typeof patch.maritalStatus === "string" ? patch.maritalStatus : "";
+  if ("alerts" in patch) {
+    next.alerts = Array.isArray(patch.alerts) ? patch.alerts.filter((item): item is string => typeof item === "string") : [];
+  }
+  if ("photoDataUrl" in patch) next.photoDataUrl = patch.photoDataUrl;
+  if ("photoPath" in patch) next.photoPath = patch.photoPath;
+  return next;
+}
+
 /**
  * Write one person onto a folder cloud snapshot. Rapid saves each call this
  * on the latest snapshot so one click cannot drop another person's sex or DOB.
@@ -191,6 +247,12 @@ export function applyFolderPerson(
 type FolderMutator = (cloud: PatientFolderCloud) => void;
 
 let folderWriteChain: Promise<{ cloudOk: boolean }> = Promise.resolve({ cloudOk: true });
+let afterFolderCloudCache: (() => void) | null = null;
+
+/** Runtime paints in-memory cases as soon as the local folder copy is updated. */
+export function setFolderCloudCacheListener(listener: (() => void) | null): void {
+  afterFolderCloudCache = listener;
+}
 
 /** Test-only: start the write queue clean. */
 export function resetFolderWriteQueue(): void {
@@ -216,11 +278,13 @@ async function commitFolderCloud(mutate: FolderMutator): Promise<{ cloudOk: bool
   const next = loadFolderCloud();
   mutate(next);
   cache(next);
+  afterFolderCloudCache?.();
   try {
     const kv = await import("@/lib/kv-cloud");
     const remote = await kv.fetchKvValue<unknown>(PATIENT_FOLDERS_KEY).catch(() => null);
     const merged = normalizeFolderCloud(unionMerge(next, remote));
     cache(merged);
+    afterFolderCloudCache?.();
     await kv.dualWriteKvOrThrow(PATIENT_FOLDERS_KEY, "tasks", merged);
     return { cloudOk: true };
   } catch (err) {
