@@ -144,24 +144,43 @@ export function normalizeFolderCloud(value: unknown): PatientFolderCloud {
   return { people, notes, todos };
 }
 
+/** In-memory copy. Used when localStorage is full or unavailable, so a save is not dropped. */
+let memoryCloud: PatientFolderCloud | null = null;
+/** True when the latest folder copy could not be written to localStorage. */
+let memoryCloudDirty = false;
+
 export function loadFolderCloud(): PatientFolderCloud {
   if (!patientFoldersEnabled() || typeof window === "undefined") return emptyFolderCloud();
+  if (memoryCloudDirty && memoryCloud) return memoryCloud;
   try {
     const raw = window.localStorage.getItem(PATIENT_FOLDERS_KEY);
-    if (!raw) return emptyFolderCloud();
-    return normalizeFolderCloud(JSON.parse(raw));
+    if (!raw) {
+      memoryCloud = memoryCloud ?? emptyFolderCloud();
+      return memoryCloud;
+    }
+    memoryCloud = normalizeFolderCloud(JSON.parse(raw));
+    return memoryCloud;
   } catch {
-    return emptyFolderCloud();
+    return memoryCloud ?? emptyFolderCloud();
   }
 }
 
 function cache(value: PatientFolderCloud) {
+  memoryCloud = value;
   try {
     window.localStorage.setItem(PATIENT_FOLDERS_KEY, JSON.stringify(value));
+    memoryCloudDirty = false;
   } catch {
-    /* the cloud write below is the record */
+    // Keep the mutation in memory. The cloud write reads this copy, not localStorage.
+    memoryCloudDirty = true;
   }
   notifyChange(PATIENT_FOLDERS_KEY);
+}
+
+/** Test-only: drop the in-memory folder copy. */
+export function resetFolderCloudMemoryForTest(): void {
+  memoryCloud = null;
+  memoryCloudDirty = false;
 }
 
 export type FolderPersonWrite = Omit<FolderPersonRecord, "folderId" | "updatedAt">;
@@ -299,7 +318,8 @@ async function commitFolderCloud(mutate: FolderMutator): Promise<{ cloudOk: bool
   try {
     const kv = await import("@/lib/kv-cloud");
     const remote = await kv.fetchKvValue<unknown>(PATIENT_FOLDERS_KEY).catch(() => null);
-    // A later save may have updated the local copy while this cloud write waited.
+    // A later save may have updated the in-memory copy while this cloud write waited.
+    // loadFolderCloud returns that memory copy when localStorage could not store it.
     const latest = loadFolderCloud();
     const merged = normalizeFolderCloud(unionMerge(latest, remote));
     cache(merged);

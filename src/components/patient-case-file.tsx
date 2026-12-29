@@ -4522,8 +4522,10 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       textRemindersOff: overrides.textRemindersOff ?? textRemindersOff,
       fullName: nextFullName,
       dob: toIsoDateFromUsDate(patientDob),
-      sex: patientSex || undefined,
-      maritalStatus: maritalStatus || undefined,
+      // Folders on: a blank Sex or Marital Status is an explicit clear. Other
+      // callers still pass undefined when the field was not edited.
+      sex: (patientFoldersEnabled() ? patientSex : patientSex || undefined) as PatientRecord["sex"],
+      maritalStatus: (patientFoldersEnabled() ? maritalStatus : maritalStatus || undefined) as PatientRecord["maritalStatus"],
       dateOfLoss: toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss,
       attorney: isCashPatient ? attorney.trim() : (attorney.trim() || "Self"),
       phone: formatUsPhoneInput(patientPhone) || "-",
@@ -4539,7 +4541,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       xrayReferrals: normalizeReferralList(effectiveXrays),
       mriReferrals: normalizeReferralList(effectiveMris),
       specialistReferrals: normalizeReferralList(effectiveSpecialists),
-      alerts: patientAlerts.length > 0 ? patientAlerts : undefined,
+      alerts: patientFoldersEnabled() ? patientAlerts : patientAlerts.length > 0 ? patientAlerts : undefined,
       matrix: {
         initialExam: toIsoDateFromUsDate(initialExam),
         additionalDois: serializeAdditionalDois(overrides.additionalDois ?? additionalDois),

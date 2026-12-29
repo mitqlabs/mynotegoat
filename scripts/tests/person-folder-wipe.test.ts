@@ -96,6 +96,7 @@ async function main() {
   const runtime = await import("../../src/lib/patient-folder-runtime");
   const storeMod = await import("../../src/lib/patient-folder-store");
   storeMod.resetFolderWriteQueue();
+  storeMod.resetFolderCloudMemoryForTest();
 
   // 1) A patients-table reload brings blank case-row columns. The case page
   // must show the folder values, and a later case-only save must leave them.
@@ -295,6 +296,42 @@ async function main() {
   person = readPerson();
   assert.equal(person.sex, "Female");
   assert.equal(person.maritalStatus, "Married");
+
+  // 9) A full localStorage must not drop the person save. The in-memory copy
+  // still holds it, and that is what the cloud write reads.
+  writeFolder();
+  storeMod.resetFolderCloudMemoryForTest();
+  mock.replacePatientsFromCloud([tableRow() as never]);
+  runtime.installFolderPersonOverlay();
+  const previousSetItem = localStorage.setItem;
+  localStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  mock.updatePatientRecordById(CASE_ID, { sex: "Male", maritalStatus: "Single", alerts: [] });
+  await mock.waitForLastPersonSave();
+  localStorage.setItem = previousSetItem;
+  const memoryPerson = storeMod.loadFolderCloud().people[FOLDER_ID];
+  assert.equal(memoryPerson?.sex, "Male", "failed localStorage write still keeps the new sex in memory");
+  assert.equal(memoryPerson?.maritalStatus, "Single", "failed localStorage write still keeps marital status in memory");
+  assert.deepEqual(memoryPerson?.alerts, [], "failed localStorage write still keeps a cleared alert list in memory");
+  assert.equal(memoryPerson?.dob, "1984-06-18", "failed localStorage write keeps the other saved fields");
+  storeMod.resetFolderCloudMemoryForTest();
+
+  // 10) Case-page clears send explicit empty values. Undefined still means unchanged.
+  const casePage = readFileSync("src/components/patient-case-file.tsx", "utf8");
+  assert.match(casePage, /patientFoldersEnabled\(\) \? patientSex : patientSex \|\| undefined/);
+  assert.match(casePage, /patientFoldersEnabled\(\) \? maritalStatus : maritalStatus \|\| undefined/);
+  assert.match(casePage, /alerts: patientFoldersEnabled\(\) \? patientAlerts :/);
+  writeFolder();
+  mock.replacePatientsFromCloud([tableRow() as never]);
+  runtime.installFolderPersonOverlay();
+  mock.updatePatientRecordById(CASE_ID, { sex: "", maritalStatus: "", alerts: [] });
+  await mock.waitForLastPersonSave();
+  person = readPerson();
+  assert.equal(person.sex, "", "case page clear saves a blank sex");
+  assert.equal(person.maritalStatus, "", "case page clear saves a blank marital status");
+  assert.deepEqual(person.alerts, [], "removing the last alert saves an empty list");
+  assert.equal(person.dob, "1984-06-18", "clearing sex keeps DOB");
 
   console.error = origError;
 
