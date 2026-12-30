@@ -48,6 +48,9 @@ import { useDashboardWorkspaceSettings } from "@/hooks/use-dashboard-workspace-s
 import { usePatientFollowUpOverrides } from "@/hooks/use-patient-follow-up-overrides";
 import { useTasks } from "@/hooks/use-tasks";
 import { loadDashboardWorkspaceSettings } from "@/lib/dashboard-workspace-settings";
+import { getCaseNote } from "@/lib/case-notes";
+import { loadCaseNoteEntries } from "@/lib/case-note-entries";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 import { formatUsDateFromIso, type TaskPriority, type TaskRecord } from "@/lib/tasks";
 import { softPillStyle } from "@/lib/color-utils";
 import {
@@ -563,6 +566,14 @@ function getAgePillClass(days: number | null, staleDaysThreshold: number) {
   return "bg-[color-mix(in_srgb,var(--brand-primary)_16%,var(--bg-panel))] text-[var(--text-main)]";
 }
 
+function cleanedListNotes(patient: PatientRecord): string {
+  const stored = typeof window === "undefined" ? null : getCaseNote(patient.id);
+  const raw = stored !== null ? stored : (patient.matrix?.notes ?? "");
+  if (typeof window === "undefined") return raw;
+  const entries = loadCaseNoteEntries().filter((entry) => entry.patientId === patient.id);
+  return stripDatedNoteCopies(raw, entries, patient.id);
+}
+
 function getDetailValue(patient: PatientRecord, key: DetailRow["key"], dischargeIso: string, initialExam: string) {
   if (key === "attorney") {
     return cleanAttorneyLabel(patient.attorney) || "-";
@@ -590,7 +601,8 @@ function getDetailValue(patient: PatientRecord, key: DetailRow["key"], discharge
   if (key === "redReqSignedToPaid") {
     return formatMonthDaySpan(monthDaySpan(patient.matrix?.redReqSigned ?? "", patient.matrix?.paidDate ?? ""));
   }
-  const value = (key === "initialExam" ? initialExam : patient.matrix?.[key]) || "-";
+  const raw = key === "initialExam" ? initialExam : patient.matrix?.[key];
+  const value = (key === "notes" ? cleanedListNotes(patient) : raw) || "-";
   if (dateMatrixFields.has(key)) {
     return formatLeadingDateDisplay(value);
   }

@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getCaseNote, setCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
+import { readCleanLegacyNotes, setCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
+import { CASE_NOTE_ENTRIES_KEY } from "@/lib/case-note-entries";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
+
+export { readCleanLegacyNotes };
 
 /**
  * Shared per-patient Case Notes. Every instance (patient page, encounter
@@ -29,10 +32,7 @@ export function useCaseNotes(patientId: string, seed = "") {
   // applying it made typed text vanish and then reappear.
   const lastEditAtRef = useRef(0);
 
-  const [notes, setNotesState] = useState<string>(() => {
-    const stored = getCaseNote(key);
-    return stored !== null ? stored : seed;
-  });
+  const [notes, setNotesState] = useState<string>(() => readCleanLegacyNotes(key, seed));
 
   const flush = useCallback((flushKey: string) => {
     if (saveTimerRef.current) {
@@ -49,8 +49,7 @@ export function useCaseNotes(patientId: string, seed = "") {
 
   // Re-read when the patient changes; flush the previous patient's pending edit.
   useEffect(() => {
-    const stored = getCaseNote(key);
-    setNotesState(stored !== null ? stored : seedRef.current);
+    setNotesState(readCleanLegacyNotes(key, seedRef.current));
     return () => flush(key);
   }, [key, flush]);
 
@@ -64,8 +63,17 @@ export function useCaseNotes(patientId: string, seed = "") {
       // Don't clobber an in-progress local edit that hasn't been flushed yet.
       if (pendingRef.current !== null) return;
       if (Date.now() - lastEditAtRef.current < 3000) return;
-      const stored = getCaseNote(key);
-      setNotesState(stored !== null ? stored : seedRef.current);
+      setNotesState(readCleanLegacyNotes(key, seedRef.current));
+    });
+  }, [key]);
+
+  // Dated notes can arrive after the first paint (cloud sync). Re-clean the
+  // Earlier Notes box unless the person is in the middle of editing it.
+  useEffect(() => {
+    return onLocalChange(CASE_NOTE_ENTRIES_KEY, () => {
+      if (pendingRef.current !== null) return;
+      if (Date.now() - lastEditAtRef.current < 3000) return;
+      setNotesState(readCleanLegacyNotes(key, seedRef.current));
     });
   }, [key]);
 

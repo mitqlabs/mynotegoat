@@ -10,7 +10,8 @@ import { normalizeReviewStatus } from "@/lib/review-status";
 import { buildDischargeIndex, patientDischargeInfo } from "@/lib/discharge-date";
 import type { McpCaller } from "@/lib/mcp/session";
 import type { AppointmentRowLite, PatientRowLite } from "@/lib/mcp/reader";
-import { KEYS, normalizeCaseNotes, normalizeOverrides, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
+import { KEYS, caseNoteEntriesForCleanup, normalizeCaseNotes, normalizeOverrides, toPatientRecord, toScheduleRecord } from "@/lib/mcp/records";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 import { caseFlowItems, caseFlowLine, openTasks, sameFolder, type CaseWorld } from "@/lib/mcp/tools/case-context";
 import { usDate } from "@/lib/mcp/tools/shared";
 
@@ -48,7 +49,8 @@ export function generalNotesFor(caller: McpCaller, world: CaseWorld, p: PatientR
   const legacyStored = legacyMap && typeof legacyMap === "object" && !Array.isArray(legacyMap) && Object.prototype.hasOwnProperty.call(legacyMap, p.id)
     ? String((legacyMap as Record<string, unknown>)[p.id] ?? "")
     : null;
-  const earlier = (legacyStored !== null ? legacyStored : (m.notes ?? "")).trim();
+  const earlierRaw = legacyStored !== null ? legacyStored : (m.notes ?? "");
+  const earlier = stripDatedNoteCopies(earlierRaw, caseNoteEntriesForCleanup(world.kv.get(KEYS.caseNotes)), p.id).trim();
   const earlierRows = has(earlier) ? [{ date: "", author: "", text: earlier, earlier_notes: true }] : [];
   if (rows.length || earlierRows.length) {
     return {

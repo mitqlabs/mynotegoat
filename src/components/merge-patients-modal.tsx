@@ -28,7 +28,18 @@ import {
   type PatientRecord,
 } from "@/lib/mock-data";
 import { autoMergeRecord, mergePatients } from "@/lib/patient-merge";
+import { getCaseNote } from "@/lib/case-notes";
+import { loadCaseNoteEntries } from "@/lib/case-note-entries";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 import { ScrollLock } from "@/components/scroll-lock";
+
+function cleanedMergeNotes(patient: PatientRecord): string {
+  const stored = typeof window === "undefined" ? null : getCaseNote(patient.id);
+  const raw = stored !== null ? stored : (patient.matrix?.notes ?? "");
+  if (typeof window === "undefined") return raw;
+  const entries = loadCaseNoteEntries().filter((entry) => entry.patientId === patient.id);
+  return stripDatedNoteCopies(raw, entries, patient.id);
+}
 
 type PatientSnap = {
   id: string;
@@ -236,7 +247,7 @@ export function MergePatientsModal({
       const sourceId = matrixChoiceFor(key);
       const source = patients.find((p) => p.id === sourceId);
       if (!source) continue;
-      const value = source.matrix?.[key];
+      const value = key === "notes" ? cleanedMergeNotes(source) : source.matrix?.[key];
       if (value === undefined) continue;
       matrixOverlay[key] = value;
     }
@@ -499,7 +510,7 @@ export function MergePatientsModal({
                     {matrixRows.map(({ key, label, multiline }) => {
                       const values = patients.map((p) => ({
                         id: p.id,
-                        value: p.matrix?.[key] ?? "",
+                        value: key === "notes" ? cleanedMergeNotes(p) : (p.matrix?.[key] ?? ""),
                       }));
                       const distinctValues = new Set(
                         values.map((v) => v.value.trim()),

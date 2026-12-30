@@ -73,6 +73,7 @@ import {
 import { ContactEmailLine, findEmailContact } from "@/components/contact-email-line";
 import { DATE_SORT_KEYS, useDateSortPreference } from "@/hooks/use-date-sort-preference";
 import { useCaseNotesText } from "@/hooks/use-case-note-entries";
+import { useCaseNotes } from "@/hooks/use-case-notes";
 import { CaseNotesLog } from "@/components/case-notes-log";
 import { useDocumentTemplates } from "@/hooks/use-document-templates";
 import { useEncounterNotes } from "@/hooks/use-encounter-notes";
@@ -1145,6 +1146,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // Case Notes live in a shared store so this box mirrors the encounter
   // workspace's Notes box (quick-note log + old free-form text, seeded from the legacy matrix.notes value).
   const patientNotes = useCaseNotesText(patient.id, patient.matrix?.notes ?? "");
+  // Earlier Notes only. Saving the case must not copy the dated log into matrix.notes.
+  const { notes: earlierNotes } = useCaseNotes(patient.id, patient.matrix?.notes ?? "");
   const [caseStatus, setCaseStatus] = useState<string>(patient.caseStatus);
 
   // Auto-Notes (Settings → Templates → Auto-Notes). Only a person's own edit
@@ -4567,7 +4570,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             .filter((d) => d);
           return dates.sort().at(-1) ?? "";
         })(),
-        notes: patientNotes.trim(),
+        notes: earlierNotes.trim(),
         discharge: toIsoDateFromUsDate(dischargeDate),
         rbSent: toIsoDateFromUsDate(rbSentDate),
         redReqSigned: toIsoDateFromUsDate(redReqSignedDate),

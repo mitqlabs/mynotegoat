@@ -5,7 +5,7 @@
  */
 import { loadPatientBillingMap, savePatientBillingMap, createPatientBillingRecord, type PatientBillingRecord } from "@/lib/patient-billing";
 import { updatePatientRecordById, type PatientRecord, type CaseStatus, type ContactRecord } from "@/lib/mock-data";
-import { getCaseNote, setCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
+import { getCaseNote, readCleanLegacyNotes, setCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
 import { appendNote } from "@/lib/goat-notes";
 import { markLocalWrite, notifyChange } from "@/lib/local-sync";
 import { logActivity } from "@/lib/activity-log";
@@ -121,7 +121,7 @@ export function applyOmChanges(changes: OmChange[], patients: PatientRecord[], s
     if (c.matrix) patch.matrix = Object.fromEntries(Object.entries(c.matrix).filter(([, v]) => v !== undefined)) as Record<string, string>;
     if (Object.keys(patch).length) updatePatientRecordById(c.patientId, { ...patch, lastUpdate: new Date().toISOString().slice(0, 10) });
     const p = patients.find((x) => x.id === c.patientId);
-    const existing = getCaseNote(c.patientId) ?? p?.matrix?.notes ?? "";
+    const existing = readCleanLegacyNotes(c.patientId, p?.matrix?.notes ?? "");
     setCaseNote(c.patientId, appendNote(existing, signLine(c.note)));
   }
   notifyChange(STORAGE_KEY_CASE_NOTES);

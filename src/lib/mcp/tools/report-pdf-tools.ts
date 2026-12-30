@@ -88,7 +88,8 @@ import { CONFIRM_TTL_MS, TOKEN_REFUSAL, mintConfirmToken, openConfirmToken } fro
 import { loadKv, loadPatientsForLookup } from "@/lib/mcp/data";
 import { renderReferralPdf, type PdfRenderer } from "@/lib/mcp/pdf-render";
 import type { EncounterNoteTextRow, EncounterRowLite, PatientRowLite } from "@/lib/mcp/reader";
-import { KEYS, normalizeCaseNotes } from "@/lib/mcp/records";
+import { KEYS, caseNoteEntriesForCleanup, normalizeCaseNotes } from "@/lib/mcp/records";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 import { OFFICE_SETTINGS_KEY, type McpCaller } from "@/lib/mcp/session";
 import { classifyVisitKind } from "@/lib/encounter-copy-forward";
 import { isPostDischargeReportName } from "@/lib/tits-post-discharge-guard";
@@ -713,6 +714,7 @@ async function loadCaseForReport(
       KEYS.contacts,
       KEYS.files,
       KEYS.caseNotes,
+      KEYS.legacyCaseNotes,
       KEYS.overrides,
       OFFICE_SETTINGS_KEY,
       DOCUMENT_TEMPLATES_KEY,
@@ -789,10 +791,20 @@ async function loadCaseForReport(
     allEncounters,
   );
 
-  const caseNotes = normalizeCaseNotes(kv.get(KEYS.caseNotes))
+  const datedNotes = normalizeCaseNotes(kv.get(KEYS.caseNotes))
     .filter((n) => n.patientId === person.id)
-    .map((n) => (n.date ? `${toUsDate(n.date) || n.date}: ${n.text}` : n.text))
-    .join("\n");
+    .map((n) => (n.date ? `${toUsDate(n.date) || n.date}: ${n.text}` : n.text));
+  const matrixForNotes = asObj(person.matrix);
+  const legacyMap = kv.get(KEYS.legacyCaseNotes);
+  const legacyStored = legacyMap && typeof legacyMap === "object" && !Array.isArray(legacyMap) && Object.prototype.hasOwnProperty.call(legacyMap, person.id)
+    ? String((legacyMap as Record<string, unknown>)[person.id] ?? "")
+    : null;
+  const earlier = stripDatedNoteCopies(
+    legacyStored !== null ? legacyStored : String(matrixForNotes.notes ?? ""),
+    caseNoteEntriesForCleanup(kv.get(KEYS.caseNotes)),
+    person.id,
+  ).trim();
+  const caseNotes = [...datedNotes, ...(earlier ? [earlier] : [])].join("\n");
 
   const overridesMap = asObj(kv.get(KEYS.overrides));
   const patientOverride = asObj(overridesMap[person.id]);

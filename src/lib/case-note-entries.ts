@@ -18,6 +18,7 @@
  */
 import { unionMerge } from "@/lib/kv-merge";
 import { signatureFor, signerFromLogin, tidyNoteText } from "@/lib/goat-notes";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 
 export const CASE_NOTE_ENTRIES_KEY = "casemate.case-note-entries.v1";
 
@@ -240,7 +241,7 @@ export function authorDisplayName(input: {
 /** Plain text of the log (newest first) plus the old free-form notes, for G.O.A.T. and letter templates. */
 export function caseNotesPlainText(entries: CaseNoteEntry[], legacy: string): string {
   const lines = entries.map((e) => `${formatEntryDate(e.date)} - ${e.text.replace(/\s*\n\s*/g, " ").trim()}${e.author ? ` -${e.author}` : ""}`);
-  const old = legacy.trim();
+  const old = stripDatedNoteCopies(legacy, entries).trim();
   return [...lines, ...(old ? [old] : [])].join("\n");
 }
 
