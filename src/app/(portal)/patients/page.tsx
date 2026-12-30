@@ -13,6 +13,7 @@ import { NON_PI_LABEL, isNonPiPatient, nonPiExamOrFirstVisit, nonPiPackageBalanc
 import { usePatientPackages } from "@/hooks/use-patient-packages";
 import { formatCashAmount } from "@/lib/cash-payments";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
+import { ContactGapPrompt, attorneyContactGap, type ContactGap } from "@/components/contact-gap-prompt";
 import { isSelfRepresentedAttorney, SELF_ATTORNEY_VALUE } from "@/lib/attorney-picker";
 import { readSelfRepresentedContact, selfRepresentedContactPatch } from "@/lib/self-represented-contact";
 import { isoToUsDate } from "@/components/us-date-input";
@@ -30,7 +31,7 @@ import { caseIdForPatientRef, findPatientAppointmentOnDate, profileLinkedRowIds 
 import { ensureDeleteAllowed } from "@/lib/delete-guard";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   REVIEW_REQUEST,
   REVIEW_STATUSES,
@@ -74,6 +75,7 @@ import {
 import { createPatientRecord, patients, PATIENTS_STORAGE_KEY, updatePatientRecordById, type PatientMatrixField, type PatientRecord } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { newPatientLandingHref } from "@/lib/new-patient-landing";
+import { caseAddContactHref, patientContactOfferPending, rememberPendingPatientContact } from "@/lib/pending-patient-contact";
 import { PatientFolderListPage } from "@/components/patient-folder-live";
 import { useLocationView } from "@/hooks/use-location-view";
 import { locationLabel } from "@/lib/office-settings";
@@ -658,7 +660,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   const initialExamIndex = useMemo(() => buildInitialExamIndex(scheduleAppointments), [scheduleAppointments]);
   // New Patient Intake needs every visit (any checked-in visit means seen).
   const intakeVisitIndex = useMemo(() => buildNewPatientIntakeIndex(scheduleAppointments), [scheduleAppointments]);
-  const { contacts, addContact } = useContactDirectory();
+  const { contacts } = useContactDirectory();
   const { dashboardWorkspaceSettings } = useDashboardWorkspaceSettings();
   const { recordsByPatientId: followUpOverridesByPatientId } = usePatientFollowUpOverrides();
   const { tasks, addTask, updateTask, toggleTaskDone, removeTask, clearCompleted } = useTasks();
@@ -797,6 +799,9 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
   const [showNewPatientModal, setShowNewPatientModal] = useState(false);
   const [newPatientFromAddCase, setNewPatientFromAddCase] = useState(false);
   const [casePopup, setCasePopup] = useState<null | { source: "new" } | { source: "intake"; patientId: string } | { source: "add" }>(null);
+  const [contactGap, setContactGap] = useState<ContactGap | null>(null);
+  const contactGapCaseIdRef = useRef("");
+  const pendingLandingHrefRef = useRef("");
   const [addCasePatientId, setAddCasePatientId] = useState("");
   const [caseMessage, setCaseMessage] = useState("");
   const [caseConflict, setCaseConflict] = useState<CasePopupConflict | null>(null);
@@ -974,28 +979,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const attorneyPhone = newPatientDraft.isCashPatient
       ? ""
       : formatUsPhoneInput(newPatientDraft.attorneyPhone);
-    if (!newPatientDraft.isCashPatient && !isSelfRepresentedAttorney(attorneyName) && attorneyPhone) {
-      const attorneyExists = contacts.some(
-        (contact) =>
-          normalizeAttorneyKey(contact.category) === "attorney" &&
-          normalizeAttorneyKey(contact.name) === normalizeAttorneyKey(attorneyName),
-      );
-      if (!attorneyExists) {
-        const contactResult = addContact({
-          name: attorneyName,
-          category: "Attorney",
-          phone: attorneyPhone,
-          email: "",
-          fax: "",
-          address: "",
-        });
-        if (!contactResult.added && !contactResult.contact) {
-          setNewPatientMessage(contactResult.reason);
-          return;
-        }
-      }
-    }
-
     const createdPatient = createPatientRecord({
       firstName,
       lastName,
@@ -1071,7 +1054,16 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     // ?addContact=1 asks the page to offer "Add to Contacts?" once. With
     // patient folders on, Create Patient opens the Patient Profile; with
     // folders off, the case page as before.
-    router.push(newPatientLandingHref(createdPatient.id, patients, patientFoldersEnabled()));
+    const landingHref = newPatientLandingHref(createdPatient.id, patients, patientFoldersEnabled());
+    rememberPendingPatientContact(createdPatient.id, landingHref.split("?")[0]?.replace("/patients/", "") ?? "");
+    const gap = newPatientDraft.isCashPatient ? null : attorneyContactGap(contacts, attorneyName, attorneyPhone);
+    if (gap) {
+      contactGapCaseIdRef.current = createdPatient.id;
+      pendingLandingHrefRef.current = landingHref;
+      setContactGap(gap);
+      return;
+    }
+    router.push(landingHref);
   };
 
   const newPatientCaseNumberPreview = useMemo(
@@ -1467,25 +1459,11 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     };
   };
 
-  const rememberAttorney = (name: string, phone: string) => {
-    const attorneyName = cleanAttorneyLabel(name);
-    const attorneyPhone = formatUsPhoneInput(phone);
-    if (!attorneyName || isSelfRepresentedAttorney(attorneyName) || !attorneyPhone) return true;
-    const attorneyExists = contacts.some(
-      (contact) =>
-        normalizeAttorneyKey(contact.category) === "attorney" &&
-        normalizeAttorneyKey(contact.name) === normalizeAttorneyKey(attorneyName),
-    );
-    if (attorneyExists) return true;
-    const contactResult = addContact({
-      name: attorneyName,
-      category: "Attorney",
-      phone: attorneyPhone,
-      email: "",
-      fax: "",
-      address: "",
-    });
-    return contactResult.added || Boolean(contactResult.contact);
+  const offerAttorneyContact = (caseId: string, name: string, phone: string) => {
+    const gap = attorneyContactGap(contacts, cleanAttorneyLabel(name), formatUsPhoneInput(phone));
+    if (!gap) return;
+    contactGapCaseIdRef.current = caseId;
+    setContactGap(gap);
   };
 
   const settingsForLocation = (locationId: string) => {
@@ -1535,10 +1513,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     const patient = patients.find((row) => row.id === intakeId);
     if (!patient) {
       setCasePopup(null);
-      return;
-    }
-    if (!rememberAttorney(draft.attorney, draft.attorneyPhone)) {
-      setCaseMessage("Could not save that attorney.");
       return;
     }
     const attorneyName = isSelfRepresentedAttorney(draft.attorney)
@@ -1602,6 +1576,16 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     setCasePopup(null);
     setCaseMessage("");
     setCaseConflict(null);
+    const patientHref = patientContactOfferPending([intakeId, `pf-${intakeId}`]) ? caseAddContactHref(intakeId) : "";
+    if (patientHref) {
+      rememberPendingPatientContact(intakeId);
+      pendingLandingHrefRef.current = patientHref;
+    }
+    offerAttorneyContact(intakeId, attorneyName, draft.attorneyPhone);
+    if (patientHref && !attorneyContactGap(contacts, attorneyName, draft.attorneyPhone)) {
+      pendingLandingHrefRef.current = "";
+      router.push(patientHref);
+    }
   };
 
   const addCasePeople = useMemo(() => {
@@ -1636,10 +1620,6 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
       return;
     }
     const cash = draft.kind === "cash";
-    if (!cash && !rememberAttorney(draft.attorney, draft.attorneyPhone)) {
-      setCaseMessage("Could not save that attorney.");
-      return;
-    }
     const names = splitFullName(base.fullName);
     const created = createPatientRecord({
       firstName: names.firstName,
@@ -1694,6 +1674,16 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     setAddCasePatientId("");
     setCaseMessage("");
     setCaseConflict(null);
+    const patientHref = patientContactOfferPending([base.id, created.id, `pf-${base.id}`]) ? caseAddContactHref(created.id) : "";
+    if (patientHref) {
+      rememberPendingPatientContact(created.id);
+      pendingLandingHrefRef.current = patientHref;
+    }
+    if (!cash) offerAttorneyContact(created.id, draft.attorney, draft.attorneyPhone);
+    if (patientHref && (cash || !attorneyContactGap(contacts, draft.attorney, draft.attorneyPhone))) {
+      pendingLandingHrefRef.current = "";
+      router.push(patientHref);
+    }
   };
   const returningMatches = useMemo(
     () =>
@@ -3864,6 +3854,23 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
           onNewPatient={() => openNewPatientModal(true)}
         />
       )}
+
+      <ContactGapPrompt
+        gap={contactGap}
+        onSaved={(contact) => {
+          const savedName = contact.name.trim();
+          if (contactGapCaseIdRef.current && savedName) {
+            updatePatientRecordById(contactGapCaseIdRef.current, { attorney: savedName });
+          }
+        }}
+        onClose={() => {
+          setContactGap(null);
+          contactGapCaseIdRef.current = "";
+          const href = pendingLandingHrefRef.current;
+          pendingLandingHrefRef.current = "";
+          if (href) router.push(href);
+        }}
+      />
 
     </div>
   );

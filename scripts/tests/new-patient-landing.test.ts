@@ -26,9 +26,11 @@ assert.equal(newPatientLandingHref("PT-400-4", returning, true), "/patients/pf-P
 assert.equal(newPatientLandingHref("PT-999-9", list, true), "/patients/pf-PT-999-9?addContact=1");
 
 const page = readFileSync("src/app/(portal)/patients/page.tsx", "utf8");
-assert.match(page, /router\.push\(newPatientLandingHref\(createdPatient\.id, patients, patientFoldersEnabled\(\)\)\)/, "Create Patient uses the landing helper");
+assert.match(page, /newPatientLandingHref\(createdPatient\.id, patients, patientFoldersEnabled\(\)\)/, "Create Patient uses the landing helper");
+assert.match(page, /router\.push\(landingHref\)/, "Create Patient still lands on that href");
 const profile = readFileSync("src/components/patient-folder-live.tsx", "utf8");
-assert.match(profile, /url\.searchParams\.get\("addContact"\) !== "1"/, "profile offers Add to Contacts once");
+assert.match(profile, /url\.searchParams\.get\("addContact"\) !== "1"/, "profile keeps the Add to Contacts offer");
+assert.match(profile, /caseAddContactHref\(created\.id\)/, "profile Add Case opens the case with the contact offer");
 assert.match(profile, /window\.addEventListener\("storage", onStorage\)/, "profile re-reads cases saved in another tab");
 
 console.log("new-patient-landing: ok");

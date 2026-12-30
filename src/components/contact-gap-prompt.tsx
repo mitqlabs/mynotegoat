@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useContactCategories } from "@/hooks/use-contact-categories";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
+import { isSelfRepresentedAttorney } from "@/lib/attorney-picker";
 import { resolveCategoryHint } from "@/lib/contact-categories";
-import { type ContactCategory } from "@/lib/mock-data";
+import { type ContactCategory, type ContactRecord } from "@/lib/mock-data";
 import { formatUsPhoneInput } from "@/lib/phone-format";
 import { AddressFieldGroup } from "@/components/address-field-group";
 import { ScrollLock } from "@/components/scroll-lock";
@@ -28,7 +29,7 @@ export type ContactGap = {
 interface ContactGapPromptProps {
   gap: ContactGap | null;
   onClose: () => void;
-  onSaved?: (contactId: string) => void;
+  onSaved?: (contact: ContactRecord) => void | Promise<void>;
 }
 
 export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProps) {
@@ -41,6 +42,8 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   // Sync local form state when a new `gap` arrives (popup opens or target
   // patient/entry changes). React's lint rule flags this as a cascading
@@ -54,6 +57,8 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
     setEmail(gap.email ?? "");
     setAddress(gap.address ?? "");
     setError("");
+    savingRef.current = false;
+    setSaving(false);
     const resolved = resolveCategoryHint(gap.categoryHint);
     setCategory(resolved.category);
     setSubCategory(gap.subCategoryHint ?? resolved.subCategory ?? "");
@@ -65,7 +70,8 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
   const headline = gap.message ?? `"${gap.name}" is not in your Contacts — add them now?`;
   const availableSubs = subCategories[category] ?? [];
 
-  const handleSave = () => {
+  const handleSave = async () => {
+    if (savingRef.current) return;
     if (!name.trim()) {
       setError("Name is required.");
       return;
@@ -74,6 +80,8 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
       setError("Phone is required.");
       return;
     }
+    savingRef.current = true;
+    setSaving(true);
     const result = addContact({
       name,
       category,
@@ -83,10 +91,16 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
       address,
     });
     if (!result.added) {
+      savingRef.current = false;
+      setSaving(false);
       setError(result.reason ?? "Could not save contact.");
       return;
     }
-    onSaved?.(result.contact.id);
+    try {
+      await onSaved?.(result.contact);
+    } catch {
+      // The existing save queue and save badge report a failed cloud write.
+    }
     onClose();
   };
 
@@ -191,6 +205,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
         <div className="mt-4 flex justify-end gap-2">
           <button
             className="btn btn-secondary"
+            disabled={saving}
             onClick={onClose}
             type="button"
           >
@@ -198,6 +213,7 @@ export function ContactGapPrompt({ gap, onClose, onSaved }: ContactGapPromptProp
           </button>
           <button
             className="btn btn-primary"
+            disabled={saving}
             onClick={handleSave}
             type="button"
           >
@@ -223,4 +239,33 @@ export function findContactByName(
     contacts.find((c) => c.name.trim().toLowerCase() === normalized) ??
     null
   );
+}
+
+function attorneyLookupKey(value: string) {
+  return value.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * After Create Patient or + Case / Add Case, offer the shared Add to Contacts
+ * popup when that attorney is not already an Attorney contact. Blank, SELF,
+ * and placeholder names are not contacts. Phone is optional here so the popup
+ * can still collect it.
+ */
+export function attorneyContactGap(
+  contacts: { id: string; name: string; category: string }[],
+  attorney: string,
+  phone?: string,
+): ContactGap | null {
+  const name = attorney.trim().replace(/\s+/g, " ");
+  if (!name || name === "—" || name === "-" || isSelfRepresentedAttorney(name)) return null;
+  const exists = contacts.some(
+    (contact) => attorneyLookupKey(contact.category) === "attorney" && attorneyLookupKey(contact.name) === attorneyLookupKey(name),
+  );
+  if (exists) return null;
+  return {
+    name,
+    categoryHint: "Attorney",
+    phone: phone?.trim() || undefined,
+    message: `"${name}" isn't in your Contacts yet — add them now?`,
+  };
 }

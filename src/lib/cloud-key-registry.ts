@@ -198,6 +198,8 @@ export const CLOUD_KEY_REGISTRY: Record<string, CloudBacking> = {
   // G.O.A.T. → form handoffs (sessionStorage, read once, 10-min expiry). The data lands in the
   // cloud only when the user saves the form (patients / appointments are cloud-backed).
   "casemate.new-patient-prefill.v1": "system",
+  // Per-tab offer (sessionStorage only): show the new patient's Add to Contacts prompt once.
+  "notegoat.pending-patient-add-contact": "system",
   "casemate.new-appointment-prefill.v1": "system",
   // Per-tab flag (sessionStorage only): this tab already did its first navigation.
   // Not practice data and not copied to the cloud.
