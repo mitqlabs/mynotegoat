@@ -82,7 +82,7 @@ async function main() {
   assert.match(page, /personAutosaveReady\(patientDob\)/, "half-typed DOB never auto-saves");
   assert.match(page, /doiOnly: true/, "case page auto-saves Date of Injury on its own");
   assert.match(page, /dateAutosaveReady\(dateOfLoss\)/, "half-typed Date of Injury never auto-saves");
-  assert.match(page, /\[dateOfLoss\]/, "auto-save watches Date of Injury");
+  assert.match(page, /\[dateOfLoss, patient\.id\]/, "auto-save watches Date of Injury");
 
   // 5) Patient Page wiring: auto-save and save before opening a case / going back / adding a case.
   const views = readFileSync("src/components/patient-folder-views.tsx", "utf8");

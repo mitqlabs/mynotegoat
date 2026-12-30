@@ -96,7 +96,7 @@ import { suggestMriDiagnoses } from "@/lib/dx-suggest-joints";
 import { suggestXrayDiagnoses, xrayInputFromGoat } from "@/lib/dx-suggest-xray";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { editedPatch, flatten, takeExternal, decodeFlat, type Flat } from "@/lib/field-merge";
-import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, dateAutosaveReady, dropStaleBlankPersonFields, personAutosaveReady, pickDateOfLossPatch, pickPersonPatch } from "@/lib/person-autosave";
+import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, dateAutosaveReady, dateOfLossForExplicitSave, dropStaleBlankPersonFields, personAutosaveReady, pickDateOfLossPatch, pickPersonPatch } from "@/lib/person-autosave";
 import { SaveCloseButtons } from "@/components/save-close-buttons";
 import { onLocalChange } from "@/lib/local-sync";
 import { getPatientById, PATIENTS_STORAGE_KEY, waitForLastPersonSave } from "@/lib/mock-data";
@@ -4529,7 +4529,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       dob: toIsoDateFromUsDate(patientDob),
       sex: patientSex || undefined,
       maritalStatus: maritalStatus || undefined,
-      dateOfLoss: toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss,
+      dateOfLoss: dateOfLossForExplicitSave(dateOfLoss) ?? patient.dateOfLoss,
       attorney: isCashPatient ? attorney.trim() : (attorney.trim() || "Self"),
       phone: formatUsPhoneInput(patientPhone) || "-",
       email: patientEmail.trim(),
@@ -4698,6 +4698,13 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     // Person auto-save (DOB, Sex, Marital Status, Address...) writes only the
     // person boxes. Date of Injury auto-save writes only that case-row date.
     // The rest of the case still waits for Save.
+    const explicitSave = !opts.silent && !opts.personOnly && !opts.doiOnly;
+    if (explicitSave && dateOfLossForExplicitSave(dateOfLoss) === null) {
+      setSaveStatus("error");
+      setSaveMessage("Date of Injury needs a full MM/DD/YYYY date.");
+      return false;
+    }
+    if (opts.doiOnly && !dateAutosaveReady(dateOfLoss)) return true;
     if (!opts.personOnly && !opts.doiOnly) {
       // Billing: only the fields the user changed, so a stale tab can't undo a payment logged elsewhere.
       const bNow = billingNow();
@@ -4714,6 +4721,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const full = buildPatientPatch(overrides);
     const base = mergeBaseRef.current;
     const edited = base ? editedPatch(full as Record<string, unknown>, base, { always: ["lastUpdate"] }) : full;
+    // Autosave and other silent writes never clear Date of Injury and never
+    // store a half-typed value. Only Save or Close may persist a blank.
+    if (edited && opts.silent && "dateOfLoss" in (edited as Record<string, unknown>) && !dateAutosaveReady(dateOfLoss)) {
+      delete (edited as Record<string, unknown>).dateOfLoss;
+    }
     const patch = opts.personOnly
       ? pickPersonPatch(edited as Record<string, unknown> | null)
       : opts.doiOnly
@@ -4867,7 +4879,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       doiAutosaveTimerRef.current = null;
       flushDoiAutosaveRef.current();
     }, PERSON_AUTOSAVE_DELAY_MS);
-  }, [dateOfLoss]);
+  }, [dateOfLoss, patient.id]);
 
   const flushPendingAutosaves = () => {
     flushPersonAutosaveRef.current();
@@ -5429,6 +5441,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 </button>
               </div>
               <input
+                aria-invalid={dateOfLoss.trim() !== "" && !dateAutosaveReady(dateOfLoss)}
                 className={`rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]${missingInfoClass(missingInfo, "dateOfInjury")}`}
                 id="patient-doi-input"
                 inputMode="numeric"
@@ -5437,6 +5450,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 placeholder="MM/DD/YYYY"
                 value={dateOfLoss}
               />
+              {dateOfLoss.trim() !== "" && !dateAutosaveReady(dateOfLoss) && (
+                <span className="text-sm text-[#b43b34]" data-testid="doi-invalid">
+                  Enter a full date as MM/DD/YYYY.
+                </span>
+              )}
               {extraDois.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-1.5" data-testid="additional-dois">
                   {extraDois.map((iso) => (

@@ -8,7 +8,7 @@
  * Run: npx tsx scripts/tests/doi-autosave.test.ts
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 process.env.NEXT_PUBLIC_PATIENT_FOLDERS = "on";
 
@@ -89,8 +89,12 @@ async function main() {
     assert.equal(auto.dateAutosaveReady(value), false, `half-typed DOI ${value} must not autosave`);
   }
   assert.equal(auto.dateAutosaveReady("12/30/2026"), true, "finished DOI autosaves");
-  assert.equal(auto.dateAutosaveReady(""), true, "blank DOI is ready (nothing incomplete to write)");
+  assert.equal(auto.dateAutosaveReady(""), false, "a cleared DOI does not autosave");
   assert.equal(auto.dateAutosaveReady("13/02/2026"), false);
+  assert.equal(auto.dateAutosaveReady("02/31/2026"), false, "an impossible date does not autosave");
+  assert.equal(auto.dateOfLossForExplicitSave("12/30/2026"), "2026-12-30");
+  assert.equal(auto.dateOfLossForExplicitSave(""), "", "Save or Close may persist a cleared DOI");
+  assert.equal(auto.dateOfLossForExplicitSave("12/30"), null, "Save or Close must not write a partial DOI");
   assert.equal(toIsoDateFromUsDate("12/30/2026"), "2026-12-30");
   assert.equal(toIsoDateFromUsDate("12/30"), "", "half-typed DOI does not convert");
 
@@ -152,6 +156,10 @@ async function main() {
   console.error = origError;
   const afterBoth = mock.getPatientById(CASE_ID)!;
   assert.equal(afterBoth.dateOfLoss, "2026-11-02", "DOI stays after a later person-field save");
+  mock.updatePatientRecordById(CASE_ID, { dateOfLoss: "", lastUpdate: "2026-12-30" });
+  assert.equal(mock.getPatientById(CASE_ID)!.dateOfLoss, "", "an explicit clear can persist a blank Date of Injury");
+  assert.equal(readPerson().dob, "1984-06-18", "clearing Date of Injury does not wipe folder DOB");
+  assert.equal(readPerson().address, "40 Example Ave., Testville, CA 90000", "clearing Date of Injury does not wipe folder address");
   assert.equal(readPerson().phone, "(555) 010-0199", "phone save after DOI keeps the new phone");
   assert.equal(readPerson().dob, "1984-06-18", "phone save after DOI still keeps folder DOB");
   assert.equal(readPerson().address, "40 Example Ave., Testville, CA 90000", "phone save after DOI still keeps folder address");
@@ -160,14 +168,24 @@ async function main() {
   const page = readFileSync("src/components/patient-case-file.tsx", "utf8");
   assert.match(page, /doiOnly: true/, "Date of Injury autosaves on its own");
   assert.match(page, /dateAutosaveReady\(dateOfLoss\)/, "half-typed Date of Injury never autosaves");
-  assert.match(page, /\[dateOfLoss\]/, "autosave watches Date of Injury");
+  assert.match(page, /\[dateOfLoss, patient\.id\]/, "autosave watches Date of Injury for this case");
   assert.match(page, /flushDoiAutosaveRef/, "leaving the page flushes a pending DOI");
   assert.match(page, /cancelPendingAutosaves\(\)/, "Save and Close cancel pending timers before the full save");
+  assert.match(page, /dateOfLossForExplicitSave\(dateOfLoss\) === null/, "Save and Close refuse a partial Date of Injury");
+  assert.match(page, /Date of Injury needs a full MM\/DD\/YYYY date/, "a partial Date of Injury is shown as invalid");
+  assert.match(page, /opts\.silent && "dateOfLoss"/, "silent saves do not clear Date of Injury");
+  assert.match(page, /dateOfLoss: dateOfLossForExplicitSave\(dateOfLoss\) \?\? patient\.dateOfLoss/, "a partial Date of Injury is not written as a blank");
+  assert.doesNotMatch(page, /dateOfLoss: toIsoDateFromUsDate\(dateOfLoss\) \|\| patient\.dateOfLoss/, "save does not treat a cleared Date of Injury as the old date");
   assert.match(page, /SaveCloseButtons/, "case page uses the shared Save and Close controls");
   assert.doesNotMatch(page, /Save & Close/, "combined Save & Close is gone from the case page");
   assert.match(page, /const savePatientFile/, "Save stays on the page");
   assert.match(page, /const closePatientFile/, "Close leaves after saving");
   assert.match(page, /pr-\[4\.75rem\]/, "Save and Close sit clear of the floating goat");
+
+  const pageClient = readFileSync("src/components/patient-file-page-client.tsx", "utf8");
+  assert.match(pageClient, /<PatientCaseFile key=\{patient\.id\} patient=\{patient\} \/>/, "opening another case remounts the file so a pending DOI cannot save onto it");
+  assert.equal(existsSync("src/app/dev/case-file-preview/page.tsx"), false, "preview route is not shipped");
+  assert.equal(existsSync("src/app/dev/case-file-preview/layout.tsx"), false, "preview theme lock is not shipped");
 
   const buttons = readFileSync("src/components/save-close-buttons.tsx", "utf8");
   assert.match(buttons, /aria-label="Save"/);

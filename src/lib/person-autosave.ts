@@ -6,9 +6,9 @@
  * Patient Info Save), so typing them and then opening a case, going back,
  * or refreshing dropped them with no warning.
  *
- * Date of Injury is a case-row field, not a person-folder field. It uses
- * the same delay and the same half-typed-date guard, but it is saved on
- * its own so a DOI write cannot rebuild person fields from a blank case row.
+ * Date of Injury is a case-row field, not a person-folder field. It autosaves
+ * only a complete valid date, on its own, so a DOI write cannot rebuild
+ * person fields from a blank case row. Clearing it waits for Save or Close.
  *
  * Shared by the case page (patient-case-file.tsx) and the Patient Page
  * (patient-folder-views.tsx) so both behave the same.
@@ -34,9 +34,32 @@ export function personAutosaveReady(dobUs: string): boolean {
   return month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
-/** Same half-typed guard as DOB. Date of Injury uses MM/DD/YYYY too. */
+/**
+ * Date of Injury autosave waits for a complete real MM/DD/YYYY date.
+ * Blank and half-typed values stay on screen until Save or Close.
+ */
 export function dateAutosaveReady(dateUs: string): boolean {
-  return personAutosaveReady(dateUs);
+  const value = (dateUs ?? "").trim();
+  const match = value.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return false;
+  const month = Number(match[1]);
+  const day = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/**
+ * What an explicit Save / Close may write for Date of Injury.
+ * A finished date becomes YYYY-MM-DD. A blank clears the saved date.
+ * A partial or impossible date returns null so the save can stop.
+ */
+export function dateOfLossForExplicitSave(dateUs: string): string | null {
+  const value = (dateUs ?? "").trim();
+  if (!value) return "";
+  if (!dateAutosaveReady(value)) return null;
+  const [month, day, year] = value.split("/");
+  return `${year}-${month}-${day}`;
 }
 
 /** Keep only Date of Injury (plus lastUpdate) from an edited-fields patch. */
