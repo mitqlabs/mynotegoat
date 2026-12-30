@@ -38,6 +38,23 @@ function CheckIcon() {
   );
 }
 
+function DoorIcon() {
+  return (
+    <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24">
+      <path d="M13 4h3a2 2 0 0 1 2 2v14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
+      <path d="M2 20h3" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
+      <path d="M13 20h9" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
+      <path d="M10 12v.01" stroke="currentColor" strokeLinecap="round" strokeWidth="2.4" />
+      <path
+        d="M13 4.56v16.16a1 1 0 0 1-1.24.97L5 20V5.56a2 2 0 0 1 1.51-1.94l4-1A2 2 0 0 1 13 4.56Z"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.8"
+      />
+    </svg>
+  );
+}
+
 export function SaveCloseButtons({
   saving = false,
   saved = false,
@@ -65,14 +82,15 @@ export function SaveCloseButtons({
         {saved && !saving ? <CheckIcon /> : <FloppyIcon />}
       </button>
       <button
-        className="rounded-xl bg-[#de3a31] px-6 py-2 font-semibold text-white disabled:opacity-50"
+        aria-label="Close"
+        className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#de3a31] text-white transition hover:brightness-95 disabled:opacity-50"
         data-testid={closeTestId}
         disabled={busy}
         onClick={onClose}
         title="Close"
         type="button"
       >
-        {saving ? "Saving…" : "Close"}
+        <DoorIcon />
       </button>
       <span aria-live="polite" className="sr-only">
         {saved && !saving ? "Saved" : ""}

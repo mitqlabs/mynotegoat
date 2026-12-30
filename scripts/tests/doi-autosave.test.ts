@@ -190,8 +190,11 @@ async function main() {
   const buttons = readFileSync("src/components/save-close-buttons.tsx", "utf8");
   assert.match(buttons, /aria-label="Save"/);
   assert.match(buttons, /title="Save"/);
-  assert.match(buttons, /"Close"/);
+  assert.match(buttons, /aria-label="Close"/);
+  assert.match(buttons, /title="Close"/);
   assert.match(buttons, /FloppyIcon/);
+  assert.match(buttons, /DoorIcon/);
+  assert.doesNotMatch(buttons, />\s*Close\s*</);
 
   const views = readFileSync("src/components/patient-folder-views.tsx", "utf8");
   assert.match(views, /SaveCloseButtons/, "Patient Page uses the same Save and Close controls");
