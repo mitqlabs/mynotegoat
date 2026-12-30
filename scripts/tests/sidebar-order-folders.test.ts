@@ -67,13 +67,14 @@ async function main() {
 
   const folderPage = fs.readFileSync("src/components/patient-folder-views.tsx", "utf8");
   const folderLive = fs.readFileSync("src/components/patient-folder-live.tsx", "utf8");
-  assert.match(folderPage, /data-testid="patient-save-and-close"/);
+  assert.match(folderPage, /saveTestId="patient-save"/);
+  assert.match(folderPage, /closeTestId="patient-close"/);
   assert.match(folderPage, /data-testid="patient-info-save"/);
   assert.match(folderPage, /data-testid="patient-page-back"/);
   assert.match(folderPage, /\{backLabel\}/);
-  assert.match(folderPage, /Save & Close/);
+  assert.match(folderPage, /SaveCloseButtons/);
   // The Patient Info Save stays on the form. It does not leave the page.
-  assert.match(folderPage, /data-testid="patient-info-save"[\s\S]*void onSavePerson\(person\);/);
+  assert.match(folderPage, /data-testid="patient-info-save"[\s\S]*onSavePerson\(person\)/);
   assert.match(folderLive, /firstListHref\(planTier, canView, sidebarOrder\)/);
   assert.match(folderLive, /onBack=\{\(\) => router\.push\(closeListHref\)\}/);
   assert.match(folderLive, /onSaveAndClose=\{\(name\) => router\.push\(caseCloseHref\(closeListHref, name\)\)\}/);

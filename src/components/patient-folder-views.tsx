@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PERSON_AUTOSAVE_DELAY_MS, personAutosaveReady, personDraftKey } from "@/lib/person-autosave";
+import { SaveCloseButtons } from "@/components/save-close-buttons";
 import { softPillStyle } from "@/lib/color-utils";
 import { ageOn } from "@/lib/age";
 import { PatientPhotoControl } from "@/components/patient-photo-cropper";
@@ -415,10 +416,33 @@ export function PatientFolderPageView({
   const leaveAfterSave = (go: () => void) => {
     void flushPersonRef.current().finally(go);
   };
-  const saveAndClose = async () => {
+  const [savedFlash, setSavedFlash] = useState(false);
+  const savePersonNow = async () => {
     if (closing) return;
     setClosing(true);
     try {
+      if (personTimerRef.current !== null) {
+        window.clearTimeout(personTimerRef.current);
+        personTimerRef.current = null;
+      }
+      savedPersonKeyRef.current = personDraftKey(person);
+      pendingSaveCountRef.current += 1;
+      try {
+        await onSavePerson(person);
+      } finally {
+        pendingSaveCountRef.current = Math.max(0, pendingSaveCountRef.current - 1);
+      }
+      setSavedFlash(true);
+      window.setTimeout(() => setSavedFlash(false), 2500);
+    } finally {
+      setClosing(false);
+    }
+  };
+  const closeAfterSave = async () => {
+    if (closing) return;
+    setClosing(true);
+    try {
+      await flushPersonRef.current();
       savedPersonKeyRef.current = personDraftKey(person);
       pendingSaveCountRef.current += 1;
       try {
@@ -488,15 +512,15 @@ export function PatientFolderPageView({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            className="rounded-xl bg-[#de3a31] px-6 py-2 font-semibold text-white disabled:opacity-50"
-            data-testid="patient-save-and-close"
+          <SaveCloseButtons
+            closeTestId="patient-close"
             disabled={closing}
-            onClick={() => void saveAndClose()}
-            type="button"
-          >
-            {closing ? "Saving…" : "Save & Close"}
-          </button>
+            onClose={() => void closeAfterSave()}
+            onSave={() => void savePersonNow()}
+            saveTestId="patient-save"
+            saved={savedFlash}
+            saving={closing}
+          />
           <button className="btn btn-primary" data-testid="patient-add-case" onClick={() => leaveAfterSave(onAddCase)} type="button">
             Add Case
           </button>

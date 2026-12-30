@@ -2,9 +2,13 @@
  * Person auto-save (Mike, 12/17): DOB, Sex, Marital Status, Phone, Email,
  * Name and Address typed on the case page or the Patient Page save by
  * themselves a moment after typing stops, and again before the page is
- * left. Before this, those boxes only saved on Save & Close (or the small
+ * left. Before this, those boxes only saved on Save (or the small
  * Patient Info Save), so typing them and then opening a case, going back,
  * or refreshing dropped them with no warning.
+ *
+ * Date of Injury is a case-row field, not a person-folder field. It uses
+ * the same delay and the same half-typed-date guard, but it is saved on
+ * its own so a DOI write cannot rebuild person fields from a blank case row.
  *
  * Shared by the case page (patient-case-file.tsx) and the Patient Page
  * (patient-folder-views.tsx) so both behave the same.
@@ -28,6 +32,19 @@ export function personAutosaveReady(dobUs: string): boolean {
   const month = Number(m[1]);
   const day = Number(m[2]);
   return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+/** Same half-typed guard as DOB. Date of Injury uses MM/DD/YYYY too. */
+export function dateAutosaveReady(dateUs: string): boolean {
+  return personAutosaveReady(dateUs);
+}
+
+/** Keep only Date of Injury (plus lastUpdate) from an edited-fields patch. */
+export function pickDateOfLossPatch<T extends Record<string, unknown>>(patch: T | null | undefined): Partial<T> | null {
+  if (!patch || !("dateOfLoss" in patch)) return null;
+  const out: Record<string, unknown> = { dateOfLoss: patch.dateOfLoss };
+  if ("lastUpdate" in patch) out.lastUpdate = patch.lastUpdate;
+  return out as Partial<T>;
 }
 
 /** Keep only person fields (plus lastUpdate) from an edited-fields patch. */
