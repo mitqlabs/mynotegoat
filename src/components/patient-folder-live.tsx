@@ -23,6 +23,7 @@ import { currentAuthor } from "@/hooks/use-case-note-entries";
 import { formatEntryDate, CASE_NOTE_ENTRIES_KEY, addEntry, entriesForPatient, loadCaseNoteEntries, makeEntry, saveCaseNoteEntries } from "@/lib/case-note-entries";
 import { logActivity } from "@/lib/activity-log";
 import { getCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { PATIENTS_STORAGE_KEY, createPatientRecord, patients, reloadPatientsFromOtherTab, updatePatientRecordById, type PatientRecord } from "@/lib/mock-data";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
@@ -262,7 +263,7 @@ function folderDetail(folderId: string, getRecord: (id: string) => { billedAmoun
         }));
         const stored = getCaseNote(patient.id);
         const earlier = stored !== null ? stored : (patient.matrix?.notes ?? "");
-        row.earlierNotes = earlier.trim();
+        row.earlierNotes = stripDatedNoteCopies(earlier, log.filter((entry) => entry.patientId === patient.id), patient.id).trim();
         return row;
       }),
   };

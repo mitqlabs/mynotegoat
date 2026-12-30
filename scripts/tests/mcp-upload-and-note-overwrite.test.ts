@@ -326,6 +326,55 @@ test("Earlier Notes saved in casemate.case-notes.v1 still read back after a refe
   assert.ok(after.general_notes.newest_first.some((n: Loose) => n.text === ALBERT));
 });
 
+test("Earlier Notes copies of dated entries are hidden; genuine Earlier Notes stay", async () => {
+  reset();
+  const dated = {
+    id: "cn-riley-1",
+    patientId: "p-albert",
+    text: "Spoke with the law office.",
+    date: "2026-12-29",
+    author: "Dr. Avery Chen",
+    authorUserId: OWNER,
+    createdAt: "2026-12-29T18:00:00.000Z",
+    updatedAt: "2026-12-29T18:00:00.000Z",
+  };
+  const copy = "12/29/26 - Spoke with the law office. -Dr. Avery Chen";
+  const genuine = "Prefers morning visits.";
+  patients[0].matrix = { ...(patients[0].matrix as object), notes: `${copy}\n${copy}\n${genuine}` };
+  kv.set("casemate.case-note-entries.v1", { value: [dated], v: 1 });
+  const c = await caller();
+  const after = ok(await run(caseReadTool, c, { patient: "p-albert" }));
+  const earlier = after.general_notes.newest_first.find((n: Loose) => n.earlier_notes);
+  assert.equal(earlier?.text, genuine);
+  assert.ok(after.general_notes.newest_first.some((n: Loose) => n.text === dated.text));
+  assert.equal(after.general_notes.newest_first.filter((n: Loose) => String(n.text).includes(copy)).length, 0);
+});
+
+test("Earlier Notes copies stay hidden after a dated note is edited", async () => {
+  reset();
+  const stale = "12/29/26 - Spoke with the law office. -Dr. Avery Chen";
+  const genuine = "Prefers morning visits.";
+  patients[0].matrix = { ...(patients[0].matrix as object), notes: `${stale}\n${genuine}` };
+  kv.set("casemate.case-note-entries.v1", {
+    value: [{
+      id: "cn-riley-1",
+      patientId: "p-albert",
+      text: "Spoke with the law office and the lien holder.",
+      date: "2026-12-29",
+      author: "Dr. Avery Chen",
+      authorUserId: OWNER,
+      createdAt: "2026-12-29T18:00:00.000Z",
+      updatedAt: "2026-12-29T19:00:00.000Z",
+      priorCopies: [stale],
+    }],
+    v: 1,
+  });
+  const c = await caller();
+  const after = ok(await run(caseReadTool, c, { patient: "p-albert" }));
+  const earlier = after.general_notes.newest_first.find((n: Loose) => n.earlier_notes);
+  assert.equal(earlier?.text, genuine);
+});
+
 // ---- Optional Sent Date ---------------------------------------------------------
 
 test("add referral without sent_date: saved with blank Sent Date, no Auto-Note, notes kept", async () => {

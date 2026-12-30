@@ -18,6 +18,7 @@
  */
 import { unionMerge } from "@/lib/kv-merge";
 import { signatureFor, signerFromLogin, tidyNoteText } from "@/lib/goat-notes";
+import { copyForms, stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 
 export const CASE_NOTE_ENTRIES_KEY = "casemate.case-note-entries.v1";
 
@@ -45,6 +46,12 @@ export interface CaseNoteEntry {
    * writes a second note (even after it was deleted).
    */
   autoKey?: string;
+  /**
+   * Exact Earlier Notes copy lines from earlier versions of this entry.
+   * Kept after a text or date edit so those stale copies stay hidden, including
+   * after the note is later deleted.
+   */
+  priorCopies?: string[];
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -100,6 +107,9 @@ export function normalizeEntries(value: unknown): CaseNoteEntry[] {
       ...(typeof r.editedBy === "string" && r.editedBy ? { editedBy: r.editedBy } : {}),
       ...(r.deleted === true ? { deleted: true } : {}),
       ...(typeof r.autoKey === "string" && r.autoKey ? { autoKey: r.autoKey } : {}),
+      ...(Array.isArray(r.priorCopies)
+        ? { priorCopies: r.priorCopies.filter((line): line is string => typeof line === "string" && Boolean(line.trim())) }
+        : {}),
     });
   }
   return out;
@@ -172,7 +182,11 @@ export function updateEntry(
     const date = patch.date === undefined ? e.date : patch.date;
     if (!text || !isValidIsoDate(date)) return e;
     if (text === e.text && date === e.date) return e;
-    return { ...e, text, date, editedBy: editedBy.trim(), updatedAt: now.toISOString() };
+    const priorCopies = [...(e.priorCopies ?? [])];
+    for (const form of copyForms(e)) {
+      if (!priorCopies.includes(form)) priorCopies.push(form);
+    }
+    return { ...e, text, date, editedBy: editedBy.trim(), updatedAt: now.toISOString(), priorCopies };
   });
 }
 
@@ -240,7 +254,7 @@ export function authorDisplayName(input: {
 /** Plain text of the log (newest first) plus the old free-form notes, for G.O.A.T. and letter templates. */
 export function caseNotesPlainText(entries: CaseNoteEntry[], legacy: string): string {
   const lines = entries.map((e) => `${formatEntryDate(e.date)} - ${e.text.replace(/\s*\n\s*/g, " ").trim()}${e.author ? ` -${e.author}` : ""}`);
-  const old = legacy.trim();
+  const old = stripDatedNoteCopies(legacy, entries).trim();
   return [...lines, ...(old ? [old] : [])].join("\n");
 }
 

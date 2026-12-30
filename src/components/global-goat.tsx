@@ -67,6 +67,7 @@ import { useWorkspaceMessages } from "@/hooks/use-workspace-messages";
 import { useOfficeSettings } from "@/hooks/use-office-settings";
 import { caseNumberOf } from "@/lib/follow-up-queue";
 import { getCaseNote, setCaseNote, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 import { notifyChange } from "@/lib/local-sync";
 import { CASE_NOTE_ENTRIES_KEY, addEntry, entriesForPatient, entryFromGoatNote, formatEntryDate, loadCaseNoteEntries, saveCaseNoteEntries, todayIso } from "@/lib/case-note-entries";
 import { currentAuthor as currentNoteAuthor } from "@/hooks/use-case-note-entries";
@@ -829,7 +830,8 @@ export function GlobalGoatPopup({
     const e = msg.noteEdit;
     if (!e || e.state !== "open") return;
     const p = patientById(e.patientId);
-    const existing = getCaseNote(e.patientId) ?? p?.matrix?.notes ?? "";
+    const existingRaw = getCaseNote(e.patientId) ?? p?.matrix?.notes ?? "";
+    const existing = stripDatedNoteCopies(existingRaw, loadCaseNoteEntries().filter((entry) => entry.patientId === e.patientId), e.patientId);
     const next = editNoteLine(existing, e.oldLine, e.newLine);
     if (next !== null) {
       setCaseNote(e.patientId, next);
@@ -2184,7 +2186,11 @@ export function GlobalGoatPopup({
         enabled: loadCaseStatusSettings().complianceEnabled === true,
         canEdit: canEditFeature("patients"),
         canViewPatients: canView("patients"),
-        notesFor: (id) => ({ entries: entriesForPatient(loadCaseNoteEntries(), id), legacy: getCaseNote(id) ?? allPatients().find((x) => x.id === id)?.matrix?.notes ?? "" }),
+        notesFor: (id) => {
+          const all = loadCaseNoteEntries();
+          const raw = getCaseNote(id) ?? allPatients().find((x) => x.id === id)?.matrix?.notes ?? "";
+          return { entries: entriesForPatient(all, id), legacy: stripDatedNoteCopies(raw, all.filter((entry) => entry.patientId === id), id) };
+        },
       });
       if (cs) {
         push({ role: "user", text: question, practice: true });

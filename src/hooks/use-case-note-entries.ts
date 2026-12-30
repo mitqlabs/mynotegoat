@@ -65,6 +65,7 @@ export function useCaseNoteEntries(patientId: string, patientName = "") {
       /* cache only */
     }
     setAll(merged);
+    notifyChange(CASE_NOTE_ENTRIES_KEY);
   }, []);
 
   // Another device / team member added or changed a note.

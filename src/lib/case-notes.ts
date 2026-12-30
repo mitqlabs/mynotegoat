@@ -8,6 +8,9 @@
  * to the matrix value, so nothing looks empty after the switch.
  */
 
+import { loadCaseNoteEntries } from "@/lib/case-note-entries";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
+
 const STORAGE_KEY = "casemate.case-notes.v1";
 export const STORAGE_KEY_CASE_NOTES = STORAGE_KEY;
 
@@ -45,4 +48,26 @@ export function setCaseNote(patientId: string, notes: string) {
   const map = load();
   map[key] = notes;
   save(map);
+}
+
+/**
+ * Earlier Notes as the case page should show and save them: the stored
+ * free-form text (or the matrix seed), with exact copies of this patient's
+ * dated log lines removed. Does not rewrite storage.
+ */
+export function readCleanLegacyNotes(patientId: string, seed = ""): string {
+  const key = patientId.trim();
+  const stored = getCaseNote(key);
+  const raw = stored !== null ? stored : seed;
+  if (typeof window === "undefined") return raw;
+  const entries = loadCaseNoteEntries().filter((entry) => entry.patientId === key);
+  return stripDatedNoteCopies(raw, entries, key);
+}
+
+/** Clean a candidate Earlier Notes value with this patient's current and prior dated-entry copies. */
+export function cleanLegacyNotesText(patientId: string, text: string): string {
+  const key = patientId.trim();
+  if (!key || typeof window === "undefined") return text;
+  const entries = loadCaseNoteEntries().filter((entry) => entry.patientId === key);
+  return stripDatedNoteCopies(text, entries, key);
 }

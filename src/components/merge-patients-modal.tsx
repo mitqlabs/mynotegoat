@@ -28,7 +28,18 @@ import {
   type PatientRecord,
 } from "@/lib/mock-data";
 import { autoMergeRecord, mergePatients } from "@/lib/patient-merge";
+import { getCaseNote } from "@/lib/case-notes";
+import { loadCaseNoteEntries } from "@/lib/case-note-entries";
+import { stripDatedNoteCopies } from "@/lib/legacy-case-notes";
 import { ScrollLock } from "@/components/scroll-lock";
+
+function cleanedMergeNotes(patient: PatientRecord): string {
+  const stored = typeof window === "undefined" ? null : getCaseNote(patient.id);
+  const raw = stored !== null ? stored : (patient.matrix?.notes ?? "");
+  if (typeof window === "undefined") return raw;
+  const entries = loadCaseNoteEntries().filter((entry) => entry.patientId === patient.id);
+  return stripDatedNoteCopies(raw, entries, patient.id);
+}
 
 type PatientSnap = {
   id: string;
@@ -188,14 +199,19 @@ export function MergePatientsModal({
     return winnerId;
   };
 
+  const matrixValueFor = (patient: PatientRecord | undefined, field: PatientMatrixField): string => {
+    if (!patient) return "";
+    return field === "notes" ? cleanedMergeNotes(patient) : (patient.matrix?.[field] ?? "");
+  };
+
   /** Same as choiceFor but for matrix sub-fields (Notes, Additional Details). */
   const matrixChoiceFor = (field: PatientMatrixField): string => {
     const explicit = fieldChoice[`matrix.${field}`];
     if (explicit) return explicit;
-    const winnerVal = winner?.matrix?.[field] ?? "";
+    const winnerVal = matrixValueFor(winner, field);
     if (winnerVal.trim()) return winnerId;
     for (const loser of losers) {
-      const v = loser.matrix?.[field] ?? "";
+      const v = matrixValueFor(loser, field);
       if (v.trim()) return loser.id;
     }
     return winnerId;
@@ -236,7 +252,7 @@ export function MergePatientsModal({
       const sourceId = matrixChoiceFor(key);
       const source = patients.find((p) => p.id === sourceId);
       if (!source) continue;
-      const value = source.matrix?.[key];
+      const value = matrixValueFor(source, key);
       if (value === undefined) continue;
       matrixOverlay[key] = value;
     }
@@ -465,7 +481,7 @@ export function MergePatientsModal({
             collapsible "show full value" affordance via wrap-in-place. */}
         {(() => {
           const matrixRows = MATRIX_FIELDS.filter(({ key }) =>
-            patients.some((p) => (p.matrix?.[key] ?? "").trim() !== ""),
+            patients.some((p) => matrixValueFor(p, key).trim() !== ""),
           );
           if (matrixRows.length === 0) return null;
           return (
@@ -499,7 +515,7 @@ export function MergePatientsModal({
                     {matrixRows.map(({ key, label, multiline }) => {
                       const values = patients.map((p) => ({
                         id: p.id,
-                        value: p.matrix?.[key] ?? "",
+                        value: matrixValueFor(p, key),
                       }));
                       const distinctValues = new Set(
                         values.map((v) => v.value.trim()),
