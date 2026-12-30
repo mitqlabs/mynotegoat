@@ -98,7 +98,8 @@ import { suggestMriDiagnoses } from "@/lib/dx-suggest-joints";
 import { suggestXrayDiagnoses, xrayInputFromGoat } from "@/lib/dx-suggest-xray";
 import { usePatientBilling } from "@/hooks/use-patient-billing";
 import { editedPatch, flatten, takeExternal, decodeFlat, type Flat } from "@/lib/field-merge";
-import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, dropStaleBlankPersonFields, personAutosaveReady, pickPersonPatch } from "@/lib/person-autosave";
+import { PERSON_AUTOSAVE_DELAY_MS, PERSON_AUTOSAVE_KEYS, dateAutosaveReady, dateOfLossForExplicitSave, dropStaleBlankPersonFields, personAutosaveReady, pickDateOfLossPatch, pickPersonPatch } from "@/lib/person-autosave";
+import { SaveCloseButtons } from "@/components/save-close-buttons";
 import { onLocalChange } from "@/lib/local-sync";
 import { getPatientById, PATIENTS_STORAGE_KEY, waitForLastPersonSave } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
@@ -1277,7 +1278,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const sectionModes = useMemo(() => loadPatientPagePrefs().mode, []);
   const { sectionHidden, canEdit, canView } = useWorkspaceAccess();
   // Settings → Sidebar. The first of Case List and Patient List is where
-  // Save & Close (and delete) returns. The setting itself is unchanged.
+  // Close (and delete) returns. The setting itself is unchanged.
   const sidebarOrder = useSidebarOrder();
   const closeListHref = firstListHref(currentPlanTier, canView, sidebarOrder);
   // View-only members can read but not edit this patient. The page content is
@@ -4536,7 +4537,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       dob: toIsoDateFromUsDate(patientDob),
       sex: patientSex || undefined,
       maritalStatus: maritalStatus || undefined,
-      dateOfLoss: toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss,
+      dateOfLoss: dateOfLossForExplicitSave(dateOfLoss) ?? patient.dateOfLoss,
       attorney: isCashPatient ? attorney.trim() : (attorney.trim() || "Self"),
       phone: formatUsPhoneInput(patientPhone) || "-",
       email: patientEmail.trim(),
@@ -4594,7 +4595,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   };
 
   // Shared save core. `silent` autosaves get a tiny "Auto-saved" pill that
-  // fades quickly; explicit Save & Close gets the louder "Saving — pushing
+  // fades quickly; explicit Save gets the louder "Saving — pushing
   // to cloud..." flow.
   // ---- Field-level merge: save only what the user edited; take in outside changes to untouched fields. ----
   const billingNow = () => {
@@ -4622,6 +4623,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         caseStatus: rec.caseStatus,
         compliance: compliancePatchValue(rec.compliance ?? "", patient.compliance),
         attorney: rec.attorney,
+        dateOfLoss: rec.dateOfLoss,
         fullName: person.fullName,
         dob: person.dob,
         sex: person.sex === "Male" || person.sex === "Female" || person.sex === "Other" ? person.sex : undefined,
@@ -4645,6 +4647,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         if (k === "caseStatus") setCaseStatus(v);
         else if (k === "compliance") setCompliance(v ?? "");
         else if (k === "attorney") setAttorney(v);
+        else if (k === "dateOfLoss") setDateOfLoss(toUsDate(v ?? ""));
         else if (k === "fullName") {
           const nextNames = getNames(v ?? "");
           setFirstName(nextNames.firstName);
@@ -4698,11 +4701,19 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
 
   const performPatientSave = async (
     overrides: Parameters<typeof buildPatientPatch>[0] = {},
-    opts: { silent: boolean; personOnly?: boolean } = { silent: false },
+    opts: { silent: boolean; personOnly?: boolean; doiOnly?: boolean } = { silent: false },
   ): Promise<boolean> => {
     // Person auto-save (DOB, Sex, Marital Status, Address...) writes only the
-    // person boxes; the rest of the case still waits for Save & Close.
-    if (!opts.personOnly) {
+    // person boxes. Date of Injury auto-save writes only that case-row date.
+    // The rest of the case still waits for Save.
+    const explicitSave = !opts.silent && !opts.personOnly && !opts.doiOnly;
+    if (explicitSave && dateOfLossForExplicitSave(dateOfLoss) === null) {
+      setSaveStatus("error");
+      setSaveMessage("Date of Injury needs a full MM/DD/YYYY date.");
+      return false;
+    }
+    if (opts.doiOnly && !dateAutosaveReady(dateOfLoss)) return true;
+    if (!opts.personOnly && !opts.doiOnly) {
       // Billing: only the fields the user changed, so a stale tab can't undo a payment logged elsewhere.
       const bNow = billingNow();
       const bBase = billingBaseRef.current;
@@ -4718,7 +4729,16 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     const full = buildPatientPatch(overrides);
     const base = mergeBaseRef.current;
     const edited = base ? editedPatch(full as Record<string, unknown>, base, { always: ["lastUpdate"] }) : full;
-    const patch = opts.personOnly ? pickPersonPatch(edited as Record<string, unknown> | null) : edited;
+    // Autosave and other silent writes never clear Date of Injury and never
+    // store a half-typed value. Only Save or Close may persist a blank.
+    if (edited && opts.silent && "dateOfLoss" in (edited as Record<string, unknown>) && !dateAutosaveReady(dateOfLoss)) {
+      delete (edited as Record<string, unknown>).dateOfLoss;
+    }
+    const patch = opts.personOnly
+      ? pickPersonPatch(edited as Record<string, unknown> | null)
+      : opts.doiOnly
+        ? pickDateOfLossPatch(edited as Record<string, unknown> | null)
+        : edited;
     if (patch && patientFoldersEnabled() && base) {
       // A form that opened on blank case-row values must not write those blanks
       // over the folder. A real clear starts from the value the page showed.
@@ -4743,12 +4763,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     }
     if (opts.personOnly && !patch) return true;
     if (opts.personOnly && patch && !PERSON_AUTOSAVE_KEYS.some((key) => key in (patch as Record<string, unknown>))) return true;
+    if (opts.doiOnly && !patch) return true;
+    if (opts.doiOnly && patch && !("dateOfLoss" in (patch as Record<string, unknown>))) return true;
     const savesPerson = Boolean(patch && PERSON_AUTOSAVE_KEYS.some((key) => key in (patch as Record<string, unknown>)));
     const savedPatient = patch ? updatePatientRecordById(patient.id, patch as UpdatePatientRecordPatch) : getPatientById(patient.id);
     if (savedPatient) {
       const fullFlat = flatten(full as Record<string, unknown>);
-      if (opts.personOnly && base) {
-        for (const key of PERSON_AUTOSAVE_KEYS) if (key in fullFlat) base[key] = fullFlat[key];
+      if ((opts.personOnly || opts.doiOnly) && base) {
+        if (opts.personOnly) {
+          for (const key of PERSON_AUTOSAVE_KEYS) if (key in fullFlat) base[key] = fullFlat[key];
+        }
+        if (opts.doiOnly && "dateOfLoss" in fullFlat) base.dateOfLoss = fullFlat.dateOfLoss;
       } else {
         mergeBaseRef.current = fullFlat;
       }
@@ -4792,7 +4817,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   // Person auto-save (Mike, 12/17): DOB, Sex, Marital Status, Phone, Email,
   // Name and Address save by themselves a moment after typing stops, and
   // again when the page is left (case link, sidebar, refresh), so they are
-  // never lost because Save & Close (at the bottom) was not pressed.
+  // never lost because Save (at the bottom) was not pressed.
   const performSaveRef = useRef(performPatientSave);
   performSaveRef.current = performPatientSave;
   const personAutosaveTimerRef = useRef<number | null>(null);
@@ -4827,18 +4852,73 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       flushPersonAutosaveRef.current();
     }, PERSON_AUTOSAVE_DELAY_MS);
   }, [lastName, firstName, patientDob, patientPhone, patientSex, maritalStatus, patientEmail, patientAddress]);
+
+  // Date of Injury lives on the case row, so the person-only autosave never
+  // watched it. Typing a date and leaving the page dropped it unless Save
+  // was pressed. Same delay and half-typed guard as DOB; the write is DOI
+  // only so it cannot rebuild person fields from a blank case row.
+  const doiAutosaveTimerRef = useRef<number | null>(null);
+  const doiAutosavePendingRef = useRef(false);
+  const doiAutosaveFirstRunRef = useRef(true);
+  const flushDoiAutosave = () => {
+    if (doiAutosaveTimerRef.current !== null) {
+      window.clearTimeout(doiAutosaveTimerRef.current);
+      doiAutosaveTimerRef.current = null;
+    }
+    if (!doiAutosavePendingRef.current) return;
+    doiAutosavePendingRef.current = false;
+    void performSaveRef.current({}, { silent: true, doiOnly: true });
+  };
+  const flushDoiAutosaveRef = useRef(flushDoiAutosave);
+  flushDoiAutosaveRef.current = flushDoiAutosave;
   useEffect(() => {
-    const onLeave = () => flushPersonAutosaveRef.current();
+    if (doiAutosaveFirstRunRef.current) {
+      doiAutosaveFirstRunRef.current = false;
+      return;
+    }
+    if (doiAutosaveTimerRef.current !== null) window.clearTimeout(doiAutosaveTimerRef.current);
+    doiAutosaveTimerRef.current = null;
+    if (!dateAutosaveReady(dateOfLoss)) {
+      doiAutosavePendingRef.current = false;
+      return;
+    }
+    doiAutosavePendingRef.current = true;
+    doiAutosaveTimerRef.current = window.setTimeout(() => {
+      doiAutosaveTimerRef.current = null;
+      flushDoiAutosaveRef.current();
+    }, PERSON_AUTOSAVE_DELAY_MS);
+  }, [dateOfLoss, patient.id]);
+
+  const flushPendingAutosaves = () => {
+    flushPersonAutosaveRef.current();
+    flushDoiAutosaveRef.current();
+  };
+  const flushPendingAutosavesRef = useRef(flushPendingAutosaves);
+  flushPendingAutosavesRef.current = flushPendingAutosaves;
+  const cancelPendingAutosaves = () => {
+    if (personAutosaveTimerRef.current !== null) {
+      window.clearTimeout(personAutosaveTimerRef.current);
+      personAutosaveTimerRef.current = null;
+    }
+    personAutosavePendingRef.current = false;
+    if (doiAutosaveTimerRef.current !== null) {
+      window.clearTimeout(doiAutosaveTimerRef.current);
+      doiAutosaveTimerRef.current = null;
+    }
+    doiAutosavePendingRef.current = false;
+  };
+  useEffect(() => {
+    const onLeave = () => flushPendingAutosavesRef.current();
     window.addEventListener("pagehide", onLeave);
     return () => {
       window.removeEventListener("pagehide", onLeave);
       // Leaving the case page inside the app (Case List, Patient Page, sidebar).
-      flushPersonAutosaveRef.current();
+      flushPendingAutosavesRef.current();
     };
   }, []);
 
   // Review is a follow-up flag, so it saves the moment it changes (the rest
-  // of that row waits for Save & Close). Shared by the Review pill beside
+  // of that row waits for Save). Shared by the Review pill beside
   // Case Status and the Review? dropdown in Additional Details.
   const handleReviewStatusChange = (next: string) => {
     setReviewStatus(next);
@@ -4897,7 +4977,16 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
     }
   };
 
-  const saveAndClosePatientFile = async () => {
+  const savePatientFile = async () => {
+    // Full save writes every edited field, including a Date of Injury that
+    // has not reached its autosave delay yet. Drop the timers so they cannot
+    // race the explicit save.
+    cancelPendingAutosaves();
+    await performPatientSave({}, { silent: false });
+  };
+
+  const closePatientFile = async () => {
+    cancelPendingAutosaves();
     const ok = await performPatientSave({}, { silent: false });
     if (!ok) {
       // Stay on the page so the user sees the error and can retry.
@@ -5070,7 +5159,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const formEncounters = encountersByNewest.filter((e) => e.patientId === patient.id);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-20">
       {checkoutNoteDialog}
       {/* Top row: Patient Info | Case Info | Quick Glance | Related Cases over
           Letters. Four columns once the page is wide enough (container width,
@@ -5360,6 +5449,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 </button>
               </div>
               <input
+                aria-invalid={dateOfLoss.trim() !== "" && !dateAutosaveReady(dateOfLoss)}
                 className={`rounded-xl border border-[var(--line-soft)] bg-[var(--field-bg)] px-3 py-2 text-[var(--text-main)]${missingInfoClass(missingInfo, "dateOfInjury")}`}
                 id="patient-doi-input"
                 inputMode="numeric"
@@ -5368,6 +5458,11 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
                 placeholder="MM/DD/YYYY"
                 value={dateOfLoss}
               />
+              {dateOfLoss.trim() !== "" && !dateAutosaveReady(dateOfLoss) && (
+                <span className="text-sm text-[#b43b34]" data-testid="doi-invalid">
+                  Enter a full date as MM/DD/YYYY.
+                </span>
+              )}
               {extraDois.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-1.5" data-testid="additional-dois">
                   {extraDois.map((iso) => (
@@ -8029,16 +8124,12 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            className="rounded-xl bg-[#de3a31] px-6 py-2 font-semibold text-white disabled:opacity-50"
-            disabled={saveStatus === "saving"}
-            onClick={saveAndClosePatientFile}
-            type="button"
-          >
-            {saveStatus === "saving" ? "Saving…" : "Save & Close"}
-          </button>
-        </div>
+        <SaveCloseButtons
+          onClose={() => void closePatientFile()}
+          onSave={() => void savePatientFile()}
+          saved={saveStatus === "saved"}
+          saving={saveStatus === "saving"}
+        />
       </div>
 
       {/* Document-template prompt modal. Pops up when a letter /

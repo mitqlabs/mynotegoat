@@ -57,5 +57,7 @@ export function PatientFilePageClient({ patientId }: PatientFilePageClientProps)
     );
   }
 
-  return <PatientCaseFile patient={patient} />;
+  // Remount on case change so a pending Date of Injury autosave cannot land
+  // on the next related case. Unmount flushes the date onto the case being left.
+  return <PatientCaseFile key={patient.id} patient={patient} />;
 }
