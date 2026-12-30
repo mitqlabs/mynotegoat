@@ -512,6 +512,9 @@ export function PatientFolderPageView({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button className="btn btn-primary" data-testid="patient-add-case" onClick={() => leaveAfterSave(onAddCase)} type="button">
+            Add Case
+          </button>
           <SaveCloseButtons
             closeTestId="patient-close"
             disabled={closing}
@@ -521,9 +524,6 @@ export function PatientFolderPageView({
             saved={savedFlash}
             saving={closing}
           />
-          <button className="btn btn-primary" data-testid="patient-add-case" onClick={() => leaveAfterSave(onAddCase)} type="button">
-            Add Case
-          </button>
         </div>
       </div>
 

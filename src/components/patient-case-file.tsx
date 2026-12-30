@@ -5151,7 +5151,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
   const formEncounters = encountersByNewest.filter((e) => e.patientId === patient.id);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-20">
       {checkoutNoteDialog}
       {/* Top row: Patient Info | Case Info | Quick Glance | Related Cases over
           Letters. Four columns once the page is wide enough (container width,
@@ -8092,7 +8092,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       </section>
       </section>
 
-      <div className="panel-card flex flex-wrap items-center justify-between gap-2 p-4 pr-[4.75rem]">
+      <div className="panel-card flex flex-wrap items-center justify-between gap-2 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <button
             className="tone-alert rounded-lg border bg-[var(--bg-panel)] px-2.5 py-1 text-xs font-semibold transition-all hover:brightness-95 active:scale-[0.97] active:shadow-inner"
@@ -8116,7 +8116,6 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             </span>
           )}
         </div>
-        {/* Keep Save and Close left of the floating G.O.A.T. goat. */}
         <SaveCloseButtons
           onClose={() => void closePatientFile()}
           onSave={() => void savePatientFile()}

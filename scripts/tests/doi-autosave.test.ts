@@ -180,7 +180,9 @@ async function main() {
   assert.doesNotMatch(page, /Save & Close/, "combined Save & Close is gone from the case page");
   assert.match(page, /const savePatientFile/, "Save stays on the page");
   assert.match(page, /const closePatientFile/, "Close leaves after saving");
-  assert.match(page, /pr-\[4\.75rem\]/, "Save and Close sit clear of the floating goat");
+  assert.match(page, /panel-card flex flex-wrap items-center justify-between gap-2 p-4/, "Save and Close sit at the action bar's right edge");
+  assert.doesNotMatch(page, /pr-\[4\.75rem\]/, "the action bar uses normal panel padding");
+  assert.match(page, /space-y-5 pb-20/, "the case page leaves room below the bar so the goat does not cover the icons");
 
   const pageClient = readFileSync("src/components/patient-file-page-client.tsx", "utf8");
   assert.match(pageClient, /<PatientCaseFile key=\{patient\.id\} patient=\{patient\} \/>/, "opening another case remounts the file so a pending DOI cannot save onto it");
@@ -198,6 +200,7 @@ async function main() {
 
   const views = readFileSync("src/components/patient-folder-views.tsx", "utf8");
   assert.match(views, /SaveCloseButtons/, "Patient Page uses the same Save and Close controls");
+  assert.match(views, /patient-add-case[\s\S]*SaveCloseButtons/, "Patient Page keeps Save and Close at the right edge");
   assert.match(views, /closeAfterSave/, "Patient Page Close saves before leaving");
   assert.doesNotMatch(views, /Save & Close/);
 
