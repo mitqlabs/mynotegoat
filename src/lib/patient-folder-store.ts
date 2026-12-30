@@ -10,6 +10,7 @@
  */
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
+import { registerWorkspaceCacheClearListener } from "@/lib/workspace-storage";
 import { unionMerge } from "@/lib/kv-merge";
 import { isPatientPhotoDataUrl, isPatientPhotoPath } from "@/lib/patient-photo";
 
@@ -144,29 +145,57 @@ export function normalizeFolderCloud(value: unknown): PatientFolderCloud {
   return { people, notes, todos };
 }
 
-/** In-memory copy. Used when localStorage is full or unavailable, so a save is not dropped. */
+/** In-memory copy. Used only after a failed localStorage write, and only for that workspace. */
 let memoryCloud: PatientFolderCloud | null = null;
 /** True when the latest folder copy could not be written to localStorage. */
 let memoryCloudDirty = false;
+let memoryWorkspaceId = "";
+
+function activeWorkspaceId(): string {
+  try {
+    return window.localStorage.getItem("casemate.active-workspace-id.v1") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function cloneFolderCloud(value: PatientFolderCloud): PatientFolderCloud {
+  return normalizeFolderCloud(JSON.parse(JSON.stringify(value)));
+}
+
+/** Drop the in-memory folder copy. Sign-out and workspace switches call this. */
+export function dropFolderCloudMemory(): void {
+  memoryCloud = null;
+  memoryCloudDirty = false;
+  memoryWorkspaceId = "";
+}
+
+function memoryFallbackForActiveWorkspace(): PatientFolderCloud | null {
+  if (!memoryCloudDirty || !memoryCloud) return null;
+  if (memoryWorkspaceId !== activeWorkspaceId()) {
+    dropFolderCloudMemory();
+    return null;
+  }
+  return cloneFolderCloud(memoryCloud);
+}
 
 export function loadFolderCloud(): PatientFolderCloud {
   if (!patientFoldersEnabled() || typeof window === "undefined") return emptyFolderCloud();
-  if (memoryCloudDirty && memoryCloud) return memoryCloud;
+  const fallback = memoryFallbackForActiveWorkspace();
+  if (fallback) return fallback;
   try {
     const raw = window.localStorage.getItem(PATIENT_FOLDERS_KEY);
-    if (!raw) {
-      memoryCloud = memoryCloud ?? emptyFolderCloud();
-      return memoryCloud;
-    }
-    memoryCloud = normalizeFolderCloud(JSON.parse(raw));
-    return memoryCloud;
+    // A missing key means empty, the same as before the memory fallback.
+    if (!raw) return emptyFolderCloud();
+    return normalizeFolderCloud(JSON.parse(raw));
   } catch {
-    return memoryCloud ?? emptyFolderCloud();
+    return emptyFolderCloud();
   }
 }
 
 function cache(value: PatientFolderCloud) {
-  memoryCloud = value;
+  memoryCloud = cloneFolderCloud(value);
+  memoryWorkspaceId = activeWorkspaceId();
   try {
     window.localStorage.setItem(PATIENT_FOLDERS_KEY, JSON.stringify(value));
     memoryCloudDirty = false;
@@ -177,10 +206,11 @@ function cache(value: PatientFolderCloud) {
   notifyChange(PATIENT_FOLDERS_KEY);
 }
 
+registerWorkspaceCacheClearListener(dropFolderCloudMemory);
+
 /** Test-only: drop the in-memory folder copy. */
 export function resetFolderCloudMemoryForTest(): void {
-  memoryCloud = null;
-  memoryCloudDirty = false;
+  dropFolderCloudMemory();
 }
 
 export type FolderPersonWrite = Omit<FolderPersonRecord, "folderId" | "updatedAt">;

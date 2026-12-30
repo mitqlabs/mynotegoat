@@ -317,11 +317,44 @@ async function main() {
   assert.equal(memoryPerson?.dob, "1984-06-18", "failed localStorage write keeps the other saved fields");
   storeMod.resetFolderCloudMemoryForTest();
 
+  // 9b) A missing folder key is empty. Old memory must not survive sign-out or a workspace switch.
+  writeFolder();
+  assert.equal(storeMod.loadFolderCloud().people[FOLDER_ID]?.dob, "1984-06-18");
+  const held = storeMod.loadFolderCloud();
+  held.people[FOLDER_ID].dob = "mutated";
+  assert.equal(storeMod.loadFolderCloud().people[FOLDER_ID]?.dob, "1984-06-18", "load returns a copy, not the cached object");
+  store.delete("casemate.patient-folders.v1");
+  assert.equal(storeMod.loadFolderCloud().people[FOLDER_ID], undefined, "a missing folder key is empty");
+  localStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  writeFolder();
+  storeMod.resetFolderCloudMemoryForTest();
+  storeMod.loadFolderCloud();
+  // Force a dirty memory copy for workspace A, then switch workspace and clear the key.
+  store.set("casemate.active-workspace-id.v1", "office-a");
+  localStorage.setItem = previousSetItem;
+  localStorage.setItem = () => {
+    throw new Error("QuotaExceededError");
+  };
+  mock.updatePatientRecordById(CASE_ID, { phone: "(555) 010-0199" });
+  await mock.waitForLastPersonSave();
+  assert.equal(storeMod.loadFolderCloud().people[FOLDER_ID]?.phone, "(555) 010-0199");
+  store.set("casemate.active-workspace-id.v1", "office-b");
+  store.delete("casemate.patient-folders.v1");
+  assert.equal(storeMod.loadFolderCloud().people[FOLDER_ID], undefined, "workspace switch does not reuse the other office's folder memory");
+  localStorage.setItem = previousSetItem;
+  storeMod.dropFolderCloudMemory();
+  store.delete("casemate.active-workspace-id.v1");
+  storeMod.resetFolderCloudMemoryForTest();
+
   // 10) Case-page clears send explicit empty values. Undefined still means unchanged.
   const casePage = readFileSync("src/components/patient-case-file.tsx", "utf8");
-  assert.match(casePage, /patientFoldersEnabled\(\) \? patientSex : patientSex \|\| undefined/);
-  assert.match(casePage, /patientFoldersEnabled\(\) \? maritalStatus : maritalStatus \|\| undefined/);
-  assert.match(casePage, /alerts: patientFoldersEnabled\(\) \? patientAlerts :/);
+  assert.match(casePage, /sex: patientSex \|\| undefined/);
+  assert.match(casePage, /maritalStatus: maritalStatus \|\| undefined/);
+  assert.match(casePage, /alerts: patientAlerts\.length > 0 \? patientAlerts : undefined/);
+  assert.match(casePage, /\(patch as Record<string, unknown>\)\.sex = ""/);
+  assert.match(casePage, /\(patch as Record<string, unknown>\)\.alerts = \[\]/);
   writeFolder();
   mock.replacePatientsFromCloud([tableRow() as never]);
   runtime.installFolderPersonOverlay();

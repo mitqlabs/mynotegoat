@@ -4522,10 +4522,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       textRemindersOff: overrides.textRemindersOff ?? textRemindersOff,
       fullName: nextFullName,
       dob: toIsoDateFromUsDate(patientDob),
-      // Folders on: a blank Sex or Marital Status is an explicit clear. Other
-      // callers still pass undefined when the field was not edited.
-      sex: (patientFoldersEnabled() ? patientSex : patientSex || undefined) as PatientRecord["sex"],
-      maritalStatus: (patientFoldersEnabled() ? maritalStatus : maritalStatus || undefined) as PatientRecord["maritalStatus"],
+      sex: patientSex || undefined,
+      maritalStatus: maritalStatus || undefined,
       dateOfLoss: toIsoDateFromUsDate(dateOfLoss) || patient.dateOfLoss,
       attorney: isCashPatient ? attorney.trim() : (attorney.trim() || "Self"),
       phone: formatUsPhoneInput(patientPhone) || "-",
@@ -4541,7 +4539,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       xrayReferrals: normalizeReferralList(effectiveXrays),
       mriReferrals: normalizeReferralList(effectiveMris),
       specialistReferrals: normalizeReferralList(effectiveSpecialists),
-      alerts: patientFoldersEnabled() ? patientAlerts : patientAlerts.length > 0 ? patientAlerts : undefined,
+      alerts: patientAlerts.length > 0 ? patientAlerts : undefined,
       matrix: {
         initialExam: toIsoDateFromUsDate(initialExam),
         additionalDois: serializeAdditionalDois(overrides.additionalDois ?? additionalDois),
@@ -4614,8 +4612,8 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         attorney: rec.attorney,
         fullName: person.fullName,
         dob: person.dob,
-        sex: person.sex || undefined,
-        maritalStatus: person.maritalStatus || undefined,
+        sex: person.sex === "Male" || person.sex === "Female" || person.sex === "Other" ? person.sex : undefined,
+        maritalStatus: normalizeMaritalStatus(person.maritalStatus) || undefined,
         phone: formatUsPhoneInput(person.phone) || "-",
         email: (person.email ?? "").trim(),
         address: (person.address ?? "").trim(),
@@ -4718,6 +4716,17 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
         for (const key of Object.keys(patch as Record<string, unknown>)) {
           if (!(key in guarded)) delete (patch as Record<string, unknown>)[key];
         }
+      }
+      // The form still encodes a blank as undefined. An edited clear must save
+      // an explicit empty value, or the folder merge treats undefined as unchanged.
+      if ("sex" in (patch as Record<string, unknown>) && !(patch as Record<string, unknown>).sex) {
+        (patch as Record<string, unknown>).sex = "";
+      }
+      if ("maritalStatus" in (patch as Record<string, unknown>) && !(patch as Record<string, unknown>).maritalStatus) {
+        (patch as Record<string, unknown>).maritalStatus = "";
+      }
+      if ("alerts" in (patch as Record<string, unknown>) && !Array.isArray((patch as Record<string, unknown>).alerts)) {
+        (patch as Record<string, unknown>).alerts = [];
       }
     }
     if (opts.personOnly && !patch) return true;
