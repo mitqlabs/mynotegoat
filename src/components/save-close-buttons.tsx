@@ -52,8 +52,8 @@ export function SaveCloseButtons({
     <div className="flex flex-wrap items-center gap-2">
       <button
         aria-label="Save"
-        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--line-soft)] bg-[var(--bg-panel)] text-[var(--text-main)] transition hover:bg-[var(--bg-soft)] disabled:opacity-50 ${
-          saved ? "border-[var(--status-active)] text-[var(--status-active)]" : ""
+        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border bg-[var(--bg-soft)] text-[var(--text-main)] transition hover:brightness-110 disabled:opacity-50 ${
+          saved ? "border-[var(--status-active)] text-[var(--status-active)]" : "border-[var(--brand-primary)]"
         }`}
         data-saved={saved && !saving ? "true" : "false"}
         data-testid={saveTestId}

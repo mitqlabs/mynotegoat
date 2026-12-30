@@ -29,7 +29,8 @@ const DEMO_PATIENT: PatientRecord = {
 
 export default function CaseFilePreviewPage() {
   const [patient] = useState(() => {
-    replacePatientsFromCloud([DEMO_PATIENT]);
+    const existing = getPatientById(DEMO_PATIENT.id);
+    if (!existing) replacePatientsFromCloud([DEMO_PATIENT]);
     return getPatientById(DEMO_PATIENT.id) ?? DEMO_PATIENT;
   });
   return (
