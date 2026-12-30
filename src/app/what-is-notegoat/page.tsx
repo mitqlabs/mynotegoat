@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthPageButton } from "@/components/auth/auth-page-button";
 import { WhatIsNoteGoatActions } from "./what-is-notegoat-actions";
+import { ScreenshotShowcase } from "./screenshot-showcase";
 
 export const metadata: Metadata = {
   title: "What Is NoteGoat? | My Note Goat",
@@ -229,6 +230,9 @@ export default function WhatIsNoteGoatPage() {
             </div>
           </div>
         </section>
+
+        {/* See It In Action: real Demo Office screenshots */}
+        <ScreenshotShowcase />
 
         {/* Features */}
         <section aria-labelledby="features-title" className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
