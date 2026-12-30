@@ -1,6 +1,6 @@
 import { normalizeMaritalStatus, type MaritalStatus } from "@/lib/marital-status";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
-import { splitPersonPatch } from "@/lib/patient-folder-guard";
+import { applyRegisteredFolderOverlay, clearPersonSavePending, markPersonSavePending, splitPersonPatch } from "@/lib/patient-folder-guard";
 import { buildNewPatientRecord } from "@/lib/new-patient-record";
 import { loadOfficeSettings } from "@/lib/office-settings";
 import { complianceLabel, loadComplianceOptions, normalizeCompliance, type ComplianceField } from "@/lib/compliance";
@@ -479,6 +479,14 @@ export function reloadPatientsFromOtherTab(): void {
   const stored = loadPatientsFromStorage();
   if (stored === null) return;
   patients.splice(0, patients.length, ...stored);
+  paintFolderPeopleAfterReload();
+}
+
+/** Folder values live on the person record; a patients-table reload brings back blank case-row columns. */
+function paintFolderPeopleAfterReload(): void {
+  if (!patientFoldersEnabled() || typeof window === "undefined") return;
+  if (applyRegisteredFolderOverlay()) return;
+  void import("@/lib/patient-folder-runtime").then((mod) => mod.installFolderPersonOverlay());
 }
 
 function loadPatients(): PatientRecord[] {
@@ -689,13 +697,14 @@ export function replacePatientsFromCloud(nextPatients: PatientRecord[]) {
   const localTrash = patients.filter((p) => p.deleted === true && !cloudIds.has(p.id));
   const merged = [...nextPatients, ...localTrash];
   patients.splice(0, patients.length, ...merged);
+  paintFolderPeopleAfterReload();
   if (typeof window === "undefined") {
     return;
   }
   // Let screens that read the module-level list (Schedule) re-derive from it.
   void import("@/lib/local-sync").then((m) => m.notifyChange(PATIENTS_STORAGE_KEY));
   try {
-    window.localStorage.setItem(PATIENTS_STORAGE_KEY, JSON.stringify(merged));
+    window.localStorage.setItem(PATIENTS_STORAGE_KEY, JSON.stringify(patients));
   } catch (err) {
     // In-memory `patients` (above) already holds the cloud copy.
     console.error("[patients] localStorage write failed during cloud reload:", err);
@@ -802,18 +811,13 @@ export function updatePatientRecordById(patientId: string, patch: UpdatePatientR
     const split = splitPersonPatch(patch);
     if (split.hasPerson) {
       const person = split.person;
-      lastPersonSave = import("@/lib/patient-folder-runtime").then((mod) =>
-        mod.savePersonForCase(normalizedPatientId, {
-          fullName: typeof person.fullName === "string" ? person.fullName : existingPatient.fullName,
-          dob: typeof person.dob === "string" ? person.dob : existingPatient.dob,
-          phone: typeof person.phone === "string" ? person.phone : existingPatient.phone,
-          email: typeof person.email === "string" ? person.email : (existingPatient.email ?? ""),
-          address: typeof person.address === "string" ? person.address : (existingPatient.address ?? ""),
-          sex: typeof person.sex === "string" ? person.sex : (existingPatient.sex ?? ""),
-          maritalStatus: typeof person.maritalStatus === "string" ? person.maritalStatus : (existingPatient.maritalStatus ?? ""),
-          alerts: Array.isArray(person.alerts) ? person.alerts.filter((item): item is string => typeof item === "string") : (existingPatient.alerts ?? []),
-        }),
-      );
+      const pendingKeys = Object.keys(person);
+      markPersonSavePending(normalizedPatientId, pendingKeys);
+      // Send only the fields this save touched. Filling the rest from the
+      // in-memory case row used blank table values and wiped the folder.
+      lastPersonSave = import("@/lib/patient-folder-runtime")
+        .then((mod) => mod.savePersonPatchForCase(normalizedPatientId, person as Parameters<typeof mod.savePersonPatchForCase>[1]))
+        .finally(() => clearPersonSavePending(normalizedPatientId, pendingKeys));
       if (Object.keys(split.casePatch).length === 0) return existingPatient;
       patch = split.casePatch as UpdatePatientRecordPatch;
     }

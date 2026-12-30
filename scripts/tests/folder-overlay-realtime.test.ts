@@ -81,11 +81,12 @@ async function main() {
   assert.equal(p.maritalStatus, "Married", "boot overlay paints folder marital status");
 
   // Realtime reload (e.g. after any save touches the patients row): table rows again.
+  // The reload itself repaints folder values so the case page never sits on blanks.
   mock.replacePatientsFromCloud([structuredClone(tableRow)]);
   p = mock.getPatientById(id)!;
-  assert.ok(missingFor(p).includes("address1"), "without re-overlay the reload drops the address (the bug)");
+  assert.equal(p.address, "100 Test St., Testville, CA 90000", "patients reload repaints folder address");
+  assert.equal(p.maritalStatus, "Married", "patients reload repaints folder marital status");
 
-  // The fix: re-apply the overlay after the reload.
   runtime.installFolderPersonOverlay();
   p = mock.getPatientById(id)!;
   assert.equal(p.address, "100 Test St., Testville, CA 90000", "re-overlay restores folder address");

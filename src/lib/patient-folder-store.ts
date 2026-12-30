@@ -10,6 +10,7 @@
  */
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
+import { registerWorkspaceCacheClearListener } from "@/lib/workspace-storage";
 import { unionMerge } from "@/lib/kv-merge";
 import { isPatientPhotoDataUrl, isPatientPhotoPath } from "@/lib/patient-photo";
 
@@ -144,10 +145,47 @@ export function normalizeFolderCloud(value: unknown): PatientFolderCloud {
   return { people, notes, todos };
 }
 
+/** In-memory copy. Used only after a failed localStorage write, and only for that workspace. */
+let memoryCloud: PatientFolderCloud | null = null;
+/** True when the latest folder copy could not be written to localStorage. */
+let memoryCloudDirty = false;
+let memoryWorkspaceId = "";
+
+function activeWorkspaceId(): string {
+  try {
+    return window.localStorage.getItem("casemate.active-workspace-id.v1") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function cloneFolderCloud(value: PatientFolderCloud): PatientFolderCloud {
+  return normalizeFolderCloud(JSON.parse(JSON.stringify(value)));
+}
+
+/** Drop the in-memory folder copy. Sign-out and workspace switches call this. */
+export function dropFolderCloudMemory(): void {
+  memoryCloud = null;
+  memoryCloudDirty = false;
+  memoryWorkspaceId = "";
+}
+
+function memoryFallbackForActiveWorkspace(): PatientFolderCloud | null {
+  if (!memoryCloudDirty || !memoryCloud) return null;
+  if (memoryWorkspaceId !== activeWorkspaceId()) {
+    dropFolderCloudMemory();
+    return null;
+  }
+  return cloneFolderCloud(memoryCloud);
+}
+
 export function loadFolderCloud(): PatientFolderCloud {
   if (!patientFoldersEnabled() || typeof window === "undefined") return emptyFolderCloud();
+  const fallback = memoryFallbackForActiveWorkspace();
+  if (fallback) return fallback;
   try {
     const raw = window.localStorage.getItem(PATIENT_FOLDERS_KEY);
+    // A missing key means empty, the same as before the memory fallback.
     if (!raw) return emptyFolderCloud();
     return normalizeFolderCloud(JSON.parse(raw));
   } catch {
@@ -156,15 +194,84 @@ export function loadFolderCloud(): PatientFolderCloud {
 }
 
 function cache(value: PatientFolderCloud) {
+  memoryCloud = cloneFolderCloud(value);
+  memoryWorkspaceId = activeWorkspaceId();
   try {
     window.localStorage.setItem(PATIENT_FOLDERS_KEY, JSON.stringify(value));
+    memoryCloudDirty = false;
   } catch {
-    /* the cloud write below is the record */
+    // Keep the mutation in memory. The cloud write reads this copy, not localStorage.
+    memoryCloudDirty = true;
   }
   notifyChange(PATIENT_FOLDERS_KEY);
 }
 
+registerWorkspaceCacheClearListener(dropFolderCloudMemory);
+
+/** Test-only: drop the in-memory folder copy. */
+export function resetFolderCloudMemoryForTest(): void {
+  dropFolderCloudMemory();
+}
+
 export type FolderPersonWrite = Omit<FolderPersonRecord, "folderId" | "updatedAt">;
+
+/** Only the person fields this save is changing. Missing keys keep the stored value. */
+export type FolderPersonPatch = {
+  fullName?: string;
+  dob?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  sex?: string;
+  maritalStatus?: string;
+  alerts?: string[];
+  photoDataUrl?: string;
+  photoPath?: string;
+};
+
+function personWriteFromRecord(person: FolderPersonRecord | FolderPersonWrite): FolderPersonWrite {
+  return {
+    fullName: person.fullName ?? "",
+    dob: person.dob ?? "",
+    phone: person.phone ?? "",
+    email: person.email ?? "",
+    address: person.address ?? "",
+    sex: person.sex ?? "",
+    maritalStatus: person.maritalStatus ?? "",
+    alerts: Array.isArray(person.alerts) ? [...person.alerts] : [],
+    photoDataUrl: person.photoDataUrl,
+    photoPath: person.photoPath,
+  };
+}
+
+/**
+ * Apply one save onto the stored person. A key that is not in the patch is
+ * left alone, so saving an alert or one edited box cannot blank the others.
+ * A key that is present with a string, including "", is an intentional write
+ * or clear. A key whose value is undefined keeps the saved value, the same
+ * rule the case page used before folder saves.
+ */
+export function mergeFolderPersonPatch(
+  base: FolderPersonRecord | FolderPersonWrite,
+  patch: FolderPersonPatch,
+): FolderPersonWrite {
+  const next = personWriteFromRecord(base);
+  if ("fullName" in patch && typeof patch.fullName === "string" && patch.fullName.trim()) {
+    next.fullName = patch.fullName;
+  }
+  if (typeof patch.dob === "string") next.dob = patch.dob;
+  if (typeof patch.phone === "string") next.phone = patch.phone;
+  if (typeof patch.email === "string") next.email = patch.email;
+  if (typeof patch.address === "string") next.address = patch.address;
+  if (typeof patch.sex === "string") next.sex = patch.sex;
+  if (typeof patch.maritalStatus === "string") next.maritalStatus = patch.maritalStatus;
+  if (Array.isArray(patch.alerts)) {
+    next.alerts = patch.alerts.filter((item): item is string => typeof item === "string");
+  }
+  if ("photoDataUrl" in patch) next.photoDataUrl = patch.photoDataUrl;
+  if ("photoPath" in patch) next.photoPath = patch.photoPath;
+  return next;
+}
 
 /**
  * Write one person onto a folder cloud snapshot. Rapid saves each call this
@@ -191,10 +298,30 @@ export function applyFolderPerson(
 type FolderMutator = (cloud: PatientFolderCloud) => void;
 
 let folderWriteChain: Promise<{ cloudOk: boolean }> = Promise.resolve({ cloudOk: true });
+let afterFolderCloudCache: (() => void) | null = null;
+let folderCloudGate: Promise<void> = Promise.resolve();
+
+/** Test-only: hold the cloud half of a folder write so a second save stays queued. */
+export function holdFolderCloudWritesForTest(): () => void {
+  let release = () => {};
+  folderCloudGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => {
+    release();
+    folderCloudGate = Promise.resolve();
+  };
+}
+
+/** Runtime paints in-memory cases as soon as the local folder copy is updated. */
+export function setFolderCloudCacheListener(listener: (() => void) | null): void {
+  afterFolderCloudCache = listener;
+}
 
 /** Test-only: start the write queue clean. */
 export function resetFolderWriteQueue(): void {
   folderWriteChain = Promise.resolve({ cloudOk: true });
+  folderCloudGate = Promise.resolve();
 }
 
 /**
@@ -216,11 +343,17 @@ async function commitFolderCloud(mutate: FolderMutator): Promise<{ cloudOk: bool
   const next = loadFolderCloud();
   mutate(next);
   cache(next);
+  afterFolderCloudCache?.();
+  await folderCloudGate;
   try {
     const kv = await import("@/lib/kv-cloud");
     const remote = await kv.fetchKvValue<unknown>(PATIENT_FOLDERS_KEY).catch(() => null);
-    const merged = normalizeFolderCloud(unionMerge(next, remote));
+    // A later save may have updated the in-memory copy while this cloud write waited.
+    // loadFolderCloud returns that memory copy when localStorage could not store it.
+    const latest = loadFolderCloud();
+    const merged = normalizeFolderCloud(unionMerge(latest, remote));
     cache(merged);
+    afterFolderCloudCache?.();
     await kv.dualWriteKvOrThrow(PATIENT_FOLDERS_KEY, "tasks", merged);
     return { cloudOk: true };
   } catch (err) {
@@ -229,16 +362,38 @@ async function commitFolderCloud(mutate: FolderMutator): Promise<{ cloudOk: bool
   }
 }
 
+/** Apply a person patch to the local folder copy now, before the cloud queue runs. */
+export function applyFolderPersonPatchLocally(
+  folderId: string,
+  patch: FolderPersonPatch,
+  fallback?: FolderPersonWrite,
+): void {
+  if (!patientFoldersEnabled() || typeof window === "undefined") return;
+  const cloud = loadFolderCloud();
+  const previous = cloud.people[folderId] ?? fallback;
+  if (!previous) return;
+  const merged = mergeFolderPersonPatch(previous, patch);
+  applyFolderPerson(cloud, folderId, merged, new Date().toISOString());
+  cache(cloud);
+}
+
+/** Apply a full person record to the local folder copy now. */
+export function applyFolderPersonLocally(folderId: string, person: FolderPersonWrite): void {
+  if (!patientFoldersEnabled() || typeof window === "undefined") return;
+  const cloud = loadFolderCloud();
+  applyFolderPerson(cloud, folderId, person, new Date().toISOString());
+  cache(cloud);
+}
+
 /** One person write. Goes through the queue so rapid clicks all persist. */
 export async function saveFolderPersonRecord(
   folderId: string,
   person: FolderPersonWrite,
 ): Promise<{ cloudOk: boolean }> {
   if (!patientFoldersEnabled()) return { cloudOk: false };
-  const updatedAt = new Date().toISOString();
-  return enqueueFolderCloudMutation((cloud) => {
-    applyFolderPerson(cloud, folderId, person, updatedAt);
-  });
+  applyFolderPersonLocally(folderId, person);
+  // The local copy already has this person. The queue only pushes that copy.
+  return enqueueFolderCloudMutation(() => {});
 }
 
 /**

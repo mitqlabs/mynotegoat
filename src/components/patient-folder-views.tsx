@@ -337,7 +337,7 @@ export function PatientFolderPageView({
   const sex: PatientSexValue =
     folder.sex === "Male" || folder.sex === "Female" || folder.sex === "Other" ? folder.sex : "";
   const marital = normalizeMaritalStatus(folder.maritalStatus) ?? "";
-  const [person, setPerson] = useState<PatientPersonDraft>({
+  const folderPersonDraft = (): PatientPersonDraft => ({
     firstName: parts.firstName,
     lastName: parts.lastName,
     dob: isoToUsDate(folder.dob),
@@ -348,6 +348,7 @@ export function PatientFolderPageView({
     address: folder.address,
     textRemindersOff: folder.textRemindersOff === true,
   });
+  const [person, setPerson] = useState<PatientPersonDraft>(folderPersonDraft);
   const [note, setNote] = useState("");
   const [noteCaseId, setNoteCaseId] = useState("");
   const [addingNote, setAddingNote] = useState(false);
@@ -360,8 +361,19 @@ export function PatientFolderPageView({
   // after typing stops and before leaving (open a case, back, refresh), so
   // DOB / Sex / Marital Status / Address are never lost for want of Save.
   const savedPersonKeyRef = useRef(personDraftKey(person));
+  const pendingSaveCountRef = useRef(0);
   const personRef = useRef(person);
   personRef.current = person;
+  useEffect(() => {
+    if (pendingSaveCountRef.current > 0) return;
+    const next = folderPersonDraft();
+    if (personDraftKey(personRef.current) !== savedPersonKeyRef.current) return;
+    if (personDraftKey(next) === savedPersonKeyRef.current) return;
+    setPerson(next);
+    savedPersonKeyRef.current = personDraftKey(next);
+    // Take in folder values that arrived after this page opened, unless the user is editing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- folder fields are the outside source
+  }, [folder.dob, folder.phone, folder.sex, folder.maritalStatus, folder.email, folder.address, folder.name, folder.textRemindersOff]);
   const onSavePersonRef = useRef(onSavePerson);
   onSavePersonRef.current = onSavePerson;
   const personTimerRef = useRef<number | null>(null);
@@ -375,7 +387,12 @@ export function PatientFolderPageView({
     if (key === savedPersonKeyRef.current) return;
     if (!personAutosaveReady(current.dob)) return;
     savedPersonKeyRef.current = key;
-    await onSavePersonRef.current(current);
+    pendingSaveCountRef.current += 1;
+    try {
+      await onSavePersonRef.current(current);
+    } finally {
+      pendingSaveCountRef.current = Math.max(0, pendingSaveCountRef.current - 1);
+    }
   };
   const flushPersonRef = useRef(flushPerson);
   flushPersonRef.current = flushPerson;
@@ -403,7 +420,12 @@ export function PatientFolderPageView({
     setClosing(true);
     try {
       savedPersonKeyRef.current = personDraftKey(person);
-      await onSavePerson(person);
+      pendingSaveCountRef.current += 1;
+      try {
+        await onSavePerson(person);
+      } finally {
+        pendingSaveCountRef.current = Math.max(0, pendingSaveCountRef.current - 1);
+      }
       const savedName =
         [person.lastName, person.firstName].map((part) => part.trim()).filter(Boolean).join(", ") || folder.name;
       if (onSaveAndClose) onSaveAndClose(savedName);
@@ -491,7 +513,10 @@ export function PatientFolderPageView({
             data-testid="patient-info-save"
             onClick={() => {
               savedPersonKeyRef.current = personDraftKey(person);
-              void onSavePerson(person);
+              pendingSaveCountRef.current += 1;
+              void Promise.resolve(onSavePerson(person)).finally(() => {
+                pendingSaveCountRef.current = Math.max(0, pendingSaveCountRef.current - 1);
+              });
             }}
             type="button"
           >

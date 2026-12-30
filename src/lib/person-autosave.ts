@@ -46,6 +46,33 @@ export function pickPersonPatch<T extends Record<string, unknown>>(patch: T | nu
   return out as Partial<T>;
 }
 
+function personValueBlank(value: unknown): boolean {
+  const text = value === undefined || value === null ? "" : String(value).trim();
+  return text === "" || text === "-";
+}
+
+/**
+ * Drop blank person fields that the case page opened with. Those blanks came
+ * from the case row, not from the user, and must not overwrite the folder.
+ * A real clear starts from the value the page showed, so it stays in the patch.
+ */
+export function dropStaleBlankPersonFields<T extends Record<string, unknown>>(
+  patch: T,
+  saved: Record<string, unknown>,
+  baseline: Record<string, string>,
+  decode: (value: string) => unknown,
+): T {
+  const next = { ...patch };
+  for (const key of PERSON_AUTOSAVE_KEYS) {
+    if (!(key in next)) continue;
+    const openedBlank = !(key in baseline) || personValueBlank(decode(baseline[key]));
+    if (personValueBlank(next[key]) && !personValueBlank(saved[key]) && openedBlank) {
+      delete next[key];
+    }
+  }
+  return next;
+}
+
 /** Stable key for "did the person boxes change since the last save?". */
 export function personDraftKey(draft: Record<string, unknown>): string {
   return JSON.stringify(
