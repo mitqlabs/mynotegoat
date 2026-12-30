@@ -19,6 +19,7 @@ import {
   updateEntry,
   type CaseNoteEntry,
 } from "@/lib/case-note-entries";
+import { retireLegacyCopiesOfEntry, STORAGE_KEY_CASE_NOTES } from "@/lib/case-notes";
 import { notifyChange, onLocalChange } from "@/lib/local-sync";
 import { useWorkspaceKvRealtime } from "@/lib/cloud-realtime";
 import { useWorkspaceAccess } from "@/lib/workspace-access-context";
@@ -65,6 +66,7 @@ export function useCaseNoteEntries(patientId: string, patientName = "") {
       /* cache only */
     }
     setAll(merged);
+    notifyChange(CASE_NOTE_ENTRIES_KEY);
   }, []);
 
   // Another device / team member added or changed a note.
@@ -111,6 +113,11 @@ export function useCaseNoteEntries(patientId: string, patientName = "") {
   const edit = useCallback(
     (id: string, patch: { text?: string; date?: string }) => {
       const { author } = currentAuthor();
+      const before = loadCaseNoteEntries().find((entry) => entry.id === id);
+      if (before) {
+        retireLegacyCopiesOfEntry(pid, before);
+        notifyChange(STORAGE_KEY_CASE_NOTES);
+      }
       commit(updateEntry(loadCaseNoteEntries(), id, patch, author));
       logActivity({ category: "notes", action: "case_note.edited", summary: "Edited a note in Notes", patientId: pid, patientName, details: { id, ...patch } });
     },

@@ -63,3 +63,26 @@ export function readCleanLegacyNotes(patientId: string, seed = ""): string {
   const entries = loadCaseNoteEntries().filter((entry) => entry.patientId === key);
   return stripDatedNoteCopies(raw, entries, key);
 }
+
+/** Clean a candidate Earlier Notes value with this patient's current and prior dated-entry copies. */
+export function cleanLegacyNotesText(patientId: string, text: string): string {
+  const key = patientId.trim();
+  if (!key || typeof window === "undefined") return text;
+  const entries = loadCaseNoteEntries().filter((entry) => entry.patientId === key);
+  return stripDatedNoteCopies(text, entries, key);
+}
+
+/**
+ * After a user edits a dated note, drop that previous version's exact copies
+ * from stored Earlier Notes. Does nothing on load. If this patient has no
+ * stored Earlier Notes yet, read-time cleanup still hides the copies.
+ */
+export function retireLegacyCopiesOfEntry(patientId: string, entry: { patientId?: string; date: string; text: string; author?: string; priorCopies?: string[] }): void {
+  const key = patientId.trim();
+  if (!key) return;
+  const stored = getCaseNote(key);
+  if (stored === null) return;
+  const next = stripDatedNoteCopies(stored, [entry], key);
+  if (next === stored) return;
+  setCaseNote(key, next);
+}

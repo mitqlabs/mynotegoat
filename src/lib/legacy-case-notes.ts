@@ -14,6 +14,8 @@ export type DatedNoteCopySource = {
   date: string;
   text: string;
   author?: string;
+  /** Exact copy lines from earlier versions of this entry, kept after an edit. */
+  priorCopies?: string[];
 };
 
 /** "2026-10-27" → "10/27/26", matching the dated Notes log. */
@@ -28,13 +30,17 @@ export function datedNoteCopyLine(entry: DatedNoteCopySource): string {
   return `${formatCopyDate(entry.date)} - ${text}${author ? ` -${author}` : ""}`;
 }
 
-function copyForms(entry: DatedNoteCopySource): string[] {
+export function copyForms(entry: DatedNoteCopySource): string[] {
   const flat = datedNoteCopyLine(entry);
   const forms = [flat];
   if (entry.text.includes("\n")) {
     const author = (entry.author ?? "").trim();
     const multi = `${formatCopyDate(entry.date)} - ${entry.text.trim()}${author ? ` -${author}` : ""}`;
     if (multi !== flat) forms.push(multi);
+  }
+  for (const prior of entry.priorCopies ?? []) {
+    const line = prior.trim();
+    if (line && !forms.includes(line) && !forms.includes(prior)) forms.push(prior.includes("\n") ? prior : line);
   }
   return forms.filter((form) => form.trim());
 }
@@ -45,10 +51,36 @@ function entriesForCleanup(entries: readonly DatedNoteCopySource[], patientId?: 
   return entries.filter((entry) => !entry.patientId || entry.patientId.trim() === pid);
 }
 
+function lineMatches(line: string, copies: Set<string>): boolean {
+  if (!line.trim()) return false;
+  return copies.has(line) || copies.has(line.trim());
+}
+
+/** Remove a multi-line copy only when it occupies consecutive whole lines. */
+function dropWholeLineBlocks(lines: string[], block: string): string[] {
+  const needle = block.split("\n");
+  if (needle.length < 2) return lines;
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; ) {
+    const slice = lines.slice(i, i + needle.length);
+    const matched =
+      slice.length === needle.length &&
+      slice.every((line, idx) => line === needle[idx] || line.trim() === needle[idx] || line.trim() === needle[idx].trim());
+    if (matched) {
+      i += needle.length;
+      continue;
+    }
+    out.push(lines[i]);
+    i += 1;
+  }
+  return out;
+}
+
 /**
- * Drop lines (and multi-line blocks) that are exact copies of a dated entry
- * for this patient. Other text is kept, including a line that only resembles
- * a copy. Stacked copies are all removed.
+ * Drop whole lines (and whole multi-line blocks) that are exact copies of a
+ * dated entry for this patient. Other text is kept, including a line that only
+ * resembles a copy or contains a copy as a substring. Stacked copies are all
+ * removed.
  */
 export function stripDatedNoteCopies(
   legacy: string,
@@ -67,17 +99,12 @@ export function stripDatedNoteCopies(
   }
   if (copies.size === 0) return legacy;
 
-  let remaining = legacy.replace(/\r\n/g, "\n");
+  let lines = legacy.replace(/\r\n/g, "\n").split("\n");
   multi.sort((a, b) => b.length - a.length);
   for (const block of multi) {
-    if (!block) continue;
-    remaining = remaining.split(block).join("");
+    if (block) lines = dropWholeLineBlocks(lines, block);
   }
 
-  const kept = remaining.split("\n").filter((line) => {
-    if (!line.trim()) return true;
-    return !copies.has(line) && !copies.has(line.trim());
-  });
-
+  const kept = lines.filter((line) => !lineMatches(line, copies) || !line.trim());
   return kept.join("\n").replace(/^\n+/, "").replace(/\n+$/, "");
 }

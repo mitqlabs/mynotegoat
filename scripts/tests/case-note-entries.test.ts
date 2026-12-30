@@ -64,6 +64,7 @@ t("edit text/date; rejects empty text and bad dates; no-op leaves updatedAt", ()
   assert.equal(updateEntry(all, e.id, { text: "  " }, "x")[0], before);
   assert.equal(updateEntry(all, e.id, { text: "hello" }, "x")[0], before);
   assert.equal(updateEntry(all, e.id, { text: "hello there" }, "Hannah M.")[0].text, "hello there");
+  assert.ok(updateEntry(all, e.id, { text: "hello there" }, "Hannah M.")[0].priorCopies?.includes("10/25/26 - hello -Hannah M."));
 });
 
 t("permissions: date = owner/admin only; text = author, owner, admin", () => {

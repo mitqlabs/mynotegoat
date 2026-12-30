@@ -5,8 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { caseNotesPlainText, makeEntry, type CaseNoteEntry } from "../../src/lib/case-note-entries";
-import { readCleanLegacyNotes } from "../../src/lib/case-notes";
+import { caseNotesPlainText, deleteEntry, makeEntry, updateEntry, type CaseNoteEntry } from "../../src/lib/case-note-entries";
+import { cleanLegacyNotesText, readCleanLegacyNotes, retireLegacyCopiesOfEntry } from "../../src/lib/case-notes";
 import { datedNoteCopyLine, stripDatedNoteCopies } from "../../src/lib/legacy-case-notes";
 
 let n = 0;
@@ -78,10 +78,51 @@ t("deleted dated entry still hides its stale copy", () => {
   assert.equal(stripDatedNoteCopies(polluted, [gone], "p-riley"), genuine);
 });
 
-t("editing a dated entry can leave the old wording visible (not an exact copy)", () => {
-  const edited = { ...riley, text: "Called the attorney about records and the lien." };
+t("editing a dated entry keeps the previous copy hidden", () => {
+  const edited = updateEntry([riley], riley.id, { text: "Called the attorney about records and the lien." }, "Dr. Avery Chen")[0];
   const stale = datedNoteCopyLine(riley);
-  assert.equal(stripDatedNoteCopies(stale, [edited], "p-riley"), stale);
+  const genuine = "Prefers morning visits.";
+  assert.ok(edited.priorCopies?.includes(stale), "edit remembers the previous copy line");
+  assert.equal(stripDatedNoteCopies(`${stale}\n${genuine}`, [edited], "p-riley"), genuine);
+});
+
+t("changing a dated entry's date keeps the previous copy hidden", () => {
+  const edited = updateEntry([riley], riley.id, { date: "2026-12-30" }, "Dr. Avery Chen")[0];
+  const stale = datedNoteCopyLine(riley);
+  assert.equal(stripDatedNoteCopies(stale, [edited], "p-riley"), "");
+});
+
+t("deleting an edited dated entry still hides the old copy", () => {
+  const edited = updateEntry([riley], riley.id, { text: "Called the attorney about records and the lien." }, "Dr. Avery Chen");
+  const gone = deleteEntry(edited, riley.id, "Dr. Avery Chen")[0];
+  const stale = datedNoteCopyLine(riley);
+  const genuine = "Prefers morning visits.";
+  assert.equal(gone.deleted, true);
+  assert.equal(stripDatedNoteCopies(`${stale}\n${genuine}`, [gone], "p-riley"), genuine);
+});
+
+t("user edit removes the previous copy from stored Earlier Notes", () => {
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, String(v)),
+      removeItem: (k: string) => void mem.delete(k),
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const genuine = "Prefers morning visits.";
+  const stale = datedNoteCopyLine(riley);
+  mem.set("casemate.case-notes.v1", JSON.stringify({ "p-riley": `${stale}\n${genuine}` }));
+  retireLegacyCopiesOfEntry("p-riley", riley);
+  assert.equal(JSON.parse(mem.get("casemate.case-notes.v1") ?? "{}")["p-riley"], genuine);
+});
+
+t("multiline copy removal only drops whole lines", () => {
+  const genuine = "Bring MRI disc next visit.";
+  const embedded = `Please read: 12/27/26 - Spoke with imaging.\nReport is still pending. -Dr. Avery Chen and call back.`;
+  assert.equal(stripDatedNoteCopies(`${embedded}\n${genuine}`, [multiline], "p-riley"), `${embedded}\n${genuine}`);
 });
 
 t("combined plain text lists each dated note once", () => {
@@ -100,6 +141,8 @@ t("save path persists cleaned Earlier Notes, not the combined log", () => {
       setItem: (k: string, v: string) => void mem.set(k, String(v)),
       removeItem: (k: string) => void mem.delete(k),
     },
+    addEventListener: () => {},
+    removeEventListener: () => {},
   };
   const genuine = "Prefers morning visits.";
   const copy = datedNoteCopyLine(riley);
@@ -110,9 +153,28 @@ t("save path persists cleaned Earlier Notes, not the combined log", () => {
   assert.equal(saved.includes(copy), false);
 });
 
+t("open case save cannot write a stale copy back after an edit", () => {
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => mem.get(k) ?? null,
+      setItem: (k: string, v: string) => void mem.set(k, String(v)),
+      removeItem: (k: string) => void mem.delete(k),
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  const genuine = "Prefers morning visits.";
+  const stale = datedNoteCopyLine(riley);
+  const edited = updateEntry([riley], riley.id, { text: "Called the attorney about records and the lien." }, "Dr. Avery Chen")[0];
+  mem.set("casemate.case-note-entries.v1", JSON.stringify([edited]));
+  const saved = cleanLegacyNotesText("p-riley", `${stale}\n${genuine}`).trim();
+  assert.equal(saved, genuine);
+});
+
 t("case save writes Earlier Notes, not the combined dated log", () => {
   const src = readFileSync("src/components/patient-case-file.tsx", "utf8");
-  assert.ok(src.includes("notes: earlierNotes.trim()"), "save writes Earlier Notes");
+  assert.ok(src.includes("notes: cleanLegacyNotesText(patient.id, earlierNotes).trim()"), "save writes cleaned Earlier Notes");
   assert.equal(src.includes("notes: patientNotes.trim()"), false, "save no longer writes combined patientNotes");
 });
 
@@ -123,6 +185,11 @@ t("MCP Earlier Notes and folder view clean copies on read", () => {
   assert.ok(mcp.includes("stripDatedNoteCopies"), "MCP general notes clean Earlier Notes");
   assert.ok(folder.includes("stripDatedNoteCopies"), "folder view cleans Earlier Notes");
   assert.ok(reports.includes("stripDatedNoteCopies"), "MCP reports keep dated notes and cleaned Earlier Notes");
+  const entriesHook = readFileSync("src/hooks/use-case-note-entries.ts", "utf8");
+  assert.ok(entriesHook.includes("notifyChange(CASE_NOTE_ENTRIES_KEY)"), "cloud note arrival notifies cleanup");
+  const merge = readFileSync("src/components/merge-patients-modal.tsx", "utf8");
+  assert.ok(merge.includes("matrixValueFor(winner, field)"), "merge default choice uses cleaned notes");
+  assert.ok(merge.includes("matrixValueFor(p, key).trim()"), "merge rows use cleaned notes");
 });
 
 console.log(`\n${n} passed`);

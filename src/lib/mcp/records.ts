@@ -55,15 +55,18 @@ export function normalizeCaseNotes(value: unknown): CaseNoteLite[] {
 }
 
 /** Dated entries including tombstones, so a deleted note's Earlier Notes copy stays hidden. */
-export function caseNoteEntriesForCleanup(value: unknown): Array<{ patientId: string; date: string; text: string; author: string }> {
-  const out: Array<{ patientId: string; date: string; text: string; author: string }> = [];
+export function caseNoteEntriesForCleanup(value: unknown): Array<{ patientId: string; date: string; text: string; author: string; priorCopies?: string[] }> {
+  const out: Array<{ patientId: string; date: string; text: string; author: string; priorCopies?: string[] }> = [];
   for (const raw of caseNoteList(value)) {
     const n = obj(raw);
     if (!n) continue;
     const patientId = str(n.patientId);
     const text = str(n.text);
     if (!patientId || !text.trim()) continue;
-    out.push({ patientId, date: str(n.date), text, author: str(n.author) });
+    const priorCopies = Array.isArray(n.priorCopies)
+      ? n.priorCopies.filter((line): line is string => typeof line === "string" && Boolean(line.trim()))
+      : [];
+    out.push({ patientId, date: str(n.date), text, author: str(n.author), ...(priorCopies.length ? { priorCopies } : {}) });
   }
   return out;
 }

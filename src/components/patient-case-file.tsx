@@ -74,6 +74,7 @@ import { ContactEmailLine, findEmailContact } from "@/components/contact-email-l
 import { DATE_SORT_KEYS, useDateSortPreference } from "@/hooks/use-date-sort-preference";
 import { useCaseNotesText } from "@/hooks/use-case-note-entries";
 import { useCaseNotes } from "@/hooks/use-case-notes";
+import { cleanLegacyNotesText } from "@/lib/case-notes";
 import { CaseNotesLog } from "@/components/case-notes-log";
 import { useDocumentTemplates } from "@/hooks/use-document-templates";
 import { useEncounterNotes } from "@/hooks/use-encounter-notes";
@@ -4570,7 +4571,7 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
             .filter((d) => d);
           return dates.sort().at(-1) ?? "";
         })(),
-        notes: earlierNotes.trim(),
+        notes: cleanLegacyNotesText(patient.id, earlierNotes).trim(),
         discharge: toIsoDateFromUsDate(dischargeDate),
         rbSent: toIsoDateFromUsDate(rbSentDate),
         redReqSigned: toIsoDateFromUsDate(redReqSignedDate),
