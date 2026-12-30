@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { caseNotesPlainText, deleteEntry, makeEntry, updateEntry, type CaseNoteEntry } from "../../src/lib/case-note-entries";
-import { cleanLegacyNotesText, readCleanLegacyNotes, retireLegacyCopiesOfEntry } from "../../src/lib/case-notes";
+import { cleanLegacyNotesText, readCleanLegacyNotes } from "../../src/lib/case-notes";
 import { datedNoteCopyLine, stripDatedNoteCopies } from "../../src/lib/legacy-case-notes";
 
 let n = 0;
@@ -101,22 +101,19 @@ t("deleting an edited dated entry still hides the old copy", () => {
   assert.equal(stripDatedNoteCopies(`${stale}\n${genuine}`, [gone], "p-riley"), genuine);
 });
 
-t("user edit removes the previous copy from stored Earlier Notes", () => {
-  const mem = new Map<string, string>();
-  (globalThis as unknown as { window: unknown }).window = {
-    localStorage: {
-      getItem: (k: string) => mem.get(k) ?? null,
-      setItem: (k: string, v: string) => void mem.set(k, String(v)),
-      removeItem: (k: string) => void mem.delete(k),
-    },
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  };
-  const genuine = "Prefers morning visits.";
-  const stale = datedNoteCopyLine(riley);
-  mem.set("casemate.case-notes.v1", JSON.stringify({ "p-riley": `${stale}\n${genuine}` }));
-  retireLegacyCopiesOfEntry("p-riley", riley);
-  assert.equal(JSON.parse(mem.get("casemate.case-notes.v1") ?? "{}")["p-riley"], genuine);
+t("editing a dated note does not rewrite the legacy notes store", () => {
+  const hook = readFileSync("src/hooks/use-case-note-entries.ts", "utf8");
+  const store = readFileSync("src/lib/case-notes.ts", "utf8");
+  assert.equal(hook.includes("retireLegacyCopiesOfEntry"), false);
+  assert.equal(store.includes("retireLegacyCopiesOfEntry"), false);
+  assert.equal(hook.includes("setCaseNote"), false);
+});
+
+t("cleanup returns genuine text unchanged when no copy is removed", () => {
+  const genuine = "\r\nPrefers morning visits.\r\nAllergic to latex.\r\n";
+  assert.equal(stripDatedNoteCopies(genuine, [riley], "p-riley"), genuine);
+  const unrelated = "Chart kept open for the file.";
+  assert.equal(stripDatedNoteCopies(unrelated, [otherPatient], "p-riley"), unrelated);
 });
 
 t("multiline copy removal only drops whole lines", () => {
@@ -190,6 +187,7 @@ t("MCP Earlier Notes and folder view clean copies on read", () => {
   const merge = readFileSync("src/components/merge-patients-modal.tsx", "utf8");
   assert.ok(merge.includes("matrixValueFor(winner, field)"), "merge default choice uses cleaned notes");
   assert.ok(merge.includes("matrixValueFor(p, key).trim()"), "merge rows use cleaned notes");
+  assert.equal(entriesHook.includes("retireLegacyCopiesOfEntry"), false, "edit does not rewrite the legacy notes map");
 });
 
 console.log(`\n${n} passed`);

@@ -87,7 +87,7 @@ export function stripDatedNoteCopies(
   entries: readonly DatedNoteCopySource[],
   patientId?: string,
 ): string {
-  if (!legacy) return "";
+  if (!legacy) return legacy;
   const mine = entriesForCleanup(entries, patientId);
   const copies = new Set<string>();
   const multi: string[] = [];
@@ -99,12 +99,17 @@ export function stripDatedNoteCopies(
   }
   if (copies.size === 0) return legacy;
 
-  let lines = legacy.replace(/\r\n/g, "\n").split("\n");
+  const newline = legacy.includes("\r\n") ? "\r\n" : "\n";
+  const originalLines = legacy.replace(/\r\n/g, "\n").split("\n");
+  let lines = originalLines;
   multi.sort((a, b) => b.length - a.length);
   for (const block of multi) {
     if (block) lines = dropWholeLineBlocks(lines, block);
   }
 
   const kept = lines.filter((line) => !lineMatches(line, copies) || !line.trim());
-  return kept.join("\n").replace(/^\n+/, "").replace(/\n+$/, "");
+  if (kept.length === originalLines.length && kept.every((line, i) => line === originalLines[i])) return legacy;
+
+  const cleaned = kept.join("\n").replace(/^\n+/, "").replace(/\n+$/, "");
+  return newline === "\r\n" ? cleaned.replace(/\n/g, "\r\n") : cleaned;
 }
