@@ -57,6 +57,6 @@ assert.match(page, /updatePatientRecordById\(contactGapCaseIdRef\.current, \{ at
 assert.equal((page.match(/updatePatientRecordById\(contactGapCaseIdRef\.current/g) ?? []).length, 1, "list page attorney update happens once");
 assert.match(caseFile, /Add New Attorney\?/);
 assert.equal(caseFile.includes("attorneyContactGap"), false);
-assert.match(folder, /searchParams\.get\("addContact"\) === "1"/);
+assert.match(folder, /searchParams\.get\("addContact"\) !== "1"/);
 
 console.log("case-attorney-contact-gap: ok");

@@ -46,6 +46,8 @@ import { useTreatmentPlans } from "@/hooks/use-treatment-plans";
 import { useMacroTemplates } from "@/hooks/use-macro-templates";
 import { normalizeReviewStatus, reviewSelectOptionsFor, reviewStatusTone } from "@/lib/review-status";
 import { downloadVCard } from "@/lib/vcard";
+import { PatientAddToContactsPrompt } from "@/components/patient-add-to-contacts-prompt";
+import { clearPendingPatientContact, patientContactOfferPending, rememberPendingPatientContact } from "@/lib/pending-patient-contact";
 import { useBillingMacros } from "@/hooks/use-billing-macros";
 import { compareDiagnosisCodesSThenM, sortBundleDiagnosisIdsSThenM } from "@/lib/diagnosis-code-sort";
 import { crossesPriceCutover, loadPriceSchedules, priceForCharge, priceListLabelFor } from "@/lib/price-schedules";
@@ -1471,17 +1473,23 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       address: patientAddress,
       note: caseNumber ? `Case #: ${caseNumber}` : undefined,
     });
-  // Right after New Patient + Case, the list page links here with
+  // Right after New Patient, then Add Case, the case page opens with
   // ?addContact=1. Offer once, then drop the flag so a refresh won't re-ask.
+  // The profile uses this same prompt.
   const [showAddContactPrompt, setShowAddContactPrompt] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if (url.searchParams.get("addContact") !== "1") return;
+    const flagged = url.searchParams.get("addContact") === "1";
+    if (flagged) {
+      rememberPendingPatientContact(patient.id);
+      url.searchParams.delete("addContact");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+    if (!flagged && !patientContactOfferPending([patient.id, `pf-${patient.id}`])) return;
     setShowAddContactPrompt(true);
-    url.searchParams.delete("addContact");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  }, []);
+    clearPendingPatientContact();
+  }, [patient.id]);
   const toggleImagingPanel = (panel: ImagingPanelKey) => {
     setImagingPanelsOpen((current) => ({
       ...current,
@@ -8512,36 +8520,15 @@ export function PatientCaseFile({ patient }: { patient: PatientRecord }) {
       )}
 
       {showAddContactPrompt && (
-        <div className="fixed inset-0 z-50 bg-black/45 p-4">
-          <ScrollLock />
-          <div className="relative h-full w-full">
-            <div className="panel-card p-4" style={getAnchoredModalStyle(null, 560, 50)}>
-            <h3 className="text-xl font-semibold">Add to Contacts?</h3>
-            <p className="mt-2 text-sm text-[var(--text-muted)]">
-              Save {[firstName, lastName].filter(Boolean).join(" ") || "this patient"} to your phone or Mac contacts.
-            </p>
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                className="rounded-lg border border-[var(--line-soft)] bg-white px-2.5 py-1 text-xs font-semibold transition-all active:scale-[0.97] active:shadow-inner"
-                onClick={() => setShowAddContactPrompt(false)}
-                type="button"
-              >
-                Not now
-              </button>
-              <button
-                className="rounded-lg bg-[var(--brand-primary)] px-2.5 py-1 text-xs font-semibold text-white transition-all active:scale-[0.97] active:brightness-90"
-                onClick={() => {
-                  setShowAddContactPrompt(false);
-                  addPatientToContacts();
-                }}
-                type="button"
-              >
-                Yes
-              </button>
-            </div>
-            </div>
-          </div>
-        </div>
+        <PatientAddToContactsPrompt
+          caseNumber={caseNumber}
+          onNotNow={() => setShowAddContactPrompt(false)}
+          onYes={() => {
+            setShowAddContactPrompt(false);
+            addPatientToContacts();
+          }}
+          patientName={[firstName, lastName].filter(Boolean).join(" ")}
+        />
       )}
 
       {showAddAttorneyPrompt && (

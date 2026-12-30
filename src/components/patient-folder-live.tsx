@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NewPatientCasePopup, type CaseAttorneyOption } from "@/components/new-patient-case-popup";
 import { ContactGapPrompt, attorneyContactGap, type ContactGap } from "@/components/contact-gap-prompt";
+import { PatientAddToContactsPrompt } from "@/components/patient-add-to-contacts-prompt";
+import { caseAddContactHref, clearPendingPatientContact, patientContactOfferPending, rememberPendingPatientContact } from "@/lib/pending-patient-contact";
 import { reviewCasePopup, scheduleCaseLabel, type CasePopupConflict } from "@/lib/new-patient-intake";
 import { useContactDirectory } from "@/hooks/use-contact-directory";
 import { useScheduleAppointments } from "@/hooks/use-schedule-appointments";
@@ -53,7 +55,6 @@ import {
 } from "@/lib/patient-folder-store";
 import { saveFolderPerson, savePatientPhoto } from "@/lib/patient-folder-runtime";
 import { downloadVCard } from "@/lib/vcard";
-import { ScrollLock } from "@/components/scroll-lock";
 import { splitFullName as splitName } from "@/lib/patient-folders";
 import {
   PatientFolderListView,
@@ -284,18 +285,21 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
   const { scheduleAppointments, addAppointments } = useScheduleAppointments();
   const { scheduleSettings } = useScheduleSettings();
   const { appointmentTypes } = useScheduleAppointmentTypes();
-  // ?addContact=1 (Create Patient lands here). Offer "Add to Contacts?" once,
-  // then drop the flag so a refresh won't re-ask. Same prompt as the case page.
-  const [showAddContactPrompt, setShowAddContactPrompt] = useState(
-    () => typeof window !== "undefined" && new URL(window.location.href).searchParams.get("addContact") === "1",
-  );
+  // ?addContact=1 (Create Patient lands here). Keep the offer pending until the
+  // case is started, so Add Case does not drop the patient prompt. Same prompt
+  // as the case page.
+  const [contactOfferTick, setContactOfferTick] = useState(0);
+  const [contactOfferDismissed, setContactOfferDismissed] = useState(false);
+  const pendingLeaveRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
     if (url.searchParams.get("addContact") !== "1") return;
+    rememberPendingPatientContact(folderId);
     url.searchParams.delete("addContact");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
-  }, []);
+    setContactOfferTick((tick) => tick + 1);
+  }, [folderId]);
   const [addingCase, setAddingCase] = useState(false);
   const [caseMessage, setCaseMessage] = useState("");
   const [caseConflict, setCaseConflict] = useState<CasePopupConflict | null>(null);
@@ -340,51 +344,62 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
         caseId: task.patientId && caseIds.has(task.patientId) ? task.patientId : undefined,
       }));
   }, [folder, tasks]);
+  const numberedCase = folder
+    ? folder.cases
+        .map((row) => {
+          const patient = patients.find((item) => item.id === row.id);
+          return patient ? caseNumberOf(patient) : "";
+        })
+        .find((value) => value.trim()) ?? ""
+    : "";
+  const offerKey = folder ? [folderId, ...folder.cases.map((row) => row.id)].join("|") : folderId;
+  const [showAddContactPrompt, setShowAddContactPrompt] = useState(false);
+  useEffect(() => {
+    void contactOfferTick;
+    if (!folder || contactOfferDismissed || !numberedCase) return;
+    if (!patientContactOfferPending(offerKey.split("|"))) return;
+    setShowAddContactPrompt(true);
+    clearPendingPatientContact();
+  }, [contactOfferDismissed, contactOfferTick, folder, numberedCase, offerKey]);
+  const finishContactOffer = () => {
+    clearPendingPatientContact();
+    setContactOfferDismissed(true);
+    setShowAddContactPrompt(false);
+    const leave = pendingLeaveRef.current;
+    pendingLeaveRef.current = null;
+    leave?.();
+  };
+  const leaveOrOfferContact = (go: () => void) => {
+    if (!contactOfferDismissed && patientContactOfferPending(offerKey.split("|"))) {
+      pendingLeaveRef.current = go;
+      setShowAddContactPrompt(true);
+      return;
+    }
+    go();
+  };
   if (!folder) {
     return <p className="p-6 text-sm">That patient folder is not in this office.</p>;
   }
   const contactPrompt = showAddContactPrompt ? (
-    <div className="fixed inset-0 z-50 bg-black/45 p-4" data-testid="profile-add-contact-prompt">
-      <ScrollLock />
-      <div className="relative h-full w-full">
-        <div
-          className="panel-card p-4"
-          style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", width: "min(560px, calc(100% - 32px))" } as CSSProperties}
-        >
-          <h3 className="text-xl font-semibold">Add to Contacts?</h3>
-          <p className="mt-2 text-sm text-[var(--text-muted)]">
-            Save {[splitName(folder.name).firstName, splitName(folder.name).lastName].filter(Boolean).join(" ") || "this patient"} to your phone or Mac contacts.
-          </p>
-          <div className="mt-4 flex justify-end gap-2">
-            <button
-              className="rounded-lg border border-[var(--line-soft)] bg-white px-2.5 py-1 text-xs font-semibold transition-all active:scale-[0.97] active:shadow-inner"
-              onClick={() => setShowAddContactPrompt(false)}
-              type="button"
-            >
-              Not now
-            </button>
-            <button
-              className="rounded-lg bg-[var(--brand-primary)] px-2.5 py-1 text-xs font-semibold text-white transition-all active:scale-[0.97] active:brightness-90"
-              onClick={() => {
-                setShowAddContactPrompt(false);
-                const parts = splitName(folder.name);
-                downloadVCard({
-                  firstName: parts.firstName,
-                  lastName: parts.lastName,
-                  phone: folder.phone,
-                  email: folder.email,
-                  dob: folder.dob,
-                  address: folder.address,
-                });
-              }}
-              type="button"
-            >
-              Yes
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <PatientAddToContactsPrompt
+      caseNumber={numberedCase}
+      onNotNow={finishContactOffer}
+      onYes={() => {
+        const parts = splitName(folder.name);
+        downloadVCard({
+          firstName: parts.firstName,
+          lastName: parts.lastName,
+          phone: folder.phone,
+          email: folder.email,
+          dob: folder.dob,
+          address: folder.address,
+          note: numberedCase ? `Case #: ${numberedCase}` : undefined,
+        });
+        finishContactOffer();
+      }}
+      patientName={[splitName(folder.name).firstName, splitName(folder.name).lastName].filter(Boolean).join(" ")}
+      testId="profile-add-contact-prompt"
+    />
   ) : null;
   const names = splitFullName(folder.name);
   const attorneyName = folder.cases.find((row) => row.attorney && row.attorney !== "—" && row.attorney.toLowerCase() !== "self")?.attorney ?? "";
@@ -456,10 +471,13 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
         onToggleTodo={toggleTaskDone}
         todoItems={todoItems}
         backLabel={closeListLabel}
-        onBack={() => router.push(closeListHref)}
-        onSaveAndClose={(name) => router.push(caseCloseHref(closeListHref, name))}
+        onBack={() => leaveOrOfferContact(() => router.push(closeListHref))}
+        onSaveAndClose={(name) => leaveOrOfferContact(() => router.push(caseCloseHref(closeListHref, name)))}
         onAddCase={() => setAddingCase(true)}
-        onOpenCase={(caseId) => window.location.assign(`/patients/${caseId}`)}
+        onOpenCase={(caseId) => {
+          const pending = patientContactOfferPending([folderId, caseId, ...folder.cases.map((row) => row.id)]);
+          window.location.assign(pending ? caseAddContactHref(caseId) : `/patients/${caseId}`);
+        }}
         onSavePhoto={(dataUrl) => {
           void savePatientPhoto(folder.id, dataUrl, {
             fullName: folder.name,
@@ -597,7 +615,8 @@ export function PatientFolderRecordPage({ folderId }: { folderId: string }) {
             }
           }
           setAddingCase(false);
-          const nextHref = `/patients/${created.id}`;
+          const offerContact = patientContactOfferPending([folderId, created.id, ...folder.cases.map((row) => row.id)]);
+          const nextHref = offerContact ? caseAddContactHref(created.id) : `/patients/${created.id}`;
           const gap = cash ? null : attorneyContactGap(contacts, draft.attorney, draft.attorneyPhone);
           if (gap) {
             contactGapCaseIdRef.current = created.id;

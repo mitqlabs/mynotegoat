@@ -72,6 +72,7 @@ import {
 import { createPatientRecord, patients, PATIENTS_STORAGE_KEY, updatePatientRecordById, type PatientMatrixField, type PatientRecord } from "@/lib/mock-data";
 import { patientFoldersEnabled } from "@/lib/patient-folder-flag";
 import { newPatientLandingHref } from "@/lib/new-patient-landing";
+import { caseAddContactHref, patientContactOfferPending, rememberPendingPatientContact } from "@/lib/pending-patient-contact";
 import { PatientFolderListPage } from "@/components/patient-folder-live";
 import { useLocationView } from "@/hooks/use-location-view";
 import { locationLabel } from "@/lib/office-settings";
@@ -1042,6 +1043,7 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     // patient folders on, Create Patient opens the Patient Profile; with
     // folders off, the case page as before.
     const landingHref = newPatientLandingHref(createdPatient.id, patients, patientFoldersEnabled());
+    rememberPendingPatientContact(createdPatient.id, landingHref.split("?")[0]?.replace("/patients/", "") ?? "");
     const gap = newPatientDraft.isCashPatient ? null : attorneyContactGap(contacts, attorneyName, attorneyPhone);
     if (gap) {
       contactGapCaseIdRef.current = createdPatient.id;
@@ -1562,7 +1564,16 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     setCasePopup(null);
     setCaseMessage("");
     setCaseConflict(null);
+    const patientHref = patientContactOfferPending([intakeId, `pf-${intakeId}`]) ? caseAddContactHref(intakeId) : "";
+    if (patientHref) {
+      rememberPendingPatientContact(intakeId);
+      pendingLandingHrefRef.current = patientHref;
+    }
     offerAttorneyContact(intakeId, attorneyName, draft.attorneyPhone);
+    if (patientHref && !attorneyContactGap(contacts, attorneyName, draft.attorneyPhone)) {
+      pendingLandingHrefRef.current = "";
+      router.push(patientHref);
+    }
   };
 
   const addCasePeople = useMemo(() => {
@@ -1651,7 +1662,16 @@ export function LegacyPatientsPage({ mode = "patients", folderList = false }: { 
     setAddCasePatientId("");
     setCaseMessage("");
     setCaseConflict(null);
+    const patientHref = patientContactOfferPending([base.id, created.id, `pf-${base.id}`]) ? caseAddContactHref(created.id) : "";
+    if (patientHref) {
+      rememberPendingPatientContact(created.id);
+      pendingLandingHrefRef.current = patientHref;
+    }
     if (!cash) offerAttorneyContact(created.id, draft.attorney, draft.attorneyPhone);
+    if (patientHref && (cash || !attorneyContactGap(contacts, draft.attorney, draft.attorneyPhone))) {
+      pendingLandingHrefRef.current = "";
+      router.push(patientHref);
+    }
   };
   const returningMatches = useMemo(
     () =>
